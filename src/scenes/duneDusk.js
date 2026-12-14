@@ -25,9 +25,9 @@ export default {
     const P = rng.pick(PALETTES);
     const look = rng.range(-10, 10);
     const side = rng.sign();
-    const sunAz = look + side * rng.range(55, 80);
-    const sunDir = sunDirection(sunAz, rng.range(3, 6));
-    const moonDir = sunDirection(look - side * rng.range(20, 45), rng.range(18, 32));
+    const sunAz = look + side * rng.range(58, 72);
+    const sunDir = sunDirection(sunAz, rng.range(7, 10));
+    const moonDir = sunDirection(look - side * rng.range(5, 25), rng.range(14, 20));
     const ox = rng.range(0, 1000);
     const windAngle = (sunAz + rng.range(-25, 25)) * (Math.PI / 180);
     const wa = Math.cos(windAngle);
@@ -37,31 +37,31 @@ export default {
       zenith: P.zenith,
       horizon: P.horizon,
       ground: P.ground,
-      skyCurve: 0.5,
+      skyCurve: 0.4,
       sunDir,
       sunColor: [P.sun, 1],
-      glow: [1.3, 6, 60, 0.8],
+      glow: [1.0, 6, 60, 0.8],
       horizonGlow: 1.2,
-      fog: { density: 0.0011, falloff: 0.006, base: 0, tint: [P.horizon, 0.25] },
+      fog: { density: 0.00022, falloff: 0.004, base: 0, tint: [P.horizon, 0.15] },
       clouds: { cover: rng.range(0.05, 0.25), scale: 0.9, lit: ['#ffb08a', 1.2], shade: '#4d3a66', opacity: 0.8, height: 0.2 },
-      stars: 0.3,
+      stars: 0.12,
       milkyWay: 0,
       moon: { dir: moonDir, color: ['#fff3dc', 1.4], sizeDeg: 0.9, phase: rng.range(1.2, 1.7) },
     });
 
     const height = (x, z) => {
       const warp = fbm2(noise, x / 700 + ox, z / 700, 3) * 0.9;
-      const along = (x * wb - z * wa) / 160 + warp;
+      const along = (x * wb - z * wa) / 230 + warp;
       const across = (x * wa + z * wb) / 420;
       const amp = 0.55 + 0.45 * fbm2(noise, across + ox, along * 0.15, 2);
-      const small = duneProfile(((along % 1) + 1) % 1, 0.78) * 22 * amp;
-      const bigPhase = (x * wb - z * wa) / 640 + warp * 0.5;
-      const big = duneProfile(((bigPhase % 1) + 1) % 1, 0.72) * 70 * (0.6 + 0.4 * fbm2(noise, x / 1500, z / 1500 + ox, 2));
+      const small = duneProfile(((along % 1) + 1) % 1, 0.78) * 34 * amp;
+      const bigPhase = (x * wb - z * wa) / 900 + warp * 0.5;
+      const big = duneProfile(((bigPhase % 1) + 1) % 1, 0.72) * 95 * (0.6 + 0.4 * fbm2(noise, x / 1500, z / 1500 + ox, 2));
       const far = 90 * smoothstep(800, 3000, -z) * (0.5 + 0.5 * fbm2(noise, x / 1200 + ox, z / 1200, 3));
       return small + big + far;
     };
 
-    const light = { sunDir, sun: lin(P.sun, 3.0), sky: lin(P.shade, 0.55), ground: lin(P.ground, 0.4) };
+    const light = { sunDir, sun: lin(P.sun, 3.8), sky: lin(P.shade, 0.85), ground: lin(P.ground, 0.35) };
     const sand = lin(P.sand);
     const terrain = buildTerrain({
       atmo,
@@ -77,7 +77,7 @@ export default {
       sun: light.sun,
       sky: light.sky,
       ground: light.ground,
-      shadowSoftness: 4,
+      shadowSoftness: 3,
       shadowReach: 0.6,
       aoStrength: 0.01,
       rim: lin(P.horizon, 0.12),
@@ -86,10 +86,10 @@ export default {
 
     const dust = createParticles({
       rng,
-      count: 600,
+      count: 400,
       box: [140, 40, 140],
       color: [P.sun, 0.8],
-      size: 0.35,
+      size: 0.2,
       velocity: [Math.sin(windAngle) * 1.6, 0.05, -Math.cos(windAngle) * 1.6],
       sway: 0.6,
       opacity: 0.45,
@@ -108,19 +108,19 @@ export default {
     return {
       post: {
         exposure: 0.95,
-        bloom: [0.5, 0.6, 0.95],
-        godRays: { strength: 0.3, threshold: 2.2, tint: '#ffc08a' },
+        bloom: [0.3, 0.5, 1.6],
+        godRays: { strength: 0.3, threshold: 3.0, tint: '#ffc08a' },
         vignette: 0.42,
       },
       cameraAt(t, pos, target) {
         const travel = 650 * Math.sin(t * 0.005);
         const x = fwd.x * travel + Math.sin(t * 0.02) * 40;
         const z = fwd.z * travel + 120;
-        const y = groundAt(x, z) + 22;
+        const y = groundAt(x, z) + 14;
         smoothY = smoothY === null ? y : smoothY + (y - smoothY) * 0.02;
         pos.set(x, Math.max(smoothY, y - 8), z);
         const aim = heading(look + Math.sin(t * 0.015) * 10);
-        target.set(pos.x + aim.x * 400, pos.y - 6, pos.z + aim.z * 400);
+        target.set(pos.x + aim.x * 400, pos.y - 14, pos.z + aim.z * 400);
       },
     };
   },

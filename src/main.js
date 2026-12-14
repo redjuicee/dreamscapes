@@ -1,0 +1,335 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
+import { createAtmosphere, createSky } from './atmosphere.js';
+import { FinishPass, GodRaysPass } from './post.js';
+import { SCENES } from './scenes/index.js';
+import { makeRng, smoothstep } from './util.js';
+
+const params = new URLSearchParams(location.search);
+const MAX_PIXEL_RATIO = params.has('hq') ? 2 : 1.5;
+const $ = (sel) => document.querySelector(sel);
+const canvas = $('#view');
+const veil = $('#veil');
+const caption = $('#caption');
+
+// ---------------------------------------------------------------------------------------------
+// Renderer and the post-processing chain
+
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+} catch (err) {
+  veil.querySelector('.veil-text').textContent = 'Your browser could not start WebGL, which Dreamscapes needs.';
+  throw err;
+}
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+let pixelRatio = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
+renderer.setPixelRatio(pixelRatio);
+renderer.setSize(window.innerWidth, window.innerHeight);
+
+const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.5, 14000);
+
+const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+const composer = new EffectComposer(renderer, target);
+composer.setPixelRatio(pixelRatio);
+composer.setSize(window.innerWidth, window.innerHeight);
+const renderPass = new RenderPass(new THREE.Scene(), camera);
+const godRays = new GodRaysPass();
+const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.5, 0.5, 0.9);
+const output = new OutputPass();
+const finish = new FinishPass();
+composer.addPass(renderPass);
+composer.addPass(godRays);
+composer.addPass(bloom);
+composer.addPass(output);
+composer.addPass(finish);
+
+function resize() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setPixelRatio(pixelRatio);
+  renderer.setSize(w, h);
+  composer.setPixelRatio(pixelRatio);
+  composer.setSize(w, h);
+}
+window.addEventListener('resize', resize);
+
+// ---------------------------------------------------------------------------------------------
+// Scenes
+
+let current = null; // { def, seed, scene, atmo, world, updaters }
+let loading = 0;
+
+function disposeScene(scene) {
+  scene.traverse((obj) => {
+    if (obj.geometry) obj.geometry.dispose();
+    if (obj.material) {
+      const list = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of list) m.dispose();
+    }
+    if (typeof obj.dispose === 'function') obj.dispose();
+  });
+}
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function loadScene(id, seed) {
+  const def = SCENES.find((s) => s.id === id) || SCENES[0];
+  if (!Number.isFinite(seed)) seed = def.seed;
+  const ticket = ++loading;
+  veil.classList.add('show');
+  veil.querySelector('.veil-text').textContent = def.title;
+  await wait(current ? 650 : 50);
+  if (ticket !== loading) return;
+
+  if (current) {
+    disposeScene(current.scene);
+    current = null;
+  }
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(0x000000, 1, 2); // turns fog code on; the atmosphere replaces the maths
+  const atmo = createAtmosphere();
+  scene.add(createSky(atmo));
+  const rng = makeRng(seed);
+  const noise = new SimplexNoise(rng);
+  const updaters = [];
+  const world = def.build({ scene, atmo, rng, noise, renderer, camera, addUpdater: (fn) => updaters.push(fn) });
+
+  const p = world.post || {};
+  renderer.toneMappingExposure = p.exposure ?? 1;
+  const [bs, br, bt] = p.bloom || [0.5, 0.5, 0.9];
+  bloom.strength = bs;
+  bloom.radius = br;
+  bloom.threshold = bt;
+  if (p.godRays) {
+    godRays.enabled = true;
+    godRays.strength = p.godRays.strength;
+    godRays.threshold = p.godRays.threshold;
+    godRays.tint.set(p.godRays.tint || '#ffffff');
+  } else {
+    godRays.enabled = false;
+  }
+  finish.vignette = p.vignette ?? 0.35;
+
+  current = { def, seed, scene, atmo, world, updaters, godRays: !!p.godRays };
+  renderPass.scene = scene;
+  clock.time = 0;
+  placeCamera(0);
+  try {
+    await renderer.compileAsync(scene, camera);
+  } catch {
+    // compileAsync is only a head start; rendering compiles anything left over
+  }
+  if (ticket !== loading) return;
+
+  history.replaceState(null, '', `#${def.id}/${seed}`);
+  document.title = `${def.title} · Dreamscapes`;
+  for (const b of document.querySelectorAll('.scene-btn')) b.classList.toggle('active', b.dataset.id === def.id);
+  showCaption(def);
+  requestAnimationFrame(() => veil.classList.remove('show'));
+}
+
+function parseHash() {
+  const [id, s] = location.hash.replace(/^#/, '').split('/');
+  const seed = s === undefined || s === '' ? NaN : parseInt(s, 10);
+  return { id, seed };
+}
+
+function newSeed() {
+  return Math.floor(Math.random() * 1e6);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Camera, pointer parallax and the frame loop
+
+const clock = { time: 0, last: performance.now(), paused: false };
+const camPos = new THREE.Vector3();
+const camTarget = new THREE.Vector3();
+const pointer = { x: 0, y: 0, sx: 0, sy: 0 };
+const forward = new THREE.Vector3();
+const sunScreen = new THREE.Vector3();
+const drawSize = new THREE.Vector2();
+
+function placeCamera(t) {
+  current.world.cameraAt(t, camPos, camTarget);
+  camera.position.copy(camPos);
+  camera.lookAt(camTarget);
+  camera.rotateY(-pointer.sx * 0.05);
+  camera.rotateX(-pointer.sy * 0.03);
+  camera.updateMatrixWorld();
+}
+
+window.addEventListener('pointermove', (e) => {
+  pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+  pointer.y = (e.clientY / window.innerHeight) * 2 - 1;
+  wake();
+});
+
+// Frame-time watcher: lower the resolution when the machine struggles, raise it again when there is room.
+const perf = { acc: 0, frames: 0, calm: 0 };
+function adapt(dt) {
+  perf.acc += dt;
+  perf.frames++;
+  if (perf.acc < 1.5) return;
+  const avg = perf.acc / perf.frames;
+  perf.acc = 0;
+  perf.frames = 0;
+  const cap = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
+  if (avg > 1 / 42 && pixelRatio > 0.55) {
+    pixelRatio = Math.max(0.55, pixelRatio * 0.85);
+    perf.calm = 0;
+    resize();
+  } else if (avg < 1 / 57 && pixelRatio < cap) {
+    if (++perf.calm >= 3) {
+      pixelRatio = Math.min(cap, pixelRatio * 1.1);
+      perf.calm = 0;
+      resize();
+    }
+  } else {
+    perf.calm = 0;
+  }
+}
+
+let saveRequested = false;
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min((now - clock.last) / 1000, 0.1);
+  clock.last = now;
+  if (!current) return;
+  if (!clock.paused) clock.time += dt;
+  const t = clock.time;
+
+  pointer.sx += (pointer.x - pointer.sx) * Math.min(1, dt * 1.5);
+  pointer.sy += (pointer.y - pointer.sy) * Math.min(1, dt * 1.5);
+
+  current.atmo.uniforms.uTime.value = t;
+  placeCamera(t);
+  current.world.update?.(t, dt);
+  renderer.getDrawingBufferSize(drawSize);
+  for (const fn of current.updaters) fn(t, camera, drawSize.y);
+
+  if (current.godRays) {
+    const sun = current.atmo.uniforms.uSunDir.value;
+    camera.getWorldDirection(forward);
+    const facing = forward.dot(sun);
+    godRays.visibility = smoothstep(0.35, 0.8, facing);
+    godRays.enabled = godRays.visibility > 0.002;
+    if (godRays.enabled) {
+      sunScreen.copy(camera.position).addScaledVector(sun, 1000).project(camera);
+      godRays.sun.set(sunScreen.x * 0.5 + 0.5, sunScreen.y * 0.5 + 0.5);
+    }
+  }
+
+  composer.render(dt);
+
+  if (saveRequested) {
+    saveRequested = false;
+    const name = `dreamscapes-${current.def.id}-${current.seed}.png`;
+    canvas.toBlob((blob) => {
+      if (!blob) return;
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    }, 'image/png');
+  }
+
+  if (!document.hidden) adapt(dt);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Interface
+
+const picker = $('#picker');
+SCENES.forEach((s, i) => {
+  const b = document.createElement('button');
+  b.className = 'scene-btn';
+  b.dataset.id = s.id;
+  b.title = `${s.title} (${i + 1})`;
+  b.innerHTML = `<span class="swatch" style="--a:${s.swatch[0]};--b:${s.swatch[1]}"></span><span class="label"><span class="name">${s.title}</span><span class="key">${i + 1}</span></span>`;
+  b.addEventListener('click', () => loadScene(s.id));
+  picker.appendChild(b);
+});
+
+const actions = {
+  remix: () => current && loadScene(current.def.id, newSeed()),
+  save: () => {
+    saveRequested = true;
+  },
+  hide: () => document.body.classList.toggle('bare'),
+  fullscreen: () => {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen?.();
+  },
+  pause: () => {
+    clock.paused = !clock.paused;
+    document.body.classList.toggle('paused', clock.paused);
+  },
+};
+for (const b of document.querySelectorAll('[data-action]')) {
+  b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    actions[b.dataset.action]();
+  });
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const n = parseInt(e.key, 10);
+  if (n >= 1 && n <= SCENES.length) loadScene(SCENES[n - 1].id);
+  else if (e.key === 'r' || e.key === 'R') actions.remix();
+  else if (e.key === 's' || e.key === 'S') actions.save();
+  else if (e.key === 'h' || e.key === 'H') actions.hide();
+  else if (e.key === 'f' || e.key === 'F') actions.fullscreen();
+  else if (e.key === ' ') {
+    e.preventDefault();
+    actions.pause();
+  } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+    const i = SCENES.indexOf(current?.def ?? SCENES[0]);
+    const k = (i + (e.key === 'ArrowRight' ? 1 : -1) + SCENES.length) % SCENES.length;
+    loadScene(SCENES[k].id);
+  } else return;
+  wake();
+});
+
+let captionTimer = 0;
+function showCaption(def) {
+  caption.querySelector('.title').textContent = def.title;
+  caption.querySelector('.subtitle').textContent = def.subtitle;
+  caption.classList.add('show');
+  clearTimeout(captionTimer);
+  captionTimer = setTimeout(() => caption.classList.remove('show'), 5200);
+}
+
+let idleTimer = 0;
+function wake() {
+  document.body.classList.remove('idle');
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => document.body.classList.add('idle'), 3200);
+}
+window.addEventListener('pointerdown', wake);
+window.addEventListener('hashchange', () => {
+  const { id, seed } = parseHash();
+  if (!current || id !== current.def.id || seed !== current.seed) loadScene(id, seed);
+});
+
+// ---------------------------------------------------------------------------------------------
+
+const start = parseHash();
+loadScene(start.id, start.seed);
+wake();
+requestAnimationFrame(frame);
+
+// Handy for poking at things from the console.
+window.dreamscapes = { renderer, camera, composer, loadScene, clock, get current() { return current; } };

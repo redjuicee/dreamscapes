@@ -128,7 +128,7 @@ export class FinishPass extends Pass {
           tDiffuse: { value: null },
           uTime: { value: 0 },
           uVignette: { value: 0.35 },
-          uGrain: { value: 0.022 },
+          uGrain: { value: 0.012 },
           uRes: { value: new THREE.Vector2(1, 1) },
         },
         vertexShader: QUAD_VS,

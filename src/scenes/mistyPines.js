@@ -4,9 +4,9 @@ import { createParticles } from '../particles.js';
 import { fbm2, heading, lin, smoothstep, sunDirection } from '../util.js';
 
 const PALETTES = [
-  { zenith: '#5b7ea8', horizon: '#f5cf9e', ground: '#2b3a36', sun: '#ffd49c', fogTint: '#e6e2d6', leafDark: '#18301f', leafLight: '#3c5f3c' },
-  { zenith: '#6f86b6', horizon: '#f8c2a2', ground: '#2f3440', sun: '#ffc6a0', fogTint: '#ece0dc', leafDark: '#1a2d24', leafLight: '#3d5a45' },
-  { zenith: '#4f7a8e', horizon: '#e8dcb0', ground: '#28362f', sun: '#fff0c2', fogTint: '#e4ece4', leafDark: '#142a1c', leafLight: '#36603a' },
+  { zenith: '#45699c', horizon: '#f5cf9e', ground: '#2b3a36', sun: '#ffd49c', fogTint: '#e6e2d6', leafDark: '#18301f', leafLight: '#3c5f3c' },
+  { zenith: '#5a6fa8', horizon: '#f8c2a2', ground: '#2f3440', sun: '#ffc6a0', fogTint: '#ece0dc', leafDark: '#1a2d24', leafLight: '#3d5a45' },
+  { zenith: '#3f6a86', horizon: '#e8dcb0', ground: '#28362f', sun: '#fff0c2', fogTint: '#e4ece4', leafDark: '#142a1c', leafLight: '#36603a' },
 ];
 
 export default {
@@ -29,9 +29,9 @@ export default {
       skyCurve: 0.55,
       sunDir,
       sunColor: [P.sun, 1],
-      glow: [1.6, 6, 45, 0.9],
+      glow: [1.0, 6, 45, 0.9],
       horizonGlow: 1.1,
-      fog: { density: 0.011, falloff: 0.03, base: 0, tint: [P.fogTint, 0.3], noise: [0.55, 0.006, 3, 1.2] },
+      fog: { density: 0.0045, falloff: 0.022, base: 0, tint: [P.fogTint, 0.12], noise: [0.55, 0.006, 3, 1.2] },
       clouds: { cover: rng.range(0.1, 0.3), scale: 1.1, lit: ['#fff3e0', 1.2], shade: '#8f96a8', opacity: 0.8, height: 0.3 },
     });
 
@@ -70,7 +70,7 @@ export default {
       leafDark: lin(P.leafDark),
       leafLight: lin(P.leafLight),
       trunk: lin('#2e2219'),
-      light,
+      light: { ...light, sun: lin(P.sun, 1.1), sky: lin(P.zenith, 0.5) },
       layers: 7,
       slim: 0.85,
     });
@@ -110,9 +110,9 @@ export default {
 
     return {
       post: {
-        exposure: 0.95,
-        bloom: [0.45, 0.6, 0.9],
-        godRays: { strength: 0.95, threshold: 0.9, tint: '#ffdcab' },
+        exposure: 0.8,
+        bloom: [0.3, 0.5, 1.5],
+        godRays: { strength: 0.6, threshold: 1.8, tint: '#ffdcab' },
         vignette: 0.4,
       },
       cameraAt(t, pos, target) {

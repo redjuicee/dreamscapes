@@ -83,18 +83,19 @@ export default {
       stars: 1,
       milkyWay: 1,
       milkyAxis: new THREE.Vector3(rng.range(-0.6, 0.6), 0.35, rng.range(0.3, 0.9)),
-      aurora: { strength: rng.range(0.9, 1.25), low: P.low, high: P.high, distance: rng.range(2.0, 2.8) },
+      aurora: { strength: rng.range(1.3, 1.7), low: P.low, high: P.high, distance: rng.range(4.5, 6) },
     });
 
     const height = (x, z) => {
       const d = Math.hypot(x - lake.x, (z - lake.z) * 1.2);
-      const rim = smoothstep(520, 1400, d);
-      const peaks = Math.pow(ridged2(noise, x / 900 + ox, z / 900, 6), 1.5) * 1500;
+      const rim = smoothstep(650, 1900, d);
+      const massif = fbm2(noise, x / 2600 + ox, z / 2600 + 3, 3) * 0.5 + 0.5;
+      const peaks = Math.pow(massif, 1.3) * (0.5 + 0.5 * ridged2(noise, x / 1300 + ox, z / 1300, 5)) * 900;
       const shore = fbm2(noise, x / 160 + ox, z / 160, 3) * 14;
-      return -26 + rim * (peaks + 150) + shore + 34 * smoothstep(380, 640, d);
+      return -26 + rim * (peaks + 110) + shore + 34 * smoothstep(380, 640, d);
     };
 
-    const auroraGlow = new THREE.Color(P.low[0]).multiplyScalar(0.12);
+    const auroraGlow = new THREE.Color(P.low[0]).multiplyScalar(0.05);
     const light = {
       sunDir: moonDir,
       sun: lin('#a8bcff', 0.32),
@@ -108,8 +109,8 @@ export default {
       center: [0, -1400],
       height,
       albedo: (x, z, h, nx, ny) => {
-        const s = smoothstep(0.6, 0.75, ny + noise.noise(x / 80, z / 80) * 0.08) * smoothstep(40, 160, h);
-        return [0.05 + 0.75 * s, 0.05 + 0.78 * s, 0.055 + 0.85 * s];
+        const s = smoothstep(0.62, 0.78, ny + noise.noise(x / 80, z / 80) * 0.08) * smoothstep(60, 220, h);
+        return [0.04 + 0.45 * s, 0.045 + 0.48 * s, 0.05 + 0.56 * s];
       },
       sunDir: moonDir,
       sun: light.sun,

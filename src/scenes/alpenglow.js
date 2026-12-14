@@ -4,9 +4,9 @@ import { createParticles } from '../particles.js';
 import { fbm2, heading, lin, ridged2, smoothstep, sunDirection } from '../util.js';
 
 const PALETTES = [
-  { zenith: '#1d3a78', horizon: '#f6b39c', ground: '#1a2030', sun: '#ff9f76', sky: '#6a8ad6', haze: '#a3b6dd' },
-  { zenith: '#25356f', horizon: '#f2a7b5', ground: '#1c1d2e', sun: '#ff8f86', sky: '#7686d2', haze: '#b0b2dc' },
-  { zenith: '#1a4a86', horizon: '#ffd2a1', ground: '#1a2430', sun: '#ffbe82', sky: '#6898d8', haze: '#a9c3e2' },
+  { zenith: '#1d3a78', horizon: '#f6b39c', ground: '#1a2030', sun: '#ff9f76', sky: '#8aa2d6', haze: '#a3b6dd' },
+  { zenith: '#25356f', horizon: '#f2a7b5', ground: '#1c1d2e', sun: '#ff8f86', sky: '#9399d0', haze: '#b0b2dc' },
+  { zenith: '#1a4a86', horizon: '#ffd2a1', ground: '#1a2430', sun: '#ffbe82', sky: '#86a6d8', haze: '#a9c3e2' },
 ];
 
 export default {
@@ -27,27 +27,31 @@ export default {
       zenith: P.zenith,
       horizon: P.horizon,
       ground: P.ground,
-      skyCurve: 0.5,
+      skyCurve: 0.38,
       sunDir,
       sunColor: [P.sun, 1],
       glow: [0.9, 8, 50, 0.7],
       horizonGlow: 0.7,
-      fog: { density: 0.00032, falloff: 0.0011, base: 0, tint: [P.haze, 0.35] },
+      fog: { density: 0.00011, falloff: 0.0008, base: 0, tint: [P.haze, 0.5] },
       clouds: { cover: rng.range(0.05, 0.25), scale: 0.7, lit: ['#ffd8c8', 1.4], shade: '#7c7fa8', opacity: 0.85, height: 0.35 },
     });
 
+    // A snowy shoulder for the camera, a valley, then a wall of peaks a few kilometres off.
     const height = (x, z) => {
-      const d = Math.hypot(x * 0.8, z - camZ);
-      const mask = smoothstep(250, 2000, d);
-      const r = ridged2(noise, x / 1500 + ox, z / 1500, 7);
-      const peaks = Math.pow(r, 1.7) * 2300 * mask;
-      const rolling = fbm2(noise, x / 650 + ox, z / 650 - 3, 4) * 80;
-      return peaks + rolling + 260 * mask;
+      const zf = camZ - z;
+      const range = smoothstep(2200, 5200, zf);
+      const flank = smoothstep(900, 2600, Math.abs(x)) * smoothstep(-400, 1500, zf);
+      const massif = fbm2(noise, x / 3600 + ox, z / 3600 + 5, 3) * 0.5 + 0.5;
+      const r = ridged2(noise, x / 1900 + ox, z / 1900, 5);
+      const peaks = Math.pow(massif, 1.4) * (0.55 + 0.45 * r) * (2300 * range + 900 * flank);
+      const shoulder = 140 * Math.exp(-Math.pow(zf / 700, 2)) * (0.8 + 0.2 * Math.cos(x / 400));
+      const rolling = fbm2(noise, x / 650 + ox, z / 650 - 3, 4) * 45;
+      return peaks + shoulder + rolling + 150 * range + 120 * flank;
     };
 
     const snow = [0.82, 0.86, 0.93];
     const rock = [0.075, 0.068, 0.065];
-    const light = { sunDir, sun: lin(P.sun, 3.4), sky: lin(P.sky, 0.95), ground: lin(P.ground, 0.4) };
+    const light = { sunDir, sun: lin(P.sun, 4.2), sky: lin(P.sky, 0.55), ground: lin(P.ground, 0.3) };
     const terrain = buildTerrain({
       atmo,
       size: 9000,
@@ -76,7 +80,7 @@ export default {
       leafLight: lin('#2c4632'),
       trunk: lin('#2a2019'),
       snow: lin('#dfe6f2'),
-      light,
+      light: { ...light, sun: lin(P.sun, 1.6) },
       layers: 6,
       slim: 0.8,
     });
@@ -85,19 +89,19 @@ export default {
       geometry: pine,
       count: 4500,
       rng,
-      area: [-1400, 1400, -900, 1300],
+      area: [-1600, 1600, -1400, 1300],
       heightAt: terrain.heightAt,
       accept: (x, z) => {
         if (Math.hypot(x, z - camZ) < 60) return false;
         const h = terrain.heightAt(x, z);
-        if (h > 520) return false;
+        if (h > 420) return false;
         const [, ny] = terrain.normalAt(x, z);
         if (ny < 0.86) return false;
         return noise.noise(x / 220 + ox, z / 220) > -0.1;
       },
       minScale: 9,
       maxScale: 20,
-      shade: (x, z) => 0.5 + 0.5 * terrain.shadowAt(x, z),
+      shade: (x, z) => 0.45 + 0.55 * terrain.shadowAt(x, z),
     });
     scene.add(trees);
 
@@ -119,16 +123,16 @@ export default {
 
     return {
       post: {
-        exposure: 0.9,
-        bloom: [0.35, 0.5, 1.1],
+        exposure: 0.78,
+        bloom: [0.25, 0.45, 1.6],
         vignette: 0.36,
       },
       cameraAt(t, pos, target) {
         const x = Math.sin(t * 0.009) * 50;
         const z = camZ - Math.sin(t * 0.006) * 30;
-        pos.set(x, terrain.heightAt(x, z) + 30, z);
+        pos.set(x, terrain.heightAt(x, z) + 24, z);
         const aim = heading(look + Math.sin(t * 0.012) * 14);
-        target.set(pos.x + aim.x * 1500, pos.y + 150, pos.z + aim.z * 1500);
+        target.set(pos.x + aim.x * 1500, pos.y + 40, pos.z + aim.z * 1500);
       },
     };
   },

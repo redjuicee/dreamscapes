@@ -66,10 +66,11 @@ uniform float uTime;
 
 vec3 atmoBase(vec3 rd) {
   float y = rd.y;
-  vec3 col = mix(uHorizon, uZenith, pow(clamp(y, 0.0, 1.0), uSkyCurve));
+  // the horizon colour hugs the horizon and gives way to the zenith colour above (uSkyCurve = band width)
+  vec3 col = mix(uZenith, uHorizon, exp(-max(y, 0.0) / max(uSkyCurve * 0.25, 1e-3)));
   col = mix(col, uGround, 1.0 - smoothstep(-0.25, 0.0, y));
   float sd = max(dot(rd, uSunDir), 0.0);
-  col += uSunColor * uSunGlow.x * pow(sd, uSunGlow.y);
+  col += uSunColor * uSunGlow.x * (0.1 * pow(sd, uSunGlow.y) + pow(sd, uSunGlow.y * 10.0));
   col += uSunColor * uHorizonGlow * pow(sd * 0.5 + 0.5, 5.0) * exp(-abs(y) * 6.0);
   return col;
 }

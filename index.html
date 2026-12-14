@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Dreamscapes</title>
+    <meta name="description" content="Pick a scenery and watch it come alive: sunsets at sea, misty forests, snowy peaks, auroras and desert dunes, drawn live with three.js." />
+    <meta name="theme-color" content="#0b0d16" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23283a78'/%3E%3Cstop offset='1' stop-color='%23ffae6a'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='url(%23g)'/%3E%3Ccircle cx='32' cy='38' r='10' fill='%23fff1cf'/%3E%3Cpath d='M0 46 L18 34 L30 42 L44 30 L64 44 V64 H0Z' fill='%2312162a'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="style.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./vendor/three/three.module.js",
+          "three/addons/": "./vendor/three/addons/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+
+    <div id="veil" class="show" aria-live="polite">
+      <div class="veil-inner">
+        <div class="veil-ring"></div>
+        <div class="veil-text">Dreamscapes</div>
+      </div>
+    </div>
+
+    <header class="brand">
+      <span class="brand-mark"></span>
+      <span class="brand-name">Dreamscapes</span>
+    </header>
+
+    <div id="caption">
+      <div class="title"></div>
+      <div class="subtitle"></div>
+    </div>
+
+    <nav class="dock" aria-label="Scenes">
+      <div id="picker"></div>
+      <div class="tools">
+        <button data-action="remix" title="New variation (R)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.7M20 4v4.7h-4.7M20 12a8 8 0 0 1-13.7 5.6L4 15.3M4 20v-4.7h4.7" /></svg>
+          <span>New variation</span>
+        </button>
+        <button data-action="save" title="Save picture (S)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.6" /></svg>
+          <span>Save picture</span>
+        </button>
+        <button data-action="pause" title="Pause (Space)" class="icon-only">
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="i-pause"><path d="M8 5v14M16 5v14" /></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="i-play"><path d="M7 5l12 7-12 7z" /></svg>
+        </button>
+        <button data-action="hide" title="Hide everything (H)" class="icon-only">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
+        </button>
+        <button data-action="fullscreen" title="Full screen (F)" class="icon-only">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
+        </button>
+      </div>
+    </nav>
+
+    <p class="hint">1–5 scenes · R new variation · S save · H hide · Space pause</p>
+
+    <script type="module" src="src/main.js"></script>
+  </body>
+</html>

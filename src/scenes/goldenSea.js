@@ -38,10 +38,10 @@ export default {
       zenith: P.zenith,
       horizon: P.horizon,
       ground: P.ground,
-      skyCurve: 0.42,
+      skyCurve: 0.34,
       sunDir,
       sunColor: [P.sun, 1],
-      glow: [1.1, 7, 70, 0.75],
+      glow: [0.9, 7, 70, 0.75],
       horizonGlow: 0.9,
       fog: { density: 0.0007, falloff: 0.004, base: 0, tint: [P.horizon, 0.15] },
       clouds: {
@@ -112,8 +112,8 @@ export default {
     return {
       post: {
         exposure: 0.85,
-        bloom: [0.6, 0.55, 0.85],
-        godRays: { strength: 0.35, threshold: 2.0, tint: '#ffd2a0' },
+        bloom: [0.35, 0.45, 1.6],
+        godRays: { strength: 0.35, threshold: 3.0, tint: '#ffd2a0' },
         vignette: 0.38,
       },
       cameraAt(t, pos, target) {

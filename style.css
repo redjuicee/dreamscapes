@@ -1,0 +1,190 @@
+:root {
+  --glass: rgba(14, 16, 28, 0.42);
+  --glass-strong: rgba(14, 16, 28, 0.62);
+  --line: rgba(255, 255, 255, 0.12);
+  --text: rgba(255, 250, 242, 0.94);
+  --muted: rgba(255, 250, 242, 0.62);
+  --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+  --sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #07080d;
+  color: var(--text);
+  font-family: var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+#view {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+/* ------------------------------------------------------------------ loading veil */
+
+#veil {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: radial-gradient(ellipse at 50% 60%, #1a1d33 0%, #07080d 70%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.6s ease;
+  z-index: 20;
+}
+#veil.show { opacity: 1; pointer-events: auto; }
+.veil-inner { display: grid; justify-items: center; gap: 18px; }
+.veil-ring {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  border-top-color: rgba(255, 214, 170, 0.9);
+  animation: spin 1s linear infinite;
+}
+.veil-text { font-family: var(--serif); font-size: 22px; letter-spacing: 0.04em; color: var(--muted); max-width: 80vw; text-align: center; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ------------------------------------------------------------------ brand and caption */
+
+.brand {
+  position: fixed;
+  top: max(20px, env(safe-area-inset-top));
+  left: 24px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--serif);
+  font-size: 17px;
+  letter-spacing: 0.06em;
+  color: var(--text);
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.35);
+  z-index: 5;
+}
+.brand-mark {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 65%, #fff2d6 0 30%, #ffae6a 31% 55%, transparent 56%), linear-gradient(#2a3a78, #ff9a62);
+  box-shadow: 0 0 14px rgba(255, 170, 110, 0.55);
+}
+
+#caption {
+  position: fixed;
+  left: 50%;
+  top: 22vh;
+  transform: translate(-50%, 8px);
+  text-align: center;
+  opacity: 0;
+  transition: opacity 1.4s ease, transform 1.4s ease;
+  pointer-events: none;
+  z-index: 4;
+  text-shadow: 0 2px 24px rgba(0, 0, 0, 0.45);
+}
+#caption.show { opacity: 1; transform: translate(-50%, 0); }
+#caption .title { font-family: var(--serif); font-size: clamp(34px, 5.4vw, 64px); font-weight: 400; letter-spacing: 0.02em; }
+#caption .subtitle { margin-top: 6px; font-size: clamp(13px, 1.4vw, 16px); letter-spacing: 0.08em; color: var(--muted); }
+
+/* ------------------------------------------------------------------ dock */
+
+.dock {
+  position: fixed;
+  left: 50%;
+  bottom: max(22px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 20px;
+  background: var(--glass);
+  border: 1px solid var(--line);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.28);
+  z-index: 6;
+  max-width: calc(100vw - 24px);
+}
+
+#picker { display: flex; gap: 6px; }
+
+.scene-btn, .tools button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  border-radius: 14px;
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.scene-btn { display: flex; align-items: center; gap: 9px; padding: 6px 12px 6px 6px; }
+.scene-btn:hover { background: rgba(255, 255, 255, 0.08); }
+.scene-btn.active { background: rgba(255, 255, 255, 0.16); }
+.scene-btn .swatch {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: linear-gradient(160deg, var(--b) 0%, var(--a) 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  flex: none;
+}
+.scene-btn.active .swatch { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5), 0 0 16px color-mix(in srgb, var(--a) 55%, transparent); }
+.scene-btn .label { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; }
+.scene-btn .name { font-size: 13px; white-space: nowrap; }
+.scene-btn .key { font-size: 10px; color: var(--muted); letter-spacing: 0.08em; }
+
+.tools { display: flex; gap: 4px; padding-left: 10px; border-left: 1px solid var(--line); }
+.tools button { display: flex; align-items: center; gap: 7px; padding: 9px 11px; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+.tools button:hover { background: rgba(255, 255, 255, 0.08); color: var(--text); }
+.tools svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.tools .i-play { display: none; }
+body.paused .tools .i-play { display: block; }
+body.paused .tools .i-pause { display: none; }
+
+.hint {
+  position: fixed;
+  right: 24px;
+  top: max(20px, env(safe-area-inset-top));
+  margin: 0;
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.4);
+  z-index: 5;
+}
+
+/* fade the interface out when the pointer rests, and all the way when hidden */
+.brand, .dock, .hint { transition: opacity 0.9s ease; }
+body.idle .dock, body.idle .hint { opacity: 0; }
+body.idle .brand { opacity: 0.35; }
+body.bare .brand, body.bare .dock, body.bare .hint, body.bare #caption { opacity: 0 !important; pointer-events: none; }
+body.idle { cursor: none; }
+
+@media (max-width: 1180px) {
+  .tools button span { display: none; }
+}
+
+@media (max-width: 560px) {
+  .tools .icon-only { display: none; }
+  .dock { padding: 6px; }
+  #picker { gap: 2px; }
+}
+
+@media (max-width: 900px) {
+  .scene-btn .label, .tools button span, .hint { display: none; }
+  .scene-btn { padding: 6px; }
+  .dock { gap: 6px; }
+  .tools { padding-left: 6px; }
+}
