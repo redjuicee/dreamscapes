@@ -292,10 +292,10 @@ export default {
       zenith: [P.zenith, 1.3],
       horizon: P.horizon,
       ground: P.ground,
-      skyCurve: 1.5,
+      skyCurve: 1.2,
       sunDir,
       sunColor: [P.sun, 1],
-      glow: [2.2, 9, 0, 1],
+      glow: [1.6, 4, 0, 1],
       horizonGlow: 0,
       fog: { density: 0.017, falloff: 0.002, base: 0, tint: [P.fog, 0.45], noise: [0.2, 0.03, 0.4, 0.2] },
       // From below, the "clouds" read as the rippling surface.
@@ -579,9 +579,9 @@ export default {
     let smoothY = null;
     return {
       post: {
-        exposure: 1.0,
-        bloom: [0.6, 0.7, 0.7],
-        godRays: { strength: 0.8, threshold: 1.1, tint: '#c4fbff' },
+        exposure: 0.9,
+        bloom: [0.4, 0.6, 1.2],
+        godRays: { strength: 0.7, threshold: 1.8, tint: '#c4fbff' },
         vignette: 0.5,
       },
       cameraAt(t, pos, target) {

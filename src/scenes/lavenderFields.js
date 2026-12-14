@@ -163,7 +163,7 @@ export default {
       skyCurve: 0.5,
       sunDir,
       sunColor: [P.sun, 1],
-      glow: [1.3, 6, 45, 0.85],
+      glow: [1.0, 6, 45, 0.85],
       horizonGlow: 1.0,
       fog: { density: 0.00055, falloff: 0.004, base: 0, tint: [P.fogTint, 0.3], noise: [0.25, 0.003, 1.5, 0.6] },
       clouds: { cover: rng.range(0.35, 0.5), scale: 0.9, lit: P.cloudLit, shade: P.cloudShade, opacity: 0.9, height: 0.22, wind: [0.0035, 0.001] },
@@ -370,9 +370,9 @@ export default {
     let smoothY = null;
     return {
       post: {
-        exposure: 0.95,
-        bloom: [0.45, 0.6, 0.9],
-        godRays: { strength: 0.5, threshold: 1.6, tint: '#ffd6a0' },
+        exposure: 0.85,
+        bloom: [0.3, 0.5, 1.5],
+        godRays: { strength: 0.45, threshold: 2.6, tint: '#ffd6a0' },
         vignette: 0.4,
       },
       cameraAt(t, pos, target) {
