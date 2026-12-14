@@ -54,6 +54,7 @@ html, body {
 }
 .veil-text { font-family: var(--serif); font-size: 22px; letter-spacing: 0.04em; color: var(--muted); max-width: 80vw; text-align: center; }
 @keyframes spin { to { transform: rotate(360deg); } }
+#veil.error .veil-ring { display: none; }
 
 /* ------------------------------------------------------------------ brand and caption */
 

@@ -24,6 +24,7 @@ try {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
 } catch (err) {
   veil.querySelector('.veil-text').textContent = 'Your browser could not start WebGL, which Dreamscapes needs.';
+  veil.classList.add('error');
   throw err;
 }
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
