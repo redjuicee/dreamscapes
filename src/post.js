@@ -1,0 +1,179 @@
+import * as THREE from 'three';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+
+const QUAD_VS = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }`;
+
+const HASH = /* glsl */ `
+  float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }`;
+
+// Light shafts: blur the bright parts of the image outwards from the sun at half resolution,
+// then add them back on top. Trees and hills in front of the sun cut the shafts into rays.
+export class GodRaysPass extends Pass {
+  constructor() {
+    super();
+    this.sun = new THREE.Vector2(0.5, 0.5);
+    this.strength = 0.6;
+    this.visibility = 1;
+    this.tint = new THREE.Color(1, 0.9, 0.75);
+    this.rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    this.blurQuad = new FullScreenQuad(
+      new THREE.ShaderMaterial({
+        uniforms: {
+          tDiffuse: { value: null },
+          uSun: { value: this.sun },
+          uThreshold: { value: 1.0 },
+          uLength: { value: 0.85 },
+          uDecay: { value: 0.965 },
+        },
+        vertexShader: QUAD_VS,
+        fragmentShader:
+          HASH +
+          /* glsl */ `
+          uniform sampler2D tDiffuse;
+          uniform vec2 uSun;
+          uniform float uThreshold;
+          uniform float uLength;
+          uniform float uDecay;
+          varying vec2 vUv;
+          void main() {
+            const int N = 56;
+            vec2 delta = (vUv - uSun) * uLength / float(N);
+            vec2 uv = vUv - delta * hash12(gl_FragCoord.xy);
+            vec3 acc = vec3(0.0);
+            float w = 1.0;
+            float tw = 0.0;
+            for (int i = 0; i < N; i++) {
+              vec3 c = texture2D(tDiffuse, uv).rgb;
+              float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+              acc += c * smoothstep(uThreshold, uThreshold * 3.0, l) * w;
+              tw += w;
+              w *= uDecay;
+              uv -= delta;
+            }
+            gl_FragColor = vec4(acc / tw, 1.0);
+          }`,
+        depthTest: false,
+        depthWrite: false,
+      }),
+    );
+    this.compQuad = new FullScreenQuad(
+      new THREE.ShaderMaterial({
+        uniforms: {
+          tDiffuse: { value: null },
+          tRays: { value: null },
+          uStrength: { value: 0 },
+          uTint: { value: this.tint },
+        },
+        vertexShader: QUAD_VS,
+        fragmentShader: /* glsl */ `
+          uniform sampler2D tDiffuse;
+          uniform sampler2D tRays;
+          uniform float uStrength;
+          uniform vec3 uTint;
+          varying vec2 vUv;
+          void main() {
+            vec3 base = texture2D(tDiffuse, vUv).rgb;
+            vec3 rays = texture2D(tRays, vUv).rgb;
+            gl_FragColor = vec4(base + rays * uTint * uStrength, 1.0);
+          }`,
+        depthTest: false,
+        depthWrite: false,
+      }),
+    );
+  }
+
+  get threshold() {
+    return this.blurQuad.material.uniforms.uThreshold.value;
+  }
+  set threshold(v) {
+    this.blurQuad.material.uniforms.uThreshold.value = v;
+  }
+
+  setSize(width, height) {
+    this.rt.setSize(Math.max(1, Math.floor(width / 2)), Math.max(1, Math.floor(height / 2)));
+  }
+
+  render(renderer, writeBuffer, readBuffer) {
+    this.blurQuad.material.uniforms.tDiffuse.value = readBuffer.texture;
+    renderer.setRenderTarget(this.rt);
+    this.blurQuad.render(renderer);
+
+    const u = this.compQuad.material.uniforms;
+    u.tDiffuse.value = readBuffer.texture;
+    u.tRays.value = this.rt.texture;
+    u.uStrength.value = this.strength * this.visibility;
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+    this.compQuad.render(renderer);
+  }
+
+  dispose() {
+    this.rt.dispose();
+    this.blurQuad.dispose();
+    this.compQuad.dispose();
+  }
+}
+
+// Last touch after tone mapping: a soft vignette and fine film grain (which also hides banding).
+export class FinishPass extends Pass {
+  constructor() {
+    super();
+    this.quad = new FullScreenQuad(
+      new THREE.ShaderMaterial({
+        uniforms: {
+          tDiffuse: { value: null },
+          uTime: { value: 0 },
+          uVignette: { value: 0.35 },
+          uGrain: { value: 0.022 },
+          uRes: { value: new THREE.Vector2(1, 1) },
+        },
+        vertexShader: QUAD_VS,
+        fragmentShader:
+          HASH +
+          /* glsl */ `
+          uniform sampler2D tDiffuse;
+          uniform float uTime;
+          uniform float uVignette;
+          uniform float uGrain;
+          uniform vec2 uRes;
+          varying vec2 vUv;
+          void main() {
+            vec3 c = texture2D(tDiffuse, vUv).rgb;
+            vec2 q = vUv - 0.5;
+            q.x *= uRes.x / uRes.y;
+            c *= 1.0 - uVignette * smoothstep(0.3, 1.15, length(q));
+            vec2 g = gl_FragCoord.xy + fract(uTime * 7.31) * 173.0;
+            float n = hash12(g) + hash12(g + 41.7) - 1.0;
+            c += n * uGrain;
+            gl_FragColor = vec4(c, 1.0);
+          }`,
+        depthTest: false,
+        depthWrite: false,
+      }),
+    );
+  }
+
+  set vignette(v) {
+    this.quad.material.uniforms.uVignette.value = v;
+  }
+
+  setSize(width, height) {
+    this.quad.material.uniforms.uRes.value.set(width, height);
+  }
+
+  render(renderer, writeBuffer, readBuffer, deltaTime) {
+    const u = this.quad.material.uniforms;
+    u.tDiffuse.value = readBuffer.texture;
+    u.uTime.value += deltaTime || 0.016;
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+    this.quad.render(renderer);
+  }
+
+  dispose() {
+    this.quad.dispose();
+  }
+}
