@@ -51,6 +51,7 @@ function spaceSky(atmo, opts) {
     uNeb: { value: opts.nebula },
     uSeed: { value: opts.seed },
     uSunGain: { value: 1.7 },
+    uMilky: { value: opts.milkyAxis },
   };
   const material = new THREE.ShaderMaterial({
     name: 'SpaceSky',
@@ -86,7 +87,36 @@ function spaceSky(atmo, opts) {
       uniform float uNeb;
       uniform float uSeed;
       uniform float uSunGain;
+      uniform vec3 uMilky;
       varying vec3 vDir;
+
+      // Stars as pixel-wide points (pix = a pixel's angular size), so bloom only gives the
+      // brightest a small halo instead of turning every star into a soft blob.
+      vec3 starLayer(vec3 rd, float scale, float threshold, float gain, float pix) {
+        vec3 p = rd * scale;
+        vec3 id = floor(p);
+        float h = dsHash13(id);
+        if (h < threshold) return vec3(0.0);
+        vec3 d = (fract(p) - (dsHash33(id + 19.19) * 0.7 + 0.15)) / scale;
+        float b = (h - threshold) / (1.0 - threshold);
+        float r = pix * 0.4;
+        float s = exp(-dot(d, d) / (r * r));
+        vec3 tint = mix(vec3(0.66, 0.78, 1.0), vec3(1.0, 0.86, 0.7), dsHash13(id + 7.7));
+        return tint * s * gain * (0.08 + 2.8 * b * b * b);
+      }
+
+      vec3 starfield(vec3 rd) {
+        float pix = max(length(fwidth(rd)), 1e-4);
+        float band = exp(-pow(dot(rd, uMilky), 2.0) * 12.0);
+        vec3 col = starLayer(rd, 90.0, 0.955, 1.0, pix);
+        col += starLayer(rd, 210.0, 0.96 - band * 0.06, 0.6, pix);
+        col += starLayer(rd, 420.0, 0.96 - band * 0.15, 0.4, pix) * band;
+        float n = dsFbm3(rd * 4.5);
+        float lanes = smoothstep(0.38, 0.62, dsFbm3(rd * 10.0 + 4.0));
+        vec3 glow = mix(vec3(0.16, 0.2, 0.42), vec3(0.75, 0.62, 0.5), smoothstep(0.45, 0.8, n));
+        col += glow * band * (0.1 + n * n * 1.1) * (0.25 + 0.75 * lanes) * 0.3;
+        return col * smoothstep(-0.01, 0.04, rd.y);
+      }
 
       vec3 nebula(vec3 rd) {
         float band = exp(-pow(dot(rd, uNebAxis), 2.0) * 2.5);
@@ -100,12 +130,13 @@ function spaceSky(atmo, opts) {
         return c * glow * glow * uNeb * (1.0 - 0.75 * dust);
       }
 
-      // How much of the ring there is at a distance (in planet radii) from the centre.
-      float ringDensity(float rr) {
+      // How much of the ring there is at a distance (in planet radii) from the centre. fine = 0
+      // leaves out the finest ringlets, for the shadow on the planet where they would only alias.
+      float ringDensity(float rr, float fine) {
         float x = (rr - uRing.x) / (uRing.y - uRing.x);
         if (x <= 0.0 || x >= 1.0) return 0.0;
-        float d = 0.6 + 0.22 * sin(x * 190.0 + uSeed) + 0.18 * sin(x * 67.0 + 1.3 * uSeed);
-        d *= 0.55 + 0.45 * dsNoise(vec2(x * 140.0, uSeed));
+        float d = 0.6 + 0.22 * fine * sin(x * 190.0 + uSeed) + 0.18 * sin(x * 67.0 + 1.3 * uSeed);
+        d *= mix(0.78, 0.55 + 0.45 * dsNoise(vec2(x * 140.0, uSeed)), fine);
         d *= mix(0.25, 1.0, smoothstep(0.1, 0.22, x));                  // faint inner ring
         d *= 1.0 - 0.94 * smoothstep(0.012, 0.0, abs(x - 0.66) - 0.02); // the big gap
         d *= 1.0 - 0.75 * smoothstep(0.004, 0.0, abs(x - 0.89) - 0.004);// a thin gap
@@ -141,10 +172,13 @@ function spaceSky(atmo, opts) {
         float dn = dot(uSunDir, uPole);
         if (abs(dn) > 1e-3) {
           float t = dot(uPlanetDir - P, uPole) / dn;
-          if (t > 0.0) {
-            vec3 Q = P + uSunDir * t;
-            sh = 1.0 - 0.85 * ringDensity(length(Q - uPlanetDir) / uPlanetR);
-          }
+          float rs = length(P + uSunDir * t - uPlanetDir) / uPlanetR;
+          // With the sun low over the rings their shadow is stretched thin; where its detail is
+          // finer than a pixel, use the ring's average density instead of letting it alias.
+          float w = fwidth(rs);
+          float avg = 0.5 * smoothstep(uRing.x - w, uRing.x + w, rs) * (1.0 - smoothstep(uRing.y - w, uRing.y + w, rs));
+          float den = mix(ringDensity(rs, 0.0), avg, smoothstep(0.01, 0.05, w / (uRing.y - uRing.x)));
+          if (t > 0.0) sh = 1.0 - 0.85 * den;
         }
         float mu = max(dot(N, -rd), 0.0);
         vec3 col = alb * uSunColor * uSunGain * day * sh * (0.5 + 0.5 * pow(mu, 0.35));
@@ -155,7 +189,7 @@ function spaceSky(atmo, opts) {
 
       void main() {
         vec3 rd = normalize(vDir);
-        vec3 col = atmoSky(rd, 1.0) + nebula(rd);
+        vec3 col = atmoSky(rd, 1.0) + starfield(rd) + nebula(rd);
 
         float r = uPlanetR;
         float b = dot(rd, uPlanetDir);
@@ -179,10 +213,12 @@ function spaceSky(atmo, opts) {
         float dn = dot(rd, uPole);
         if (abs(dn) > 1e-5) {
           float tr = dot(uPlanetDir, uPole) / dn;
+          vec3 Q = rd * tr;
+          float rr = length(Q - uPlanetDir) / r;
+          // Thin out the finest ringlets where the ring is seen so edge-on that they would alias.
+          float fine = 1.0 - smoothstep(0.1, 0.35, fwidth(rr) / (uRing.y - uRing.x) * 30.0);
           if (tr > 0.0 && tr < tp) {
-            vec3 Q = rd * tr;
-            float rr = length(Q - uPlanetDir) / r;
-            float den = ringDensity(rr);
+            float den = ringDensity(rr, fine);
             if (den > 0.0) {
               float x = (rr - uRing.x) / (uRing.y - uRing.x);
               vec3 rc = mix(uRingA, uRingB, dsNoise(vec2(x * 45.0, 3.0 + uSeed)));
@@ -193,7 +229,8 @@ function spaceSky(atmo, opts) {
               vec3 oc = Q - uPlanetDir;
               float pb = dot(oc, uSunDir);
               float pc = dot(oc, oc) - r * r;
-              if (pb < 0.0 && pb * pb - pc > 0.0) rcol *= 0.05; // in the planet's shadow
+              // in the planet's shadow (a soft edge: the sun is not a point)
+              if (pb < 0.0) rcol *= mix(0.03, 1.0, smoothstep(r * 0.97, r * 1.03, sqrt(max(pc + r * r - pb * pb, 0.0))));
               col = mix(col, rcol, den * 0.92);
             }
           }
@@ -216,8 +253,8 @@ function spaceSky(atmo, opts) {
 }
 
 // A lumpy boulder with its light baked in, resting on y = 0 (a little sunk).
-function boulderGeometry({ rng, noise, albedo, light }) {
-  const g = new THREE.IcosahedronGeometry(1, 2);
+function boulderGeometry({ rng, noise, albedo, light, detail }) {
+  const g = new THREE.IcosahedronGeometry(1, detail);
   const p = g.attributes.position;
   const o = rng.range(0, 100);
   for (let i = 0; i < p.count; i++) {
@@ -241,6 +278,38 @@ function boulderGeometry({ rng, noise, albedo, light }) {
   return mergeGeometries([g]);
 }
 
+// Fine regolith grain drawn per pixel over the baked terrain colour, so the ground near the
+// lookout has texture instead of smooth grey; each octave fades out before it would shimmer.
+function addRegolith(material) {
+  const base = material.onBeforeCompile;
+  material.onBeforeCompile = (shader) => {
+    base(shader);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <fog_pars_vertex>', '#include <fog_pars_vertex>\nvarying vec3 vSoil;')
+      .replace('#include <fog_vertex>', '#include <fog_vertex>\nvSoil = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('varying vec3 vAtmoView;', 'varying vec3 vAtmoView;\nvarying vec3 vSoil;')
+      .replace(
+        'gl_FragColor.rgb = atmoFog(',
+        /* glsl */ `{
+          vec2 w = vSoil.xz;
+          float px = length(fwidth(w));
+          float g = 0.0;
+          float f = 0.12;
+          float a = 0.5;
+          for (int i = 0; i < 4; i++) {
+            g += a * (dsNoise(w * f + float(i) * 17.0) - 0.5) * (1.0 - smoothstep(0.25, 0.7, px * f));
+            f *= 2.7;
+            a *= 0.7;
+          }
+          gl_FragColor.rgb *= 1.0 + 0.55 * g;
+        }
+        gl_FragColor.rgb = atmoFog(`,
+      );
+  };
+  material.customProgramCacheKey = () => 'moon-regolith';
+}
+
 export default {
   id: 'ringed-giant',
   title: 'Ringed Giant',
@@ -254,21 +323,39 @@ export default {
     const planetAz = look + rng.range(-10, 10);
     const planetDir = sunDirection(planetAz, rng.range(7, 13));
     const ang = rng.range(9, 13) * (Math.PI / 180);
-    const sunSide = rng.sign();
-    const sunDir = sunDirection(planetAz + sunSide * rng.range(70, 110), rng.range(7, 14));
+    const sunAround = rng.range(85, 105) * (Math.PI / 180);
+    const sunAbove = rng.range(4, 12) * (Math.PI / 180);
 
     // Ring plane: open by 12-28 degrees towards us, rolled a little.
     const toCam = planetDir.clone().negate();
     const upPerp = new THREE.Vector3(0, 1, 0).addScaledVector(planetDir, -planetDir.y).normalize();
     const open = rng.range(12, 28) * (Math.PI / 180);
     const pole = upPerp.clone().multiplyScalar(Math.cos(open)).addScaledVector(toCam, Math.sin(open)).normalize();
-    pole.applyAxisAngle(planetDir, rng.sign() * rng.range(8, 28) * (Math.PI / 180));
+    pole.applyAxisAngle(planetDir, rng.sign() * rng.range(3, 14) * (Math.PI / 180));
     const e1 = new THREE.Vector3().crossVectors(pole, toCam).normalize();
     const e2 = new THREE.Vector3().crossVectors(e1, pole).normalize();
+
+    // The sun is placed relative to the rings: off to one side of the planet and a little above
+    // the ring plane, on the face we see. Then the planet's shadow cuts across the rings beside
+    // it and the rings throw a shadow band over the lit side of the planet. Of the two sides,
+    // take the one that puts the sun low over the ground, for long raking shadows.
+    const sunFrom = (side) =>
+      e2
+        .clone()
+        .multiplyScalar(Math.cos(sunAbove) * Math.cos(sunAround))
+        .addScaledVector(e1, side * Math.cos(sunAbove) * Math.sin(sunAround))
+        .addScaledVector(pole, Math.sin(sunAbove))
+        .normalize();
+    const lowness = (d) => Math.abs(d.y - 0.2) + (d.y < 0.06 ? 1 : 0);
+    let sunDir = sunFrom(rng.sign());
+    const other = sunFrom(-Math.sign(sunDir.dot(e1)));
+    if (lowness(other) < lowness(sunDir)) sunDir = other;
+    const sunSide = Math.sign(sunDir.dot(heading(planetAz + 90)));
     const storm = new THREE.Vector3(rng.range(-0.6, 0.6), rng.range(-0.45, -0.2), 0);
     storm.z = Math.sqrt(Math.max(0, 1 - storm.x * storm.x - storm.y * storm.y));
 
-    const moonDir = sunDirection(planetAz - sunSide * rng.range(30, 55), rng.range(22, 38));
+    const moonDir = sunDirection(planetAz - sunSide * rng.range(26, 40), rng.range(15, 24));
+    const milkyAxis = new THREE.Vector3(rng.range(-0.5, 0.5), rng.range(0.2, 0.6), rng.range(0.4, 0.9)).normalize();
     atmo.set({
       zenith: '#000003',
       horizon: '#03040b',
@@ -280,16 +367,18 @@ export default {
       horizonGlow: 0,
       fog: { density: 0.000025, falloff: 0.0004, base: 0, tint: ['#000000', 0.6] },
       clouds: { cover: 0 },
-      stars: 1.5,
-      milkyWay: 1.3,
-      milkyAxis: new THREE.Vector3(rng.range(-0.5, 0.5), rng.range(0.2, 0.6), rng.range(0.4, 0.9)),
+      stars: 0, // drawn crisper by the space sky below
+      milkyWay: 0,
       aurora: { strength: 0 },
       moon: { dir: moonDir, color: [P.moon, 1.4], sizeDeg: rng.range(0.7, 1.1), phase: rng.range(0.3, 0.8) },
     });
 
+    // The space sky covers the whole shared sky, so that one need not be drawn at all.
+    for (const o of scene.children) if (o.material?.name === 'Sky') o.visible = false;
     scene.add(
       spaceSky(atmo, {
         palette: P,
+        milkyAxis,
         planetDir,
         planetR: Math.sin(ang),
         pole,
@@ -343,8 +432,10 @@ export default {
     const height = (x, z) => {
       const d = Math.hypot(x, z);
       let h = fbm2(noise, x / 900 + ox, z / 900, 5) * 45 + fbm2(noise, x / 90 - ox, z / 90, 3) * 3;
-      // Far ranges on the skyline.
-      h += Math.pow(ridged2(noise, x / 2200 + ox, z / 2200, 5), 2) * 520 * smoothstep(1700, 2800, d) * (1 - smoothstep(3600, 4300, d));
+      // Far ranges on the skyline: broad worn massifs with a few ridges, not a row of spikes.
+      const ridge = ridged2(noise, x / 2200 + ox, z / 2200, 3);
+      const massif = smoothstep(0.35, 0.85, 0.5 + 0.5 * fbm2(noise, x / 1700 - ox, z / 1700, 4));
+      h += (0.5 * ridge * ridge + 0.5 * massif) * 480 * smoothstep(1700, 2800, d) * (1 - smoothstep(3600, 4300, d));
       for (const c of buckets.get(key(Math.floor(x / CELL), Math.floor(z / CELL))) || []) h += crater(c, x, z);
       // Curvature of a small world, so the horizon falls away.
       return h - (d * d) / (2 * 60000);
@@ -354,7 +445,7 @@ export default {
     const light = {
       sunDir,
       sun: lin('#fff4e6', 4.2),
-      sky: lin(P.shine, 0.03), // giant-shine: the planet lights the dark side faintly
+      sky: lin(P.shine, 0.075), // giant-shine: the planet fills the shadows with its own colour
       ground: [0.002, 0.002, 0.0025],
     };
     const terrain = buildTerrain({
@@ -366,6 +457,8 @@ export default {
       albedo: (x, z, h, nx, ny) => {
         const mare = smoothstep(-0.1, 0.35, fbm2(noise, x / 1600 + 50, z / 1600, 3)); // darker plains
         let k = 1 - 0.35 * mare + noise.noise(x / 25, z / 25) * 0.05;
+        // dark plains a touch cooler, highlands a touch warmer
+        const tint = [1.04 - 0.1 * mare, 1.0 - 0.03 * mare, 0.95 + 0.1 * mare];
         for (const c of young) {
           const dx = x - c.x;
           const dz = z - c.z;
@@ -376,7 +469,7 @@ export default {
           k += (q < 1.4 ? 0.45 : streak * 0.8) * Math.exp(-Math.max(0, q - 1) * 0.5);
         }
         k += (1 - ny) * 0.25; // fresh steep walls are brighter
-        return [albedoBase[0] * k, albedoBase[1] * k, albedoBase[2] * k];
+        return [albedoBase[0] * k * tint[0], albedoBase[1] * k * tint[1], albedoBase[2] * k * tint[2]];
       },
       sunDir,
       sun: light.sun,
@@ -387,10 +480,12 @@ export default {
       aoStrength: 0.01,
       aoRadius: 3,
     });
+    addRegolith(terrain.mesh.material);
     scene.add(terrain.mesh);
 
     // Boulders, thickest near the lookout.
-    const variants = [0, 1, 2].map(() => boulderGeometry({ rng, noise, albedo: lin(P.soil, 0.36), light }));
+    // Only the largest stones get the finer mesh; the small ones are too small to show facets.
+    const variants = [1, 1, 2].map((detail) => boulderGeometry({ rng, noise, albedo: lin(P.soil, 0.36), light, detail }));
     variants.forEach((geo, i) => {
       scene.add(
         scatterTrees({
@@ -418,6 +513,7 @@ export default {
       post: {
         exposure: 0.95,
         bloom: [0.5, 0.55, 1.1],
+        grade: { contrast: 1.08, saturation: 1.12, lift: '#03040b' },
         vignette: 0.42,
       },
       cameraAt(t, pos, target) {
