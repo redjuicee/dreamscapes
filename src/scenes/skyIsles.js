@@ -3,35 +3,35 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, ATMO_GLSL, withAtmosphere } from '../atmosphere.js';
 import { createParticles } from '../particles.js';
 import { pineGeometry, scatterTrees } from '../trees.js';
-import { fbm2, heading, lin, mix3, smoothstep, sunDirection } from '../util.js';
+import { DEG, fbm2, heading, lin, mix3, smoothstep, sunDirection } from '../util.js';
 
 // Floating islands above a sea of clouds. Everything is procedural: the islands are lathed
 // from noise and lit once into vertex colours, the cloud sea and the waterfalls are shaders.
 
 const PALETTES = [
   {
-    // golden afternoon
-    zenith: '#2c5fb6', horizon: '#ffd3a6', ground: '#c9b7c9', sun: '#ffcf96', skyAmb: '#7fa4e6',
-    cloudLit: '#fff0dc', cloudShade: '#8e92c8', haze: '#ffe2c4',
-    grass: '#4f8f2f', grassLit: '#a8cf52', earth: '#7a5a44', rock: '#8c7a70',
-    leaf: ['#2f6b2a', '#7fb547'], blossom: ['#d86a8c', '#ffc2d2'], blossomChance: 0.2,
-    water: '#d8f0ff', sunEl: [9, 14],
+    // golden afternoon: warm sandstone in low sun, a deep blue sky, cool lilac shadows in the clouds
+    zenith: '#1d4fae', horizon: '#ffc48e', ground: '#d9b8a8', sun: '#ffc98a', skyAmb: '#6f9be8',
+    cloudLit: '#fff1de', cloudShade: '#7d86c8', haze: '#f6c9a2',
+    grass: '#4f9a2c', grassLit: '#b4dc4e', earth: '#8a5636', rock: '#b98a62',
+    leaf: ['#2c6e26', '#86c043'], blossom: ['#e0688e', '#ffc4d6'], blossomChance: 0.2,
+    water: '#e4f6ff', sunEl: [9, 15], exposure: 1.0, saturation: 1.15,
   },
   {
-    // pastel dawn
-    zenith: '#4256a8', horizon: '#ffbcc0', ground: '#c7b2cf', sun: '#ffb39c', skyAmb: '#8f98dc',
-    cloudLit: '#ffe6e4', cloudShade: '#9585c4', haze: '#ffd4d6',
-    grass: '#5b8f43', grassLit: '#b5d07a', earth: '#76566a', rock: '#8e7c86',
-    leaf: ['#3a6b3a', '#86b866'], blossom: ['#e07aa6', '#ffd0e4'], blossomChance: 0.55,
-    water: '#e6eeff', sunEl: [5, 9],
+    // pastel dawn: rose light, violet shade, pink blossom
+    zenith: '#2d4cb2', horizon: '#ffb9a4', ground: '#d0b4cc', sun: '#ffb48e', skyAmb: '#8494e0',
+    cloudLit: '#ffeee4', cloudShade: '#7c80c8', haze: '#f4c8c0',
+    grass: '#5c963e', grassLit: '#bfd877', earth: '#86566a', rock: '#b48a8e',
+    leaf: ['#356c36', '#8cbe68'], blossom: ['#e8749e', '#ffd2e6'], blossomChance: 0.55,
+    water: '#eef0ff', sunEl: [6, 11], exposure: 1.0, saturation: 1.06,
   },
   {
-    // bright, clear midday blue
-    zenith: '#1f6ac4', horizon: '#cfe6ff', ground: '#b9c6d9', sun: '#fff1d6', skyAmb: '#8cb6ee',
-    cloudLit: '#ffffff', cloudShade: '#8ea4cf', haze: '#dcecff',
-    grass: '#3f8f3a', grassLit: '#9ed05a', earth: '#6e5848', rock: '#86827c',
-    leaf: ['#2a6631', '#6eb24a'], blossom: ['#d9a23c', '#ffe08a'], blossomChance: 0.15,
-    water: '#e8f7ff', sunEl: [16, 24],
+    // bright, clear midday blue: crisp white clouds, green tops, pale limestone
+    zenith: '#1758bd', horizon: '#bfe0ff', ground: '#b4c8e0', sun: '#fff0d4', skyAmb: '#7fb0f0',
+    cloudLit: '#ffffff', cloudShade: '#7f9bd2', haze: '#d4e8ff',
+    grass: '#3f9a36', grassLit: '#a6d85a', earth: '#8a6446', rock: '#c4a47e',
+    leaf: ['#276a2e', '#72b848'], blossom: ['#e0a838', '#ffe28a'], blossomChance: 0.15,
+    water: '#eef9ff', sunEl: [20, 30], exposure: 0.96, saturation: 1.18,
   },
 ];
 
@@ -116,15 +116,17 @@ function createCloudSea(atmo, { lit, shade, height, drift, isles }) {
         float k = uHeight * 1.8 * fade;
         vec3 N = normalize(vec3(-(hx - h0) / e * k, 1.0, -(hz - h0) / e * k));
 
+        // Billow tops catch the sun; the troughs between them sink into cool, coloured shade,
+        // which is what gives the sea its depth instead of a flat white sheet.
         float ndl = dot(N, uSunDir);
-        float top = smoothstep(0.25, 0.85, h0);
-        float lit = clamp(ndl * 0.8 + 0.3, 0.0, 1.0) * (0.55 + 0.45 * top);
-        vec3 col = mix(uShade, uLit * mix(vec3(1.0), uSunColor, 0.55), lit);
-        col *= mix(0.62, 1.0, top);
+        float top = smoothstep(0.2, 0.9, h0);
+        float lit = clamp(ndl * 0.75 + 0.3, 0.0, 1.0) * (0.35 + 0.65 * top);
+        vec3 col = mix(uShade, uLit * mix(vec3(1.0), uSunColor, 0.6), lit);
+        col *= mix(0.45, 1.0, top);
 
-        // Bright silver edges when looking into the sun.
-        float fwd = pow(max(dot(-V, uSunDir), 0.0), 5.0);
-        col += uSunColor * uLit * fwd * 0.55 * (1.0 - 0.6 * top);
+        // Silver edges on thin cloud when looking into the sun.
+        float fwd = pow(max(dot(-V, uSunDir), 0.0), 6.0);
+        col += uSunColor * uLit * fwd * 0.35 * (1.0 - 0.7 * top);
 
         // Soft shadows of the islands: trace back up along the sunlight to each island's height.
         float sh = 1.0;
@@ -161,9 +163,10 @@ function islandShape(noise, R, seed) {
 
 function buildIsland({ noise, rng, R, topH, depth, P, light, seed }) {
   const { edge } = islandShape(noise, R, seed);
-  const SEG = 112;
-  const TOP = 18;
-  const BOT = 30;
+  // Fewer segments for the smaller islands and rocks: they never fill much of the screen.
+  const SEG = R > 150 ? 112 : R > 60 ? 72 : 32;
+  const TOP = R > 60 ? 18 : 8;
+  const BOT = R > 60 ? 30 : 16;
   const lipDrop = R * 0.07;
 
   // Height of the grassy top at local polar coordinate (u = 0 centre .. 1 edge).
@@ -427,15 +430,15 @@ function waterfallMaterial(atmo, { lit, shade, length }) {
 
 // Soft drifting puffs of spray where a waterfall meets the clouds.
 function sprayPoints(atmo, { centers, color, rng, addUpdater }) {
-  const per = 26;
+  const per = 24;
   const p = new Float32Array(centers.length * per * 3);
   const seed = new Float32Array(centers.length * per);
   let k = 0;
   for (const c of centers) {
     for (let i = 0; i < per; i++) {
-      p[k * 3] = c.x + rng.range(-1, 1) * c.w;
-      p[k * 3 + 1] = c.y + rng.range(-0.3, 0.6) * c.w;
-      p[k * 3 + 2] = c.z + rng.range(-1, 1) * c.w;
+      p[k * 3] = c.x + rng.range(-1.4, 1.4) * c.w;
+      p[k * 3 + 1] = c.y + rng.range(-0.3, 0.5) * c.w;
+      p[k * 3 + 2] = c.z + rng.range(-1.4, 1.4) * c.w;
       seed[k] = rng.next();
       k++;
     }
@@ -458,7 +461,7 @@ function sprayPoints(atmo, { centers, color, rng, addUpdater }) {
         vec3 p = position + vec3(sin(aSeed * 50.0 + uTime * 0.1) * 20.0, life * 70.0, cos(aSeed * 31.0 + uTime * 0.1) * 20.0);
         vec4 mv = viewMatrix * vec4(p, 1.0);
         vViewPos = mv.xyz;
-        gl_PointSize = (40.0 + aSeed * 50.0) * (0.6 + life) * uScale / max(-mv.z, 1.0);
+        gl_PointSize = (70.0 + aSeed * 60.0) * (0.6 + life) * uScale / max(-mv.z, 1.0);
         vAlpha = smoothstep(0.0, 0.2, life) * (1.0 - life);
         gl_Position = projectionMatrix * mv;
       }`,
@@ -471,8 +474,8 @@ function sprayPoints(atmo, { centers, color, rng, addUpdater }) {
       varying vec3 vViewPos;
       void main() {
         float d = length(gl_PointCoord - 0.5);
-        float a = smoothstep(0.5, 0.0, d);
-        gl_FragColor = vec4(atmoFog(uColor, vViewPos), a * a * vAlpha * 0.35);
+        float a = exp(-d * d * 18.0) * smoothstep(0.5, 0.35, d); // a soft gaussian puff
+        gl_FragColor = vec4(atmoFog(uColor, vViewPos), a * vAlpha * 0.16);
       }`,
     transparent: true,
     depthWrite: false,
@@ -556,29 +559,32 @@ export default {
   swatch: ['#ffd9a8', '#3f78c8'],
   seed: 11,
 
-  build({ scene, atmo, rng, noise, addUpdater }) {
+  build({ scene, atmo, rng, noise, camera, addUpdater }) {
     const P = rng.pick(PALETTES);
     const look = rng.range(-15, 15);
     const sunSide = rng.sign();
-    const sunDir = sunDirection(look + sunSide * rng.range(25, 50), rng.range(...P.sunEl));
+    // The sun sits off to one side, near the edge of the frame: its glow warms that side of the sky
+    // and it rakes across the islands, so they read as solid forms with a lit and a shaded side.
+    const sunDir = sunDirection(look + sunSide * rng.range(30, 44), rng.range(...P.sunEl));
     const camY = 430;
 
     atmo.set({
       zenith: P.zenith,
       horizon: P.horizon,
       ground: P.ground,
-      skyCurve: 0.48,
+      skyCurve: 0.6,
       sunDir,
       sunColor: [P.sun, 1],
-      glow: [0.9, 6, 60, 0.8],
-      horizonGlow: 0.65,
-      fog: { density: 0.00019, falloff: 0.0019, base: 0, tint: [P.haze, 0.4] },
+      glow: [0.8, 5, 60, 0.8],
+      horizonGlow: 0.45,
+      // Thin, low-lying haze: the far islands soften into the horizon colour, the near ones stay crisp.
+      fog: { density: 0.00016, falloff: 0.0026, base: 0, tint: [P.haze, 0.15] },
       clouds: {
-        cover: rng.range(0.18, 0.4),
+        cover: rng.range(0.15, 0.32),
         scale: 0.8,
-        lit: [P.cloudLit, 1.25],
+        lit: [P.cloudLit, 1.1],
         shade: P.cloudShade,
-        opacity: 0.8,
+        opacity: 0.6,
         height: 0.4,
         wind: [0.003, 0.001],
       },
@@ -586,37 +592,56 @@ export default {
 
     const light = {
       sunDir,
-      sun: lin(P.sun, 3.0),
-      sky: lin(P.skyAmb, 0.9),
-      bounce: lin(P.cloudLit, 0.75), // the cloud sea below is a giant soft reflector
+      sun: lin(P.sun, 3.2),
+      sky: lin(P.skyAmb, 0.75),
+      // the cloud sea below is a giant soft reflector, tinted by the sun it reflects
+      bounce: mix3(lin(P.cloudLit, 0.55), lin(P.sun, 0.6), 0.6),
     };
 
     // --- Lay out the islands: one hero island, a few big ones, a scatter of small rocks.
     const fwd = heading(look);
     const isles = [];
     const clearOfCamera = (x, z, R) => Math.hypot(x, z) > R + 260;
+    // Where an island sits in the view, as angles seen from the camera: [left, right, bottom, top].
+    const screenBox = (az, dist, R, y, depth, topH) => {
+      const w = Math.atan2(R, dist) / DEG;
+      return [az - w, az + w, Math.atan2(y - depth - camY, dist) / DEG, Math.atan2(y + topH - camY, dist) / DEG];
+    };
+    const overlaps = (a, b, margin) => a[0] < b[1] + margin && b[0] < a[1] + margin && a[2] < b[3] + margin && b[2] < a[3] + margin;
     const place = (az, dist, R, y, extra = {}) => {
       const d = heading(az);
       const x = d.x * dist;
       const z = d.z * dist;
       if (!clearOfCamera(x, z, R)) return false;
       for (const o of isles) if (Math.hypot(x - o.x, z - o.z) < (R + o.R) * 1.25) return false;
-      isles.push({ x, z, y, R, depth: R * rng.range(1.6, 2.3), topH: R * rng.range(0.16, 0.3), ...extra });
+      const depth = R * (extra.depthK ?? rng.range(1.6, 2.3));
+      const topH = R * rng.range(0.16, 0.3);
+      // Keep the view tidy: islands never overlap one another on screen (no rock in front of the
+      // hero, no island hanging straight under another).
+      const box = screenBox(az, dist, R, y, depth, topH);
+      for (const o of isles) if (overlaps(box, o.box, o.hero ? 2 : 1)) return false;
+      isles.push({ x, z, y, R, depth, topH, box, ...extra });
       return true;
     };
-    place(look + sunSide * -rng.range(8, 16), rng.range(820, 980), rng.range(230, 280), camY - rng.range(50, 90), { hero: true });
+    // The hero island sits a little below eye level, so we look down onto its meadow.
+    const heroAz = look + sunSide * -rng.range(8, 15);
+    place(heroAz, rng.range(950, 1100), rng.range(230, 275), camY - rng.range(95, 130), { hero: true, depthK: rng.range(1.4, 1.75) });
+    // The big islands float around the horizon, from a little above eye level to well below it,
+    // so none looms over the top corners of the frame.
     for (let tries = 0; tries < 200 && isles.length < 7; tries++) {
       const dist = rng.range(900, 4200);
-      place(look + rng.range(-75, 75), dist, rng.range(90, 230) * (0.6 + dist / 6000), rng.range(180, 820));
+      place(look + rng.range(-75, 75), dist, rng.range(90, 230) * (0.6 + dist / 6000), camY + dist * Math.tan(rng.range(-11, 3) * DEG));
     }
-    for (let tries = 0; tries < 300 && isles.length < 18; tries++) {
-      place(look + rng.range(-85, 85), rng.range(260, 2200), rng.range(10, 38), rng.range(200, 700), { rock: true });
+    // Loose rocks drift at heights that keep them inside the frame, never cut by its bottom edge.
+    for (let tries = 0; tries < 300 && isles.length < 14; tries++) {
+      const dist = rng.range(450, 2400);
+      place(look + rng.range(-70, 70), dist, rng.range(12, 38), camY + dist * Math.tan(rng.range(-15, 3) * DEG), { rock: true });
     }
 
     const shadowData = Array.from({ length: MAX_ISLES }, () => new THREE.Vector4(0, 0, 0, 0));
     const sea = createCloudSea(atmo, {
-      lit: [P.cloudLit, 1.35],
-      shade: [P.cloudShade, 0.9],
+      lit: [P.cloudLit, 1.05],
+      shade: [P.cloudShade, 0.62],
       height: 170,
       drift: [0.0035, 0.0012],
       isles: shadowData,
@@ -701,6 +726,9 @@ export default {
       bobbers.push([group, isle.y, phase, amp]);
       if (si < MAX_ISLES && (!isle.rock || isle.R > 20)) shadowData[si++].set(isle.x, isle.y, isle.z, isle.R * 0.9);
     }
+    // Only loop over the islands that actually cast a shadow on the sea.
+    shadowData.length = Math.max(si, 1);
+    sea.material.defines.ISLES = shadowData.length;
     if (spray.length) scene.add(sprayPoints(atmo, { centers: spray, color: [P.cloudLit, 1.1], rng, addUpdater }));
 
     addUpdater((t) => {
@@ -712,14 +740,14 @@ export default {
 
     const motes = createParticles({
       rng,
-      count: 500,
+      count: 300,
       box: [160, 70, 160],
-      color: [P.sun, 1.6],
-      size: 0.28,
+      color: [P.sun, 1.1],
+      size: 0.2,
       velocity: [0.4, 0.15, 0.2],
       sway: 1.4,
       twinkle: 0.7,
-      opacity: 0.8,
+      opacity: 0.5,
     });
     scene.add(motes.object);
     addUpdater(motes.update);
@@ -727,16 +755,20 @@ export default {
     const side = heading(look + 90);
     return {
       post: {
-        exposure: P === PALETTES[2] ? 0.85 : 0.95,
-        bloom: [0.55, 0.6, 0.9],
-        godRays: { strength: 0.55, threshold: 1.5, tint: P.sun },
-        vignette: 0.36,
+        exposure: P.exposure,
+        // Bloom and shafts only catch the sun and the brightest rims, never the whole cloud sea.
+        bloom: [0.32, 0.5, 1.7],
+        godRays: { strength: 0.35, threshold: 2.8, tint: P.sun },
+        vignette: 0.3,
+        grade: { contrast: 1.1, saturation: P.saturation, lift: '#0b0a26' },
       },
       cameraAt(t, pos, target) {
         const sway = Math.sin(t * 0.012) * 60;
         const along = Math.sin(t * 0.008) * 70;
         pos.set(side.x * sway + fwd.x * along, camY + Math.sin(t * 0.05) * 6, side.z * sway + fwd.z * along);
-        const aim = heading(look + Math.sin(t * 0.011) * 10);
+        // On a tall, narrow screen the view turns towards the hero island so it stays in frame.
+        const narrow = smoothstep(1.4, 0.6, camera.aspect);
+        const aim = heading(look + (heroAz - look) * narrow + Math.sin(t * 0.011) * (10 - 6 * narrow));
         target.set(pos.x + aim.x * 1000, pos.y - 85 + Math.sin(t * 0.017) * 20, pos.z + aim.z * 1000);
       },
     };
