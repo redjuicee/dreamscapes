@@ -7,18 +7,21 @@ const PALETTES = [
     // classic amber sunset
     zenith: '#13205a', horizon: '#f5762c', ground: '#0c0a16', sun: '#ffb062',
     cloudLit: ['#ff9a5a', 1.25], cloudShade: '#3a2752', deep: '#020b17', scatter: '#16485a',
+    exposure: 0.8, glitter: 0.9,
     grade: { saturation: 1.15, lift: '#0a0c26', gain: '#fff4e6' },
   },
   {
     // rose and violet dusk
     zenith: '#1b1f5c', horizon: '#f76c5a', ground: '#120c1e', sun: '#ff9670',
     cloudLit: ['#ff8a96', 1.2], cloudShade: '#3b2258', deep: '#050a1f', scatter: '#223c60',
+    exposure: 0.8, glitter: 0.9,
     grade: { saturation: 1.04, lift: '#100a28', gain: '#fff0ea' },
   },
   {
     // pale gold, sun a little higher
     zenith: '#10367c', horizon: '#ff9d40', ground: '#0e141e', sun: '#ffd08a',
-    cloudLit: ['#ffd29a', 1.2], cloudShade: '#474a72', deep: '#031428', scatter: '#195c6e',
+    cloudLit: ['#ffbf86', 0.95], cloudShade: '#3a3f6e', deep: '#031428', scatter: '#195c6e',
+    exposure: 0.7, glitter: 0.55,
     grade: { saturation: 1.2, lift: '#06102a', gain: '#fff8ea' },
   },
 ];
@@ -72,7 +75,7 @@ export default {
         [wind - 1.15, 0.06, 9],
       ],
       specPower: 1400,
-      specStrength: 0.9,
+      specStrength: P.glitter,
       reflectivity: 0.8,
       facetLift: 0.14,
       detail: 1.0,
@@ -117,7 +120,7 @@ export default {
     const side = heading(look + 90);
     return {
       post: {
-        exposure: 0.8,
+        exposure: P.exposure,
         bloom: [0.3, 0.35, 2.4],
         godRays: { strength: 0.2, threshold: 5.0, tint: '#ffd2a0' },
         vignette: 0.42,
