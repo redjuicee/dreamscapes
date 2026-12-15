@@ -5,27 +5,29 @@ import { buildTerrain } from '../terrain.js';
 import { pineGeometry } from '../trees.js';
 import { createParticles } from '../particles.js';
 import { bakeLight, broadleafGeometry, paint, puff, scatterInstances, withSway } from '../natureKit.js';
-import { fbm2, heading, lin, ridged2, smoothstep, sunDirection } from '../util.js';
+import { fbm2, heading, lin, mix3, ridged2, smoothstep, sunDirection } from '../util.js';
 
 const PALETTES = [
   {
     // honey gold
-    zenith: '#4f78b4', horizon: '#ffcf8c', ground: '#2c2a30', sun: '#ffc27a', fogTint: '#f3dcc0',
-    cloudLit: ['#ffd9a8', 1.3], cloudShade: '#76739a', lav: '#7a5cc0', lavHi: '#b79ae8',
+    zenith: '#2e4e92', horizon: '#ffb466', ground: '#2c2a30', sun: '#ffb862', fogTint: '#f0c090', fill: '#9a96b4',
+    cloudLit: ['#ffc890', 1.35], cloudShade: '#6e6290', lav: '#7c5cb8', lavHi: '#c0a2ec', lavDeep: '#3c2c62',
   },
   {
     // peach and violet
-    zenith: '#4a5fa6', horizon: '#ffb89a', ground: '#2c2634', sun: '#ffae80', fogTint: '#f1d0c8',
-    cloudLit: ['#ffc4a8', 1.25], cloudShade: '#6f6294', lav: '#7656c4', lavHi: '#c4a0f0',
+    zenith: '#2e3f88', horizon: '#ffa070', ground: '#2c2634', sun: '#ffa070', fogTint: '#ecb498', fill: '#9e90b8',
+    cloudLit: ['#ffb894', 1.3], cloudShade: '#635286', lav: '#7a58bc', lavHi: '#c89ef0', lavDeep: '#3a2a64',
   },
   {
-    // clear late afternoon
-    zenith: '#3f78c0', horizon: '#ffe0a8', ground: '#2a2e30', sun: '#ffdca0', fogTint: '#eee4cc',
-    cloudLit: ['#fff4e0', 1.3], cloudShade: '#8a8ca8', lav: '#8260c8', lavHi: '#b9a0ec',
+    // amber haze
+    zenith: '#30589e', horizon: '#ffc272', ground: '#2a2e30', sun: '#ffc678', fogTint: '#eecb98', fill: '#a0a2b8',
+    cloudLit: ['#ffe0b0', 1.35], cloudShade: '#7a7896', lav: '#8060c0', lavHi: '#c4a6ee', lavDeep: '#3e2e66',
   },
 ];
 
 const ROW = 2.4; // metres between the centres of two rows of lavender
+const BUSH_V = -175; // real bushes stand on the rows from just behind you out to here,
+const BUSH_ROWS = 7; // on this many rows each side of you
 
 // The ground's colour is drawn per pixel, so the rows stay crisp all the way to the horizon:
 // lavender rows with soil lanes in between, golden wheat and green meadow in a patchwork,
@@ -50,23 +52,29 @@ function withLavenderGround(material, atmo, u) {
         uniform vec4 uMainField;
         uniform vec3 uLav;
         uniform vec3 uLavHi;
+        uniform vec3 uLavDeep;
         uniform vec3 uSoil;
         uniform vec3 uGrass;
         uniform vec3 uWheat;
         uniform vec3 uTrack;
 
-        vec3 lavenderRows(float u, float v, float lush) {
+        // near: 0 where the real bushes stand on the rows, so the ground between them reads as
+        // their shaded foliage rather than as painted flowers
+        vec3 lavenderRows(float u, float v, float lush, float near) {
           float r = fract(u / ${ROW.toFixed(2)}) * 2.0 - 1.0;     // -1..1 across a row, 0 at its centre
           float wob = (dsNoise(vec2(u * 0.4, v * 0.9)) - 0.5) * 0.25;
           float cover = 1.0 - smoothstep(0.5, 0.78, abs(r + wob));
-          float lit = 0.55 + 0.6 * clamp(r * uSunSide + 0.35, 0.0, 1.0);
+          float lit = 0.6 + 0.55 * clamp(r * uSunSide + 0.35, 0.0, 1.0);
           float bloom = dsNoise(vec2(u * 0.7, v * 0.35)) * 0.6 + dsNoise(vec2(u * 3.1, v * 2.7)) * 0.4;
           vec3 lav = mix(uLav, uLavHi, bloom * 0.8) * lit * lush;
-          // soil lanes sit in the rows' shadow on the side away from the sun
-          float shadow = mix(0.45, 1.0, smoothstep(-0.2, 0.9, -r * uSunSide));
-          vec3 col = mix(uSoil * shadow, lav, cover);
+          lav = mix(uLavDeep, lav, near);
+          // soil lanes sit partly in the rows' shadow on the side away from the sun, with tufts of grass
+          float shadow = mix(0.6, 1.0, smoothstep(-0.2, 0.9, -r * uSunSide));
+          float tuft = smoothstep(0.55, 0.8, dsNoise(vec2(u * 1.7, v * 0.6))) * 0.6;
+          vec3 lane = mix(uSoil, uGrass, tuft) * shadow;
+          vec3 col = mix(lane, lav, cover);
           float fw = fwidth(u) / ${ROW.toFixed(2)};
-          vec3 avg = mix(uSoil * 0.75, (uLav + uLavHi) * 0.42 * lush, 0.62);
+          vec3 avg = mix(uSoil * 0.85, (uLav + uLavHi) * 0.45 * lush, 0.6);
           return mix(col, avg, smoothstep(0.18, 0.7, fw));
         }
 
@@ -83,12 +91,13 @@ function withLavenderGround(material, atmo, u) {
           float h = dsHash12(cell + 17.0);
           float grain = dsNoise(vec2(u, v) * 0.08) * 0.5 + dsNoise(vec2(u * 0.6, v * 0.03)) * 0.5;
           vec3 quilt;
-          if (h < 0.34) quilt = lavenderRows(u, v, 0.9 + 0.2 * h);
+          if (h < 0.34) quilt = lavenderRows(u, v, 0.9 + 0.2 * h, 1.0);
           else if (h < 0.66) quilt = uWheat * (0.82 + 0.3 * grain);
           else quilt = uGrass * (0.8 + 0.4 * grain);
           float track = 1.0 - smoothstep(2.0, 3.5, min(cs.x * 0.5 - inCell.x, cs.y * 0.5 - inCell.y));
           quilt = mix(quilt, uTrack, track * 0.8);
-          vec3 col = mix(quilt, lavenderRows(u, v, 1.0), inMain);
+          float near = 1.0 - smoothstep(${(BUSH_V - 25).toFixed(1)}, ${BUSH_V.toFixed(1)}, v) + step(${(ROW * BUSH_ROWS).toFixed(1)}, abs(u));
+          vec3 col = mix(quilt, lavenderRows(u, v, 1.0, clamp(near, 0.0, 1.0)), inMain);
           // steep banks show bare soil
           vec3 n = normalize(cross(dFdx(p), dFdy(p)));
           return mix(uTrack * 0.8, col, smoothstep(0.75, 0.9, abs(n.y)));
@@ -100,8 +109,37 @@ function withLavenderGround(material, atmo, u) {
   return material;
 }
 
-// One lavender bush: a grey-green cushion with purple spikes reaching up and out.
-function bushGeometry(rng, P, light) {
+// Fine vertical streaks of flower spikes painted over the purple parts of a bush, so its dome reads
+// as a mass of little spikes rather than a smooth cushion. Fades out where it would shimmer.
+function withFlowerTexture(material) {
+  const prev = material.onBeforeCompile;
+  const key = material.customProgramCacheKey();
+  material.onBeforeCompile = (shader) => {
+    prev(shader);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vBush;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBush = position;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vBush;').replace(
+      '#include <color_fragment>',
+      /* glsl */ `#include <color_fragment>
+      {
+        vec2 q = vec2(vBush.x * 47.0 + vBush.z * 29.0, vBush.y * 7.0);
+        vec2 q2 = vec2(vBush.z * 53.0 - vBush.x * 21.0, vBush.y * 9.0 + 3.0);
+        float n = dsNoise(q) * 0.55 + dsNoise(q2) * 0.45;
+        float sharp = 1.0 - smoothstep(0.4, 1.6, fwidth(q.x));
+        float purple = smoothstep(1.2, 1.8, diffuseColor.b / (diffuseColor.g + 0.002));
+        float fuzz = mix(1.0, 0.55 + 0.9 * n * n + 0.35 * smoothstep(0.72, 0.9, n), sharp * purple);
+        diffuseColor.rgb *= fuzz;
+      }`,
+    );
+  };
+  material.customProgramCacheKey = () => `${key}-flowers`;
+  return material;
+}
+
+// One lavender bush: a low cushion of grey-green leaves under a dome of flowers, with slim spikes
+// standing out of it to break up the outline. `spikes` and `detail` trade looks for triangles.
+function bushGeometry(rng, P, light, { spikes = 24, detail = 1 } = {}) {
   const parts = [];
   const prep = (g) => {
     const out = g.index ? g.toNonIndexed() : g;
@@ -109,32 +147,39 @@ function bushGeometry(rng, P, light) {
     out.deleteAttribute('uv');
     return out;
   };
-  const dome = prep(puff(new THREE.Vector3(0, 0.12, 0), 0.42, 0.55, 0, 0.15));
-  parts.push(paint(dome, (x, y) => (y > 0.12 ? lin('#5d6e4e') : lin('#3a4634'))));
-  const spikes = 22;
+  const deep = lin(P.lavDeep);
+  const c0 = lin(P.lav);
+  const c1 = lin(P.lavHi);
+  const leaves = prep(puff(new THREE.Vector3(0, 0.05, 0), 0.4, 0.45, 0, 0.12));
+  parts.push(paint(leaves, () => lin('#38452f')));
+  // the haze of flower heads: deep violet low down, lavender on top, mottled so it never reads as smooth
+  const flowers = prep(puff(new THREE.Vector3(0, 0.16, 0), 0.4, 0.62, detail, 0.2));
+  parts.push(
+    paint(flowers, (x, y, z) => {
+      const h = Math.sin(x * 157.3 + y * 311.1 + z * 71.7) * 43758.5453;
+      const j = h - Math.floor(h);
+      const c = mix3(mix3(deep, c0, smoothstep(0.05, 0.3, y) * (0.6 + 0.4 * j)), c1, smoothstep(0.26, 0.4, y) * 0.4 * j);
+      return c.map((k) => k * (0.88 + 0.18 * j));
+    }),
+  );
+  // flower spikes standing out of the haze, near upright in the middle and leaning out at the edge
   for (let i = 0; i < spikes; i++) {
     const a = rng.range(0, Math.PI * 2);
-    const r = Math.sqrt(rng.next()) * 0.42;
-    const len = rng.range(0.16, 0.26);
-    const g = new THREE.ConeGeometry(0.035, len, 3, 1, true);
-    const tipY = 0.32 + (1 - r / 0.42) * 0.28 + rng.range(-0.04, 0.06);
-    g.rotateZ(Math.cos(a) * r * -0.9);
-    g.rotateX(Math.sin(a) * r * 0.9);
-    g.translate(Math.cos(a) * r * 1.25, tipY, Math.sin(a) * r * 1.25);
-    const pg = prep(g);
+    const r = Math.sqrt(rng.next()) * 0.4;
+    const len = rng.range(0.11, 0.19);
+    const g = new THREE.ConeGeometry(0.013, len, 3, 1, true);
+    const base = 0.16 + 0.25 * Math.sqrt(Math.max(0, 1 - (r / 0.42) ** 2)) - 0.05;
+    const tilt = (r / 0.4) * 0.55 + rng.range(-0.1, 0.1);
+    g.translate(0, len / 2, 0);
+    g.rotateZ(Math.cos(a) * -tilt);
+    g.rotateX(Math.sin(a) * tilt);
+    g.translate(Math.cos(a) * r, base, Math.sin(a) * r);
     const hi = rng.next();
-    paint(pg, (x, y) => {
-      const t = smoothstep(tipY - len / 2, tipY + len / 2, y);
-      const c0 = lin(P.lav);
-      const c1 = lin(P.lavHi);
-      const k = 0.3 + 0.7 * t * hi;
-      return [c0[0] + (c1[0] - c0[0]) * k, c0[1] + (c1[1] - c0[1]) * k, c0[2] + (c1[2] - c0[2]) * k];
-    });
-    parts.push(pg);
+    parts.push(paint(prep(g), (x, y) => mix3(mix3(deep, c0, 0.25 + 0.6 * smoothstep(base, base + len, y)), c1, smoothstep(base + len * 0.5, base + len, y) * 0.35 * hi)));
   }
   const geometry = mergeGeometries(parts);
   parts.forEach((g) => g.dispose());
-  return bakeLight(geometry, light, { translucency: 0.3 });
+  return bakeLight(geometry, light, { translucency: 0.45 });
 }
 
 export default {
@@ -148,7 +193,8 @@ export default {
     const P = rng.pick(PALETTES);
     const look = rng.range(-6, 6);
     const sunSideSign = rng.sign();
-    const sunDir = sunDirection(look + sunSideSign * rng.range(48, 70), rng.range(5, 9));
+    // A low evening sun just off to one side: the rows glow from behind and their shadows run long.
+    const sunDir = sunDirection(look + sunSideSign * rng.range(24, 38), rng.range(3.5, 6));
     const ox = rng.range(0, 1000);
     // The field's frame: v grows back toward you, so everything you look at has negative v.
     const fwd = heading(look + 180);
@@ -163,10 +209,10 @@ export default {
       skyCurve: 0.5,
       sunDir,
       sunColor: [P.sun, 1],
-      glow: [1.0, 6, 45, 0.85],
-      horizonGlow: 1.0,
-      fog: { density: 0.00055, falloff: 0.004, base: 0, tint: [P.fogTint, 0.3], noise: [0.25, 0.003, 1.5, 0.6] },
-      clouds: { cover: rng.range(0.35, 0.5), scale: 0.9, lit: P.cloudLit, shade: P.cloudShade, opacity: 0.9, height: 0.22, wind: [0.0035, 0.001] },
+      glow: [0.9, 8, 30, 0.85],
+      horizonGlow: 1.3,
+      fog: { density: 0.0005, falloff: 0.004, base: 0, tint: [P.fogTint, 0.25], noise: [0.25, 0.003, 1.5, 0.6] },
+      clouds: { cover: rng.range(0.28, 0.42), scale: 0.9, lit: P.cloudLit, shade: P.cloudShade, opacity: 0.85, height: 0.22, wind: [0.0035, 0.001] },
       stars: 0,
       milkyWay: 0,
       aurora: { strength: 0 },
@@ -187,12 +233,13 @@ export default {
       return swell * flat + crest + beyond + hills + ridge;
     };
 
-    const light = { sunDir, sun: lin(P.sun, 2.4), sky: lin(P.zenith, 0.85), ground: lin(P.ground, 0.4) };
+    // A warm, low sun and a soft grey-violet fill: a plain blue sky light turns the shaded rows blue.
+    const light = { sunDir, sun: lin(P.sun, 2.6), sky: lin(P.fill, 0.6), ground: lin(P.ground, 0.45) };
     const [cx, cz] = toWorld(0, -1700);
     const terrain = buildTerrain({
       atmo,
       size: 6400,
-      segments: 460,
+      segments: 280,
       center: [cx, cz],
       height,
       albedo: () => [1, 1, 1],
@@ -213,23 +260,25 @@ export default {
       uMainField: { value: new THREE.Vector4(230, crestV + 40, 40, 0) },
       uLav: { value: new THREE.Color(...lin(P.lav, 0.85)) },
       uLavHi: { value: new THREE.Color(...lin(P.lavHi, 0.85)) },
-      uSoil: { value: new THREE.Color(...lin('#8a6e52', 0.6)) },
-      uGrass: { value: new THREE.Color(...lin('#5f7a3a', 0.55)) },
+      uLavDeep: { value: new THREE.Color(...lin(P.lavDeep)) },
+      uSoil: { value: new THREE.Color(...lin('#9a7450', 0.7)) },
+      uGrass: { value: new THREE.Color(...lin('#6a7e3c', 0.6)) },
       uWheat: { value: new THREE.Color(...lin('#d1a75a', 0.75)) },
       uTrack: { value: new THREE.Color(...lin('#b49a78', 0.7)) },
     });
     scene.add(terrain.mesh);
 
-    // Real 3D bushes close to you, lined up exactly on the painted rows.
-    const bush = bushGeometry(rng, P, light);
-    const bushMat = withSway(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, { amount: 0.035, speed: 1.3, height: 0.6, axis: [side.x, side.z], key: 'lavender' });
-    const spots = [];
-    for (let k = -8; k < 8; k++) {
-      const u = (k + 0.5) * ROW;
-      for (let v = 28; v > -170; v -= rng.range(0.9, 1.3)) spots.push([u + rng.range(-0.12, 0.12), v]);
-    }
-    const bushes = new THREE.InstancedMesh(bush, bushMat, spots.length);
-    {
+    // Real 3D bushes, lined up exactly on the painted rows: fine ones around you, simpler ones further out.
+    const bushMat = () =>
+      withFlowerTexture(withSway(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, { amount: 0.035, speed: 1.3, height: 0.6, axis: [side.x, side.z], key: 'lavender' }));
+    const rowYaw = (-look * Math.PI) / 180; // turns a bush's z axis to run along the rows
+    const plantRows = (geometry, rows, v0, v1) => {
+      const spots = [];
+      for (let k = -rows; k < rows; k++) {
+        const u = (k + 0.5) * ROW;
+        for (let v = v0; v > v1; v -= rng.range(0.9, 1.2)) spots.push([u + rng.range(-0.1, 0.1), v]);
+      }
+      const mesh = new THREE.InstancedMesh(geometry, bushMat(), spots.length);
       const m = new THREE.Matrix4();
       const q = new THREE.Quaternion();
       const e = new THREE.Euler();
@@ -238,21 +287,24 @@ export default {
       const c = new THREE.Color();
       spots.forEach(([u, v], i) => {
         const [x, z] = toWorld(u, v);
-        const k = rng.range(1.25, 1.6);
+        const k = rng.range(1.3, 1.6);
         p.set(x, terrain.heightAt(x, z) - 0.05, z);
-        e.set(rng.range(-0.06, 0.06), rng.range(0, Math.PI * 2), rng.range(-0.06, 0.06));
+        // stretched along the row, so neighbours merge into one soft hedge
+        e.set(rng.range(-0.05, 0.05), rowYaw + rng.range(-0.25, 0.25), rng.range(-0.05, 0.05));
         q.setFromEuler(e);
-        s.set(k * rng.range(1.0, 1.15), k * rng.range(0.85, 1.05), k * rng.range(1.0, 1.15));
+        s.set(k * rng.range(1.0, 1.1), k * rng.range(0.85, 1.05), k * rng.range(1.3, 1.5));
         m.compose(p, q, s);
-        bushes.setMatrixAt(i, m);
-        const b = rng.range(0.85, 1.1);
-        bushes.setColorAt(i, c.setRGB(b, b * rng.range(0.96, 1.02), b));
+        mesh.setMatrixAt(i, m);
+        const b = rng.range(0.88, 1.1);
+        mesh.setColorAt(i, c.setRGB(b, b * rng.range(0.96, 1.02), b));
       });
-      bushes.instanceMatrix.needsUpdate = true;
-      bushes.instanceColor.needsUpdate = true;
-      bushes.computeBoundingSphere();
-    }
-    scene.add(bushes);
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.instanceColor.needsUpdate = true;
+      mesh.computeBoundingSphere();
+      return mesh;
+    };
+    scene.add(plantRows(bushGeometry(rng, P, light, { spikes: 56, detail: 1 }), BUSH_ROWS, 26, -55));
+    scene.add(plantRows(bushGeometry(rng, P, light, { spikes: 10, detail: 0 }), BUSH_ROWS, -55, BUSH_V));
 
     // The lone oak on the crest, a few more along the field edges, and lines of cypress by the tracks.
     const plain = () => withSway(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, { amount: 0.006, speed: 0.6, key: 'lavender-tree' });
@@ -268,9 +320,24 @@ export default {
       crown: 0.58,
       translucency: 0.2,
     });
+    // the oaks along the field edges are always far away, so they make do with coarser crowns
+    const farOak = broadleafGeometry({
+      rng,
+      light,
+      bark: lin('#2c241c'),
+      leafDark: lin('#22361a'),
+      leafLight: lin('#6e8c3a'),
+      leafTip: lin('#a8b860'),
+      puffs: 16,
+      spread: 0.52,
+      crown: 0.58,
+      translucency: 0.2,
+      detail: 0,
+      limbSegments: 3,
+    });
     const shade = (x, z) => 0.5 + 0.5 * terrain.shadowAt(x, z);
     const oaks = scatterInstances({
-      geometry: oak,
+      geometry: farOak,
       material: plain(),
       count: 70,
       rng,
@@ -371,9 +438,10 @@ export default {
     return {
       post: {
         exposure: 0.85,
-        bloom: [0.3, 0.5, 1.5],
+        bloom: [0.35, 0.55, 1.4],
         godRays: { strength: 0.45, threshold: 2.6, tint: '#ffd6a0' },
         vignette: 0.4,
+        grade: { contrast: 1.12, saturation: 1.15, lift: '#120a16' },
       },
       cameraAt(t, pos, target) {
         const v = -18 + Math.sin(t * 0.009) * 26;
