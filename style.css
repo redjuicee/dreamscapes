@@ -117,7 +117,16 @@ html, body {
   max-width: calc(100vw - 24px);
 }
 
-#picker { display: flex; gap: 6px; }
+#picker {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: 12px;
+}
+#picker::-webkit-scrollbar { display: none; }
 
 .scene-btn, .tools button {
   appearance: none;
@@ -130,7 +139,10 @@ html, body {
   transition: background 0.2s ease, transform 0.2s ease;
 }
 
-.scene-btn { display: flex; align-items: center; gap: 9px; padding: 6px 12px 6px 6px; }
+.scene-btn { display: flex; align-items: center; gap: 0; padding: 6px; flex: none; }
+.scene-btn .label { max-width: 0; overflow: hidden; opacity: 0; transition: max-width 0.35s ease, opacity 0.25s ease, margin 0.35s ease; }
+.scene-btn.active { padding-right: 12px; }
+.scene-btn.active .label { max-width: 160px; opacity: 1; margin-left: 9px; }
 .scene-btn:hover { background: rgba(255, 255, 255, 0.08); }
 .scene-btn.active { background: rgba(255, 255, 255, 0.16); }
 .scene-btn .swatch {
@@ -143,10 +155,11 @@ html, body {
 }
 .scene-btn.active .swatch { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5), 0 0 16px color-mix(in srgb, var(--a) 55%, transparent); }
 .scene-btn .label { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; }
+.scene-btn:focus-visible, .tools button:focus-visible { outline: 2px solid rgba(255, 214, 170, 0.85); outline-offset: 2px; }
 .scene-btn .name { font-size: 13px; white-space: nowrap; }
 .scene-btn .key { font-size: 10px; color: var(--muted); letter-spacing: 0.08em; }
 
-.tools { display: flex; gap: 4px; padding-left: 10px; border-left: 1px solid var(--line); }
+.tools { display: flex; flex: none; gap: 4px; padding-left: 10px; border-left: 1px solid var(--line); }
 .tools button { display: flex; align-items: center; gap: 7px; padding: 9px 11px; font-size: 12.5px; color: var(--muted); white-space: nowrap; }
 .tools button:hover { background: rgba(255, 255, 255, 0.08); color: var(--text); }
 .tools svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
@@ -173,19 +186,27 @@ body.idle .brand { opacity: 0.35; }
 body.bare .brand, body.bare .dock, body.bare .hint, body.bare #caption { opacity: 0 !important; pointer-events: none; }
 body.idle { cursor: none; }
 
-@media (max-width: 1180px) {
+@media (max-width: 1240px) {
   .tools button span { display: none; }
 }
 
 @media (max-width: 560px) {
   .tools .icon-only { display: none; }
+  /* the caption names the scene, so phones keep the picker to swatches */
+  .scene-btn.active { padding-right: 6px; }
+  .scene-btn.active .label { display: none; }
   .dock { padding: 6px; }
   #picker { gap: 2px; }
 }
 
 @media (max-width: 900px) {
-  .scene-btn .label, .tools button span, .hint { display: none; }
-  .scene-btn { padding: 6px; }
+  .tools button span, .hint { display: none; }
+  .scene-btn.active .label { max-width: 120px; }
+  .scene-btn .key { display: none; }
   .dock { gap: 6px; }
   .tools { padding-left: 6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #caption, .veil-ring, .scene-btn .label, .brand, .dock, .hint { transition: none; animation-duration: 4s; }
 }

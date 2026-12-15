@@ -1,8 +1,7 @@
 import * as THREE from 'three';
 import { buildTerrain } from '../terrain.js';
-import { pineGeometry, scatterTrees } from '../trees.js';
+import { addTreeRim, pineGeometry, scatterTrees } from '../trees.js';
 import { createParticles } from '../particles.js';
-import { addTreeRim } from './mistyPines.js';
 import { fbm2, heading, lin, ridged2, smoothstep, sunDirection } from '../util.js';
 
 const PALETTES = [
