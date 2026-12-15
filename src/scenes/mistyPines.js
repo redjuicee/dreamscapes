@@ -9,17 +9,17 @@ const PALETTES = [
   {
     // golden dawn
     zenith: '#3f6fb0', horizon: '#ffc583', ground: '#24302c', sun: '#ffcf8c', fogTint: '#ffe8c8',
-    leafDark: '#11261a', leafLight: '#355a36', grade: { lift: '#071420', gain: '#fff6ea' },
+    leafDark: '#11261a', leafLight: '#355a36', grade: { lift: '#071420', gain: '#fff6ea' }, exposure: 0.85, halo: 0.6,
   },
   {
     // rose dawn
     zenith: '#4a64ae', horizon: '#ffb39c', ground: '#2a2a38', sun: '#ffbd94', fogTint: '#f6dcd6',
-    leafDark: '#13241d', leafLight: '#38553f', grade: { lift: '#0e0c22', gain: '#fff2ee' },
+    leafDark: '#13241d', leafLight: '#38553f', grade: { lift: '#0e0c22', gain: '#fff2ee' }, exposure: 0.85, halo: 0.6,
   },
   {
     // cool silver morning
-    zenith: '#2c68a8', horizon: '#f6d9a4', ground: '#22302c', sun: '#ffeabc', fogTint: '#e2ecee',
-    leafDark: '#0f2419', leafLight: '#2f5a38', grade: { lift: '#04121c', gain: '#f6fbff' },
+    zenith: '#2a5fa0', horizon: '#f4cf94', ground: '#22302c', sun: '#ffe0a6', fogTint: '#dde8ec',
+    leafDark: '#0f2419', leafLight: '#2f5a38', grade: { lift: '#04121c', gain: '#f6fbff' }, exposure: 0.76, halo: 0.4,
   },
 ];
 
@@ -165,7 +165,7 @@ export default {
       skyCurve: 0.5,
       sunDir,
       sunColor: [P.sun, 1],
-      glow: [0.6, 12, 45, 0.9],
+      glow: [P.halo, 12, 45, 0.9],
       horizonGlow: 0.6,
       fog: { density: 0.0005, falloff: 0.006, base: 0, tint: [P.fogTint, 0.25], noise: [0.4, 0.004, 3, 1.2] },
       clouds: { cover: rng.range(0.1, 0.28), scale: 1.2, lit: ['#fff1dc', 1.1], shade: '#a3a9bc', opacity: 0.75, height: 0.3 },
@@ -213,9 +213,11 @@ export default {
     const pineLight = { ...light, sun: lin(P.sun, 1.3), sky: lin(P.zenith, 0.6) };
     const treeSpot = (x, z) => {
       const h = terrain.heightAt(x, z);
-      if (h < 18) return false; // the valley floors are under the fog anyway
+      if (h < 36) return false; // the valley floors lie under the fog, and trees standing in it look like reflections
       // keep the lookout clear, with a ragged edge so the first trees don't stand in a row
       if (z > camZ - 50 + noise.noise(x / 40, 7) * 40 && z < camZ + 60 && Math.abs(x) < 220) return false;
+      // and thin out the slope just below it, so it reads as scattered trees rather than a fence
+      if (z > camZ - 260 && Math.abs(x) < 400 && noise.noise(x / 45, z / 45 + 3) < 0.15) return false;
       const [, ny] = terrain.normalAt(x, z);
       if (ny < 0.8) return false;
       return noise.noise(x / 180 + ox, z / 180) > -0.3; // clumps and meadows
@@ -281,7 +283,7 @@ export default {
 
     return {
       post: {
-        exposure: 0.85,
+        exposure: P.exposure,
         bloom: [0.28, 0.5, 2.2],
         godRays: { strength: 0.45, threshold: 1.6, tint: '#ffdcab' },
         vignette: 0.4,
@@ -290,7 +292,7 @@ export default {
       cameraAt(t, pos, target) {
         const x = Math.sin(t * 0.011) * 120;
         const z = camZ + Math.sin(t * 0.007) * 10;
-        pos.set(x, terrain.heightAt(x, z) + 11, z);
+        pos.set(x, terrain.heightAt(x, z) + 14, z);
         const aim = heading(look + Math.sin(t * 0.016) * 7);
         // look slightly down into the valley so the fog and the nearer ridges fill the frame
         target.set(pos.x * 0.4 + aim.x * 900, pos.y - 30, pos.z + aim.z * 900);
