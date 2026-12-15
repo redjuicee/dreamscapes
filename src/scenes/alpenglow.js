@@ -1,6 +1,8 @@
+import * as THREE from 'three';
 import { buildTerrain } from '../terrain.js';
 import { pineGeometry, scatterTrees } from '../trees.js';
 import { createParticles } from '../particles.js';
+import { addTreeRim } from './mistyPines.js';
 import { fbm2, heading, lin, ridged2, smoothstep, sunDirection } from '../util.js';
 
 const PALETTES = [
@@ -8,6 +10,61 @@ const PALETTES = [
   { zenith: '#25356f', horizon: '#f2a7b5', ground: '#1c1d2e', sun: '#ff8f86', sky: '#9399d0', haze: '#b0b2dc' },
   { zenith: '#1a4a86', horizon: '#ffd2a1', ground: '#1a2430', sun: '#ffbe82', sky: '#86a6d8', haze: '#a9c3e2' },
 ];
+
+// Per-pixel life for the snow near the camera: wind-carved ripples and drifts that catch the low
+// sun on one side and fall into cool shadow on the other, plus the odd glint of a crystal. The
+// baked terrain colour already holds the large-scale light; this only modulates it.
+function addSnowDetail(mesh, windAngle) {
+  const material = mesh.material;
+  const base = material.onBeforeCompile;
+  const uWindDir = { value: new THREE.Vector2(Math.cos(windAngle), Math.sin(windAngle)) };
+  material.onBeforeCompile = (shader) => {
+    base(shader);
+    shader.uniforms.uWindDir = uWindDir;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSnowWorld;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvSnowWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        'void main() {',
+        /* glsl */ `varying vec3 vSnowWorld;
+        uniform vec2 uWindDir;
+        // long, low ridges along the wind, on top of broad soft drifts
+        float snowRelief(vec2 p) {
+          vec2 q = vec2(dot(p, uWindDir), dot(p, vec2(-uWindDir.y, uWindDir.x)));
+          return dsNoise(q * vec2(0.04, 0.3)) * 0.7 + dsNoise(q * vec2(0.1, 0.75) + 3.7) * 0.25 + dsNoise(p * 0.012) * 3.0;
+        }
+        void main() {`,
+      )
+      .replace(
+        'gl_FragColor.rgb = atmoFog(',
+        /* glsl */ `{
+          float dist = length(vAtmoView);
+          float snow = smoothstep(0.03, 0.12, dot(gl_FragColor.rgb, vec3(0.3333)));
+          float k = snow * (1.0 - smoothstep(200.0, 1100.0, dist));
+          if (k > 0.0) {
+            vec2 p = vSnowWorld.xz;
+            float h0 = snowRelief(p);
+            vec2 g = vec2(snowRelief(p + vec2(0.5, 0.0)) - h0, snowRelief(p + vec2(0.0, 0.5)) - h0) / 0.5;
+            vec3 n = normalize(vec3(-g.x, 1.0, -g.y));
+            float tilt = clamp(dot(n, uSunDir) - uSunDir.y, -0.5, 0.5);
+            vec3 shade = tilt > 0.0 ? mix(vec3(1.0), 0.6 + uSunColor, tilt) : mix(vec3(1.0), vec3(0.62, 0.72, 1.0), -tilt * 1.4);
+            gl_FragColor.rgb *= mix(vec3(1.0), shade, k);
+            // crystals: a few cells glint, each only from some viewpoints, so they twinkle as you drift
+            vec2 cell = floor(p * 2.5);
+            float seed = dsHash12(cell);
+            vec3 v = normalize(cameraPosition - vSnowWorld);
+            float facet = fract(seed * 173.0 + dot(v, vec3(41.0, 23.0, 37.0)));
+            float glint = step(0.985, seed) * smoothstep(0.92, 1.0, facet) * (1.0 - smoothstep(60.0, 240.0, dist));
+            gl_FragColor.rgb += uSunColor * glint * 2.5 * k;
+          }
+        }
+        gl_FragColor.rgb = atmoFog(`,
+      );
+  };
+  material.customProgramCacheKey = () => 'dreamscapes-atmosphere-snow';
+  return mesh;
+}
 
 export default {
   id: 'alpenglow',
@@ -32,7 +89,7 @@ export default {
       sunColor: [P.sun, 1],
       glow: [0.9, 8, 50, 0.7],
       horizonGlow: 0.7,
-      fog: { density: 0.00011, falloff: 0.0008, base: 0, tint: [P.haze, 0.5] },
+      fog: { density: 0.0001, falloff: 0.0008, base: 0, tint: [P.haze, 0.35] },
       clouds: { cover: rng.range(0.05, 0.25), scale: 0.7, lit: ['#ffd8c8', 1.4], shade: '#7c7fa8', opacity: 0.85, height: 0.35 },
     });
 
@@ -72,38 +129,58 @@ export default {
       aoStrength: 0.004,
       aoRadius: 4,
     });
-    scene.add(terrain.mesh);
+    scene.add(addSnowDetail(terrain.mesh, rng.range(0, Math.PI)));
 
-    const pine = pineGeometry({
-      rng,
-      leafDark: lin('#142419'),
-      leafLight: lin('#2c4632'),
-      trunk: lin('#2a2019'),
-      snow: lin('#dfe6f2'),
-      light: { ...light, sun: lin(P.sun, 1.6) },
-      layers: 6,
-      slim: 0.8,
-    });
-    const trees = scatterTrees({
+    // Snow-laden firs: a full eight-tier tree near the camera, a four-tier cut further off where
+    // the extra tiers would be smaller than a pixel. Both catch a rim of the low sun.
+    const pine = (layers, segments) =>
+      pineGeometry({
+        rng,
+        leafDark: lin('#17301f'),
+        leafLight: lin('#3b5f42'),
+        trunk: lin('#2a2019'),
+        snow: lin('#e8eefa'),
+        light: { ...light, sun: lin(P.sun, 2.0), sky: lin(P.sky, 0.75) },
+        layers,
+        segments,
+        slim: 0.78,
+      });
+    const treeSpot = (x, z) => {
+      if (Math.hypot(x, z - camZ) < 60) return false;
+      const h = terrain.heightAt(x, z);
+      if (h > 420) return false;
+      const [, ny] = terrain.normalAt(x, z);
+      if (ny < 0.86) return false;
+      return noise.noise(x / 220 + ox, z / 220) > -0.1;
+    };
+    const shade = (x, z) => 0.5 + 0.5 * terrain.shadowAt(x, z);
+    const rim = lin(P.sun, 1.4);
+    const near = scatterTrees({
       atmo,
-      geometry: pine,
-      count: 4500,
+      geometry: pine(8, 7),
+      count: 1500,
+      rng,
+      area: [-800, 800, -100, 1300],
+      heightAt: terrain.heightAt,
+      accept: treeSpot,
+      minScale: 9,
+      maxScale: 20,
+      shade,
+    });
+    scene.add(addTreeRim(near, rim));
+    const far = scatterTrees({
+      atmo,
+      geometry: pine(4, 5),
+      count: 3000,
       rng,
       area: [-1600, 1600, -1400, 1300],
       heightAt: terrain.heightAt,
-      accept: (x, z) => {
-        if (Math.hypot(x, z - camZ) < 60) return false;
-        const h = terrain.heightAt(x, z);
-        if (h > 420) return false;
-        const [, ny] = terrain.normalAt(x, z);
-        if (ny < 0.86) return false;
-        return noise.noise(x / 220 + ox, z / 220) > -0.1;
-      },
+      accept: (x, z) => (Math.abs(x) > 800 || z < -100) && treeSpot(x, z),
       minScale: 9,
       maxScale: 20,
-      shade: (x, z) => 0.45 + 0.55 * terrain.shadowAt(x, z),
+      shade,
     });
-    scene.add(trees);
+    scene.add(addTreeRim(far, rim, 0.7));
 
     if (rng.next() < 0.55) {
       const flakes = createParticles({
@@ -117,6 +194,10 @@ export default {
         additive: false,
         opacity: 0.85,
       });
+      // Fade flakes out over the first few metres instead of the first two, so none drifts past
+      // the lens as a big soft blob.
+      const flakeMat = flakes.object.material;
+      flakeMat.vertexShader = flakeMat.vertexShader.replace('smoothstep(0.4, 2.5, dist)', 'smoothstep(3.0, 8.0, dist)');
       scene.add(flakes.object);
       addUpdater(flakes.update);
     }
@@ -124,8 +205,9 @@ export default {
     return {
       post: {
         exposure: 0.78,
-        bloom: [0.25, 0.45, 1.6],
-        vignette: 0.36,
+        bloom: [0.25, 0.45, 1.8],
+        vignette: 0.38,
+        grade: { contrast: 1.1, saturation: 1.12, lift: '#0a1030', gain: '#fffaf6' },
       },
       cameraAt(t, pos, target) {
         const x = Math.sin(t * 0.009) * 50;
