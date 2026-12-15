@@ -120,6 +120,7 @@ async function loadScene(id, seed) {
     godRays.enabled = false;
   }
   finish.vignette = p.vignette ?? 0.35;
+  finish.grade = p.grade;
 
   current = { def, seed, scene, atmo, world, updaters, godRays: !!p.godRays };
   renderPass.scene = scene;

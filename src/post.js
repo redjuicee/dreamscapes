@@ -8,6 +8,14 @@ const QUAD_VS = /* glsl */ `
     gl_Position = vec4(position.xy, 0.0, 1.0);
   }`;
 
+// The grade runs on the display (sRGB) image, so keep its colours in display values.
+function setColor(target, value, fallback) {
+  if (value === undefined || value === null) target.set(fallback);
+  else if (Array.isArray(value)) target.setRGB(value[0], value[1], value[2], THREE.SRGBColorSpace);
+  else target.set(value);
+  target.convertLinearToSRGB();
+}
+
 const HASH = /* glsl */ `
   float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }`;
 
@@ -118,7 +126,9 @@ export class GodRaysPass extends Pass {
   }
 }
 
-// Last touch after tone mapping: a soft vignette and fine film grain (which also hides banding).
+// Last touch after tone mapping: a gentle colour grade, a soft vignette and fine film grain
+// (which also hides banding). The grade works on the display image: contrast pivots on mid grey,
+// saturation keeps luminance, lift tints the shadows and gain tints the highlights.
 export class FinishPass extends Pass {
   constructor() {
     super();
@@ -129,6 +139,10 @@ export class FinishPass extends Pass {
           uTime: { value: 0 },
           uVignette: { value: 0.35 },
           uGrain: { value: 0.012 },
+          uContrast: { value: 1 },
+          uSaturation: { value: 1 },
+          uLift: { value: new THREE.Color(0, 0, 0) },
+          uGain: { value: new THREE.Color(1, 1, 1) },
           uRes: { value: new THREE.Vector2(1, 1) },
         },
         vertexShader: QUAD_VS,
@@ -139,10 +153,18 @@ export class FinishPass extends Pass {
           uniform float uTime;
           uniform float uVignette;
           uniform float uGrain;
+          uniform float uContrast;
+          uniform float uSaturation;
+          uniform vec3 uLift;
+          uniform vec3 uGain;
           uniform vec2 uRes;
           varying vec2 vUv;
           void main() {
             vec3 c = texture2D(tDiffuse, vUv).rgb;
+            c = c * uGain + uLift * (1.0 - c);
+            c = clamp((c - 0.5) * uContrast + 0.5, 0.0, 1.0);
+            float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+            c = max(mix(vec3(luma), c, uSaturation), 0.0);
             vec2 q = vUv - 0.5;
             q.x *= uRes.x / uRes.y;
             c *= 1.0 - uVignette * smoothstep(0.3, 1.15, length(q));
@@ -159,6 +181,16 @@ export class FinishPass extends Pass {
 
   set vignette(v) {
     this.quad.material.uniforms.uVignette.value = v;
+  }
+
+  // grade = { contrast, saturation, lift, gain }; lift and gain take any THREE.Color input
+  // ('#1a1030', 0x..., [r, g, b] in 0..1). Missing fields fall back to no change.
+  set grade(g = {}) {
+    const u = this.quad.material.uniforms;
+    u.uContrast.value = g.contrast ?? 1;
+    u.uSaturation.value = g.saturation ?? 1;
+    setColor(u.uLift.value, g.lift, 0x000000);
+    setColor(u.uGain.value, g.gain, 0xffffff);
   }
 
   setSize(width, height) {
