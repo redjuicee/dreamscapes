@@ -109,8 +109,8 @@ function mushroomGeometry({ shape, P, moonDir, moonLight, seg = 20 }) {
   return g;
 }
 
-// A tuft of thin reeds with glowing bulbs on top, one unit tall.
-function reedGeometry(P) {
+// A tuft of thin reeds with glowing bulbs on top, one unit tall. Far tufts get simpler bulbs.
+function reedGeometry(P, round = true) {
   const parts = [];
   const dark = lin(P.soil, 0.6);
   for (let i = 0; i < 3; i++) {
@@ -120,7 +120,7 @@ function reedGeometry(P) {
     stem.translate(0, h / 2, 0);
     stem.rotateZ(0.14 * Math.cos(a));
     stem.rotateX(0.14 * Math.sin(a));
-    const bulb = new THREE.IcosahedronGeometry(0.035 + i * 0.008, 0);
+    const bulb = round ? new THREE.IcosahedronGeometry(0.035 + i * 0.008, 0) : new THREE.OctahedronGeometry(0.04 + i * 0.009, 0);
     bulb.translate(0, h, 0);
     bulb.rotateZ(0.14 * Math.cos(a));
     bulb.rotateX(0.14 * Math.sin(a));
@@ -518,12 +518,25 @@ export default {
         return noise.noise(x / 35 - ox, z / 35) + shore > 0.25;
       },
     });
-    const reeds = plant({ geometry: reedGeometry(P), material, spots: reedSpots, rng, heightAt: terrain.heightAt });
-    scene.add(reeds);
+    const farSpots = reedSpots.filter((p) => fromPath(p.x, p.z) > 120);
+    scene.add(plant({ geometry: reedGeometry(P, false), material, spots: farSpots, rng, heightAt: terrain.heightAt }));
+    // Near tufts, plus a denser scatter over the near meadow, where the foreground would otherwise be bare.
+    const nearSpots = reedSpots.filter((p) => fromPath(p.x, p.z) <= 120);
+    nearSpots.push(
+      ...pickSpots({
+        count: 900,
+        rng,
+        area: [-200, 200, -200, 200].map((val, i) => val + (i < 2 ? fwd.x : fwd.z) * 10),
+        minScale: 2,
+        maxScale: 4.5,
+        accept: (x, z) => !inPond(x, z) && fromPath(x, z) > 9 && noise.noise(x / 30 + ox, z / 30 - 5) > 0.0,
+      }),
+    );
+    scene.add(plant({ geometry: reedGeometry(P), material, spots: nearSpots, rng, heightAt: terrain.heightAt }));
 
     // Glowing lichen sprinkled over the near meadow and the shore, so the foreground glitters.
     const lichenSpots = pickSpots({
-      count: 3000,
+      count: 4000,
       rng,
       area: [-220, 220, -220, 220].map((val, i) => val + (i < 2 ? fwd.x : fwd.z) * 20),
       minScale: 0.6,
