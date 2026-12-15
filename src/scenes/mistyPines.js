@@ -1,13 +1,147 @@
+import * as THREE from 'three';
+import { NOISE_GLSL, ATMO_GLSL } from '../atmosphere.js';
 import { buildTerrain } from '../terrain.js';
 import { pineGeometry, scatterTrees } from '../trees.js';
 import { createParticles } from '../particles.js';
 import { fbm2, heading, lin, smoothstep, sunDirection } from '../util.js';
 
 const PALETTES = [
-  { zenith: '#45699c', horizon: '#f5cf9e', ground: '#2b3a36', sun: '#ffd49c', fogTint: '#e6e2d6', leafDark: '#18301f', leafLight: '#3c5f3c' },
-  { zenith: '#5a6fa8', horizon: '#f8c2a2', ground: '#2f3440', sun: '#ffc6a0', fogTint: '#ece0dc', leafDark: '#1a2d24', leafLight: '#3d5a45' },
-  { zenith: '#3f6a86', horizon: '#e8dcb0', ground: '#28362f', sun: '#fff0c2', fogTint: '#e4ece4', leafDark: '#142a1c', leafLight: '#36603a' },
+  {
+    // golden dawn
+    zenith: '#3f6fb0', horizon: '#ffc583', ground: '#24302c', sun: '#ffcf8c', fogTint: '#ffe8c8',
+    leafDark: '#11261a', leafLight: '#355a36', grade: { lift: '#071420', gain: '#fff6ea' },
+  },
+  {
+    // rose dawn
+    zenith: '#4a64ae', horizon: '#ffb39c', ground: '#2a2a38', sun: '#ffbd94', fogTint: '#f6dcd6',
+    leafDark: '#13241d', leafLight: '#38553f', grade: { lift: '#0e0c22', gain: '#fff2ee' },
+  },
+  {
+    // cool silver morning
+    zenith: '#2c68a8', horizon: '#f6d9a4', ground: '#22302c', sun: '#ffeabc', fogTint: '#e2ecee',
+    leafDark: '#0f2419', leafLight: '#2f5a38', grade: { lift: '#04121c', gain: '#f6fbff' },
+  },
 ];
+
+// Backlit needles glow at their edges. Adds a rim of sunlight to a scattered tree mesh: strongest
+// on silhouette edges, when you look towards the sun, and on trees that stand in sunlight.
+export function addTreeRim(mesh, color, strength = 1) {
+  const material = mesh.material;
+  const base = material.onBeforeCompile;
+  const uRim = { value: new THREE.Color(...color).multiplyScalar(strength) };
+  material.onBeforeCompile = (shader) => {
+    base(shader);
+    shader.uniforms.uRimColor = uRim;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uSunDir;\nuniform vec3 uRimColor;\nvarying vec3 vRim;')
+      .replace(
+        '#include <project_vertex>',
+        /* glsl */ `#include <project_vertex>
+        {
+          mat4 toWorld = modelMatrix * instanceMatrix;
+          vec3 n = normalize(mat3(toWorld) * normal);
+          vec3 v = normalize(cameraPosition - (toWorld * vec4(transformed, 1.0)).xyz);
+          float edge = pow(1.0 - abs(dot(n, v)), 2.5);
+          float towardsSun = max(dot(-v, uSunDir), 0.0);
+          float lit = clamp(dot(n, uSunDir) * 0.6 + 0.5, 0.0, 1.0);
+          vRim = uRimColor * edge * lit * (0.2 + 0.8 * towardsSun * towardsSun);
+          #ifdef USE_INSTANCING_COLOR
+            vRim *= instanceColor * instanceColor;
+          #endif
+        }`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('varying vec3 vAtmoView;', 'varying vec3 vAtmoView;\nvarying vec3 vRim;')
+      .replace('gl_FragColor.rgb = atmoFog(', 'gl_FragColor.rgb += vRim;\n  gl_FragColor.rgb = atmoFog(');
+  };
+  material.customProgramCacheKey = () => 'dreamscapes-atmosphere-rim';
+  return mesh;
+}
+
+// Sheets of valley fog: a few stacked, drifting translucent layers. Where a sheet meets a hillside
+// it fades out (a small height map of the terrain says how deep the ground lies), so there are no
+// hard seams, and it glows warmer when you look towards the sun.
+function valleyFog({ atmo, heightAt, center, size, levels, thickness, opacity }) {
+  const res = 192;
+  const range = 200;
+  const data = new Uint8Array(res * res);
+  for (let j = 0; j < res; j++) {
+    for (let i = 0; i < res; i++) {
+      const x = center[0] - size / 2 + ((i + 0.5) / res) * size;
+      const z = center[1] - size / 2 + ((j + 0.5) / res) * size;
+      data[j * res + i] = Math.round(THREE.MathUtils.clamp(heightAt(x, z) / range, 0, 1) * 255);
+    }
+  }
+  const ground = new THREE.DataTexture(data, res, res, THREE.RedFormat, THREE.UnsignedByteType);
+  ground.magFilter = THREE.LinearFilter;
+  ground.minFilter = THREE.LinearFilter;
+  ground.needsUpdate = true;
+
+  const geometry = new THREE.PlaneGeometry(size, size, 1, 1);
+  geometry.rotateX(-Math.PI / 2);
+  const group = new THREE.Group();
+  levels.forEach((y, k) => {
+    const material = new THREE.ShaderMaterial({
+      name: 'ValleyFog',
+      uniforms: {
+        ...atmo.uniforms,
+        uGroundMap: { value: ground },
+        uArea: { value: new THREE.Vector4(center[0] - size / 2, center[1] - size / 2, size, range) },
+        uThickness: { value: thickness },
+        uOpacity: { value: opacity * (1 - k * 0.18) },
+        uLayer: { value: k * 17.3 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vWorld;
+        varying vec3 vView;
+        void main() {
+          vec4 w = modelMatrix * vec4(position, 1.0);
+          vWorld = w.xyz;
+          vec4 mv = viewMatrix * w;
+          vView = mv.xyz;
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader:
+        NOISE_GLSL +
+        ATMO_GLSL +
+        /* glsl */ `
+        uniform sampler2D uGroundMap;
+        uniform vec4 uArea;
+        uniform float uThickness;
+        uniform float uOpacity;
+        uniform float uLayer;
+        varying vec3 vWorld;
+        varying vec3 vView;
+        void main() {
+          vec2 uv = (vWorld.xz - uArea.xy) / uArea.z;
+          float ground = texture2D(uGroundMap, uv).r * uArea.w;
+          float depth = smoothstep(0.0, uThickness, vWorld.y - ground);
+          vec2 p = vWorld.xz * vec2(0.0022, 0.0045) + uLayer;
+          vec2 drift = vec2(0.012, 0.004) * uTime;
+          float n = dsNoise(p + drift) * 0.6 + dsNoise(p * 2.7 - drift * 1.6) * 0.28 + dsNoise(p * 7.1 + drift) * 0.12;
+          float streak = dsNoise(vec2(p.x * 0.6, p.y * 4.0) - drift * 2.0);
+          float a = smoothstep(0.3, 0.85, n) * (0.35 + 0.65 * streak) * depth * uOpacity;
+          // far off, the sheets would pile up into a hard line; the height fog takes over there
+          float dist = length(vView);
+          a *= 1.0 - smoothstep(1200.0, 2800.0, dist);
+          vec3 rd = (vWorld - cameraPosition) / dist;
+          float sd = max(dot(rd, uSunDir), 0.0);
+          vec3 col = atmoBase(normalize(vec3(rd.x, 0.04, rd.z)));
+          col = mix(col, uFogTint.rgb * 1.1, 0.35) + uSunColor * (0.25 * pow(sd, 4.0) + 0.6 * pow(sd, 24.0));
+          col *= 0.85 + 0.3 * n;
+          col = atmoFog(col, vView);
+          gl_FragColor = vec4(col, a);
+        }`,
+      transparent: true,
+      depthWrite: false,
+    });
+    const sheet = new THREE.Mesh(geometry, material);
+    sheet.position.set(center[0], y, center[1]);
+    sheet.renderOrder = 5 + k;
+    group.add(sheet);
+  });
+  return group;
+}
 
 export default {
   id: 'misty-pines',
@@ -19,40 +153,50 @@ export default {
   build({ scene, atmo, rng, noise, addUpdater }) {
     const P = rng.pick(PALETTES);
     const look = rng.range(-8, 8);
-    const sunDir = sunDirection(look + rng.range(-16, 16), rng.range(6, 10));
+    // the sun sits off to one side, so it lights the fog without flattening the whole frame
+    const sunDir = sunDirection(look + rng.sign() * rng.range(14, 24), rng.range(4, 8));
     const ox = rng.range(0, 1000);
+    const camZ = 260;
 
     atmo.set({
       zenith: P.zenith,
       horizon: P.horizon,
       ground: P.ground,
-      skyCurve: 0.55,
+      skyCurve: 0.5,
       sunDir,
       sunColor: [P.sun, 1],
-      glow: [1.0, 6, 45, 0.9],
-      horizonGlow: 1.1,
-      fog: { density: 0.0045, falloff: 0.022, base: 0, tint: [P.fogTint, 0.12], noise: [0.55, 0.006, 3, 1.2] },
-      clouds: { cover: rng.range(0.1, 0.3), scale: 1.1, lit: ['#fff3e0', 1.2], shade: '#8f96a8', opacity: 0.8, height: 0.3 },
+      glow: [0.6, 12, 45, 0.9],
+      horizonGlow: 0.6,
+      fog: { density: 0.0005, falloff: 0.006, base: 0, tint: [P.fogTint, 0.25], noise: [0.4, 0.004, 3, 1.2] },
+      clouds: { cover: rng.range(0.1, 0.28), scale: 1.2, lit: ['#fff1dc', 1.1], shade: '#a3a9bc', opacity: 0.75, height: 0.3 },
     });
 
+    // The camera stands on a wooded knoll. Beyond it, ridge after ridge of pines steps back into the
+    // haze, with fog lying in the valleys between them.
+    const ridge = (x, z, z0, width, h, k) => {
+      const wander = fbm2(noise, x / 900 + ox + k, k, 2) * 90;
+      const crest = 0.65 + 0.35 * fbm2(noise, x / 420 + ox - k, k * 3.1, 3);
+      return h * crest * Math.exp(-Math.pow((z - z0 - wander) / width, 2));
+    };
     const height = (x, z) => {
-      const ridge = 44 * Math.exp(-Math.pow((z - 240) / 130, 2));
-      const far = 150 * smoothstep(120, 1150, -z) * (0.65 + 0.35 * fbm2(noise, x / 900 + ox, z / 900, 3));
-      const rolling = fbm2(noise, x / 520 + ox, z / 520, 4) * 55 * (0.3 + 0.7 * smoothstep(0, 700, -z));
-      const fine = fbm2(noise, x / 140 + ox, z / 140 + 9, 3) * 9;
-      return ridge + far + rolling + fine;
+      const knoll = 84 * Math.exp(-Math.pow((z - camZ - 70) / 200, 2)) * (0.85 + 0.15 * Math.cos(x / 260));
+      const ridges =
+        ridge(x, z, -280, 170, 90, 1) + ridge(x, z, -800, 220, 150, 2) + ridge(x, z, -1400, 290, 225, 3) + ridge(x, z, -2200, 430, 320, 4);
+      const fine = fbm2(noise, x / 150 + ox, z / 150 + 9, 3) * 7;
+      return knoll + ridges + fine;
     };
 
-    const light = { sunDir, sun: lin(P.sun, 2.3), sky: lin(P.zenith, 0.85), ground: lin(P.ground, 0.35) };
+    const light = { sunDir, sun: lin(P.sun, 2.6), sky: lin(P.zenith, 0.9), ground: lin(P.ground, 0.35) };
+    const area = { size: 5400, center: [0, -1150] };
     const terrain = buildTerrain({
       atmo,
-      size: 3200,
+      size: area.size,
       segments: 300,
-      center: [0, -450],
+      center: area.center,
       height,
       albedo: (x, z, h, nx, ny) => {
         const moss = noise.noise(x / 60, z / 60) * 0.5 + 0.5;
-        const grass = [0.035 + moss * 0.02, 0.06 + moss * 0.03, 0.03];
+        const grass = [0.04 + moss * 0.025, 0.065 + moss * 0.03, 0.03];
         const rock = [0.08, 0.075, 0.07];
         const t = smoothstep(0.72, 0.85, ny);
         return [rock[0] + (grass[0] - rock[0]) * t, rock[1] + (grass[1] - rock[1]) * t, rock[2] + (grass[2] - rock[2]) * t];
@@ -61,46 +205,73 @@ export default {
       sun: light.sun,
       sky: light.sky,
       ground: light.ground,
+      rim: lin(P.horizon, 0.25),
       shadowSoftness: 8,
     });
     scene.add(terrain.mesh);
 
-    const pine = pineGeometry({
-      rng,
-      leafDark: lin(P.leafDark),
-      leafLight: lin(P.leafLight),
-      trunk: lin('#2e2219'),
-      light: { ...light, sun: lin(P.sun, 1.1), sky: lin(P.zenith, 0.5) },
-      layers: 7,
-      slim: 0.85,
-    });
-    const camZ = 250;
-    const trees = scatterTrees({
+    const pineLight = { ...light, sun: lin(P.sun, 1.3), sky: lin(P.zenith, 0.6) };
+    const treeSpot = (x, z) => {
+      const h = terrain.heightAt(x, z);
+      if (h < 18) return false; // the valley floors are under the fog anyway
+      // keep the lookout clear, with a ragged edge so the first trees don't stand in a row
+      if (z > camZ - 50 + noise.noise(x / 40, 7) * 40 && z < camZ + 60 && Math.abs(x) < 220) return false;
+      const [, ny] = terrain.normalAt(x, z);
+      if (ny < 0.8) return false;
+      return noise.noise(x / 180 + ox, z / 180) > -0.3; // clumps and meadows
+    };
+    const shade = (x, z) => 0.5 + 0.5 * terrain.shadowAt(x, z);
+    const rimColor = lin(P.sun, 1);
+
+    // Full pines near the camera, and a lighter cut of the same tree for the far ridges, where
+    // the extra layers would be smaller than a pixel.
+    const pine = (layers, segments) =>
+      pineGeometry({ rng, leafDark: lin(P.leafDark), leafLight: lin(P.leafLight), trunk: lin('#2e2219'), light: pineLight, layers, segments, slim: 0.85 });
+    const near = scatterTrees({
       atmo,
-      geometry: pine,
-      count: 7000,
+      geometry: pine(7, 7),
+      count: 2200,
       rng,
-      area: [-1450, 1450, -1900, 650],
+      area: [-900, 900, -560, 560],
       heightAt: terrain.heightAt,
-      accept: (x, z) => {
-        if (Math.abs(z - camZ) < 32 && Math.abs(x) < 300) return false; // keep the lookout clear
-        const [, ny] = terrain.normalAt(x, z);
-        if (ny < 0.8) return false;
-        // clumps and meadows
-        return noise.noise(x / 180 + ox, z / 180) > -0.35;
-      },
+      accept: treeSpot,
       minScale: 15,
       maxScale: 30,
-      shade: (x, z) => 0.45 + 0.55 * terrain.shadowAt(x, z),
+      shade,
     });
-    scene.add(trees);
+    scene.add(addTreeRim(near, rimColor, 1.2));
+    const far = scatterTrees({
+      atmo,
+      geometry: pine(4, 5),
+      count: 6500,
+      rng,
+      area: [-2300, 2300, -2700, -560],
+      heightAt: terrain.heightAt,
+      accept: treeSpot,
+      minScale: 15,
+      maxScale: 30,
+      shade,
+    });
+    scene.add(addTreeRim(far, rimColor, 1.0));
+
+    scene.add(
+      valleyFog({
+        atmo,
+        heightAt: terrain.heightAt,
+        center: area.center,
+        size: area.size,
+        levels: [14, 28, 44],
+        thickness: 18,
+        opacity: 0.6,
+      }),
+    );
 
     const dust = createParticles({
       rng,
-      count: 900,
+      count: 450,
       box: [140, 50, 140],
-      color: ['#ffe2b8', 2.2],
-      size: 0.22,
+      color: ['#ffe2b8', 1.3],
+      size: 0.18,
       velocity: [0.15, 0.05, 0.1],
       sway: 1.2,
       twinkle: 0.6,
@@ -110,17 +281,19 @@ export default {
 
     return {
       post: {
-        exposure: 0.8,
-        bloom: [0.3, 0.5, 1.5],
-        godRays: { strength: 0.6, threshold: 1.8, tint: '#ffdcab' },
+        exposure: 0.85,
+        bloom: [0.28, 0.5, 2.2],
+        godRays: { strength: 0.45, threshold: 1.6, tint: '#ffdcab' },
         vignette: 0.4,
+        grade: { contrast: 1.1, saturation: 1.15, ...P.grade },
       },
       cameraAt(t, pos, target) {
-        const x = Math.sin(t * 0.011) * 160;
-        const z = camZ + Math.sin(t * 0.007) * 8;
-        pos.set(x, terrain.heightAt(x, z) + 9, z);
-        const aim = heading(look + Math.sin(t * 0.016) * 8);
-        target.set(pos.x * 0.4 + aim.x * 900, pos.y - 2, pos.z + aim.z * 900);
+        const x = Math.sin(t * 0.011) * 120;
+        const z = camZ + Math.sin(t * 0.007) * 10;
+        pos.set(x, terrain.heightAt(x, z) + 11, z);
+        const aim = heading(look + Math.sin(t * 0.016) * 7);
+        // look slightly down into the valley so the fog and the nearer ridges fill the frame
+        target.set(pos.x * 0.4 + aim.x * 900, pos.y - 30, pos.z + aim.z * 900);
       },
     };
   },
