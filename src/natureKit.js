@@ -99,12 +99,17 @@ export function broadleafGeometry({
   crown = 0.66,
   translucency = 0.3,
   droop = 0,
+  detail = 1, // puff subdivision: 0 for distant trees, 2 for hero trees close to the camera
+  puffSize = [0.11, 0.19],
+  limbSegments = 5,
+  speckle = 0, // per-vertex brightness jitter, so a crown of blossom reads as many small clusters
+  underside = 0.45, // how far the undersides of the puffs fall into leafDark
 }) {
   const parts = [];
   const lean = new THREE.Vector3(rng.range(-0.08, 0.08), 0, rng.range(-0.08, 0.08));
   const base = new THREE.Vector3(0, -0.04, 0);
   const fork = new THREE.Vector3(lean.x, crown * 0.6, lean.z);
-  parts.push(paint(prep(limb(base, fork, 0.05, 0.034, 6)), () => bark));
+  parts.push(paint(prep(limb(base, fork, 0.05, 0.034, limbSegments + 1)), () => bark));
 
   const tips = [];
   const limbs = 4 + Math.floor(rng.next() * 3);
@@ -115,8 +120,8 @@ export function broadleafGeometry({
     const start = fork.clone().add(new THREE.Vector3(0, rng.range(-0.06, 0.04), 0));
     const mid = start.clone().add(new THREE.Vector3(Math.cos(az) * len * 0.55, Math.sin(rise) * len * 0.55, Math.sin(az) * len * 0.55));
     const end = mid.clone().add(new THREE.Vector3(Math.cos(az) * len * 0.5, Math.sin(rise * 0.7) * len * 0.35 - droop * 0.08, Math.sin(az) * len * 0.5));
-    parts.push(paint(prep(limb(start, mid, 0.026, 0.017, 5)), () => bark));
-    parts.push(paint(prep(limb(mid, end, 0.017, 0.009, 4)), () => bark));
+    parts.push(paint(prep(limb(start, mid, 0.026, 0.017, limbSegments)), () => bark));
+    parts.push(paint(prep(limb(mid, end, 0.017, 0.009, Math.max(3, limbSegments - 1))), () => bark));
     tips.push(end, mid.clone().lerp(end, 0.4));
   }
 
@@ -129,15 +134,20 @@ export function broadleafGeometry({
       const r = Math.sqrt(rng.next()) * spread * 0.85;
       c = new THREE.Vector3(lean.x + Math.cos(a) * r, top - (r / spread) * 0.16 + rng.range(-0.05, 0.08), lean.z + Math.sin(a) * r);
     }
-    const rad = rng.range(0.11, 0.19) * (spread / 0.42);
-    const g = prep(puff(c, rad, rng.range(0.62, 0.8), 1));
+    const rad = rng.range(puffSize[0], puffSize[1]) * (spread / 0.42);
+    const g = prep(puff(c, rad, rng.range(0.62, 0.8), detail));
     const tint = rng.range(-0.12, 0.12);
     paint(g, (x, y, z, nx, ny) => {
       const local = (y - c.y) / rad; // -1 .. 1 inside the puff
       const height = smoothstep(crown * 0.7, top + 0.15, y);
       let col = mix3(leafDark, leafLight, smoothstep(-0.9, 0.8, local) * 0.75 + height * 0.25);
       if (leafTip) col = mix3(col, leafTip, smoothstep(0.35, 1, local) * 0.5);
-      if (ny < -0.4) col = mix3(col, leafDark, 0.45); // shaded underside
+      if (ny < -0.4) col = mix3(col, leafDark, underside); // shaded underside
+      if (speckle) {
+        const h = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
+        const j = 1 + speckle * ((h - Math.floor(h)) * 2 - 1);
+        col = [col[0] * j, col[1] * j, col[2] * j];
+      }
       return [col[0] * (1 + tint), col[1] * (1 + tint * 0.6), col[2] * (1 + tint * 0.3)];
     });
     parts.push(g);
