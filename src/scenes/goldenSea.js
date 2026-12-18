@@ -5,18 +5,24 @@ import { DEG, fbm2, heading, lin, sunDirection } from '../util.js';
 const PALETTES = [
   {
     // classic amber sunset
-    zenith: '#1e2f66', horizon: '#ff9d5c', ground: '#140f1c', sun: '#ffb56b',
-    cloudLit: ['#ffb38a', 1.3], cloudShade: '#4a3560', deep: '#03101c', scatter: '#1b4f5a',
+    zenith: '#13205a', horizon: '#f5762c', ground: '#0c0a16', sun: '#ffb062',
+    cloudLit: ['#ff9a5a', 1.25], cloudShade: '#3a2752', deep: '#020b17', scatter: '#16485a',
+    exposure: 0.8, glitter: 0.9,
+    grade: { saturation: 1.15, lift: '#0a0c26', gain: '#fff4e6' },
   },
   {
     // rose and violet dusk
-    zenith: '#272560', horizon: '#ff8a7a', ground: '#160f22', sun: '#ff9f78',
-    cloudLit: ['#ffa3a0', 1.2], cloudShade: '#4c2f66', deep: '#060f22', scatter: '#24445e',
+    zenith: '#1b1f5c', horizon: '#f76c5a', ground: '#120c1e', sun: '#ff9670',
+    cloudLit: ['#ff8a96', 1.2], cloudShade: '#3b2258', deep: '#050a1f', scatter: '#223c60',
+    exposure: 0.8, glitter: 0.9,
+    grade: { saturation: 1.04, lift: '#100a28', gain: '#fff0ea' },
   },
   {
     // pale gold, sun a little higher
-    zenith: '#1f4277', horizon: '#ffc985', ground: '#141820', sun: '#ffd49a',
-    cloudLit: ['#fff0d6', 1.2], cloudShade: '#5d5876', deep: '#04172a', scatter: '#1d6070',
+    zenith: '#10367c', horizon: '#ff9d40', ground: '#0e141e', sun: '#ffd08a',
+    cloudLit: ['#ffbf86', 0.95], cloudShade: '#3a3f6e', deep: '#031428', scatter: '#195c6e',
+    exposure: 0.7, glitter: 0.55,
+    grade: { saturation: 1.2, lift: '#06102a', gain: '#fff8ea' },
   },
 ];
 
@@ -38,19 +44,20 @@ export default {
       zenith: P.zenith,
       horizon: P.horizon,
       ground: P.ground,
-      skyCurve: 0.34,
+      skyCurve: 0.42,
       sunDir,
       sunColor: [P.sun, 1],
-      glow: [0.9, 7, 70, 0.75],
-      horizonGlow: 0.9,
-      fog: { density: 0.0007, falloff: 0.004, base: 0, tint: [P.horizon, 0.15] },
+      // a tight halo rather than a wide veil, so the sky keeps its colour right up to the sun
+      glow: [0.45, 16, 70, 0.75],
+      horizonGlow: 0.45,
+      fog: { density: 0.00035, falloff: 0.004, base: 0, tint: [P.horizon, 0.1] },
       clouds: {
-        cover: rng.range(0.32, 0.55),
-        scale: rng.range(0.8, 1.2),
+        cover: rng.range(0.3, 0.46),
+        scale: rng.range(1.3, 1.8),
         lit: P.cloudLit,
         shade: P.cloudShade,
-        opacity: 0.95,
-        height: 0.22,
+        opacity: 0.92,
+        height: 0.12,
         wind: [0.004, 0.0012],
       },
     });
@@ -68,7 +75,9 @@ export default {
         [wind - 1.15, 0.06, 9],
       ],
       specPower: 1400,
-      specStrength: 1.2,
+      specStrength: P.glitter,
+      reflectivity: 0.8,
+      facetLift: 0.14,
       detail: 1.0,
     });
     scene.add(ocean.mesh);
@@ -111,17 +120,19 @@ export default {
     const side = heading(look + 90);
     return {
       post: {
-        exposure: 0.85,
-        bloom: [0.35, 0.45, 1.6],
-        godRays: { strength: 0.35, threshold: 3.0, tint: '#ffd2a0' },
-        vignette: 0.38,
+        exposure: P.exposure,
+        bloom: [0.3, 0.35, 2.4],
+        godRays: { strength: 0.2, threshold: 5.0, tint: '#ffd2a0' },
+        vignette: 0.42,
+        grade: { contrast: 1.12, ...P.grade },
       },
       cameraAt(t, pos, target) {
         const sway = Math.sin(t * 0.021) * 30;
         const along = Math.sin(t * 0.013) * 40;
         pos.set(side.x * sway + fwd.x * along, 5.2 + Math.sin(t * 0.37) * 0.25, side.z * sway + fwd.z * along);
         const aim = heading(look + Math.sin(t * 0.017) * 7);
-        target.set(pos.x + aim.x * 100, pos.y + 3.2, pos.z + aim.z * 100);
+        // look a touch upwards, so the horizon sits just below the middle and the lit sky leads
+        target.set(pos.x + aim.x * 100, pos.y + 6.5, pos.z + aim.z * 100);
       },
     };
   },

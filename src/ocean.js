@@ -13,9 +13,12 @@ export function createOcean(atmo, opts) {
     specStrength = 1,
     detail = 1,
     extent = 6000,
+    segments = 320,
+    facetLift = 0.1, // how far the visible wave faces tilt reflections up into the darker sky
+    reflectivity = 1,
   } = opts;
 
-  const geometry = new THREE.PlaneGeometry(2, 2, 480, 480);
+  const geometry = new THREE.PlaneGeometry(2, 2, segments, segments);
   geometry.rotateX(-Math.PI / 2);
 
   const material = new THREE.ShaderMaterial({
@@ -32,6 +35,8 @@ export function createOcean(atmo, opts) {
       uSpecStrength: { value: specStrength },
       uWindAngle: { value: windAngle },
       uDetail: { value: detail },
+      uFacetLift: { value: facetLift },
+      uReflectivity: { value: reflectivity },
     },
     vertexShader: /* glsl */ `
       uniform float uTime;
@@ -86,13 +91,16 @@ export function createOcean(atmo, opts) {
       uniform float uSpecStrength;
       uniform float uWindAngle;
       uniform float uDetail;
+      uniform float uFacetLift;
+      uniform float uReflectivity;
       varying vec3 vWorld;
       varying vec3 vNormalW;
       varying vec3 vViewPos;
       varying float vCrest;
 
-      // Slope of a sum of small wind-driven ripples (analytic, so no textures needed).
-      vec2 rippleSlope(vec2 p, float dist) {
+      // Slope of a sum of small wind-driven ripples (analytic, so no textures needed). Ripples
+      // shorter than about two pixels fade out, which stops them shimmering into moire far away.
+      vec2 rippleSlope(vec2 p, float dist, float footprint) {
         vec2 grad = vec2(0.0);
         float lambda = 5.0;
         float amp = 0.04;
@@ -103,7 +111,7 @@ export function createOcean(atmo, opts) {
           float k = 6.2831853 / lambda;
           float w = sqrt(9.8 * k);
           float ph = k * dot(d, p) - w * uTime * 0.8 + fi * 1.7;
-          float att = exp(-dist / (lambda * 70.0));
+          float att = exp(-dist / (lambda * 70.0)) * (1.0 - smoothstep(0.25, 0.6, footprint / lambda));
           grad += d * (amp * k * cos(ph)) * att;
           lambda *= 0.76;
           amp *= 0.8;
@@ -115,14 +123,19 @@ export function createOcean(atmo, opts) {
         vec3 V = cameraPosition - vWorld;
         float dist = length(V);
         V /= dist;
-        vec2 gr = rippleSlope(vWorld.xz, dist) * uDetail;
+        vec2 fw = fwidth(vWorld.xz);
+        vec2 gr = rippleSlope(vWorld.xz, dist, max(fw.x, fw.y)) * uDetail;
         vec3 N = normalize(vNormalW + vec3(-gr.x, 0.0, -gr.y));
         float NdV = max(dot(N, V), 0.0);
         float fres = 0.02 + 0.98 * pow(1.0 - NdV, 5.0);
         vec3 R = reflect(-V, N);
         R.y = abs(R.y) + 0.002;
         R = normalize(R);
-        vec3 refl = atmoSky(R, 0.0);
+        // At a glancing angle we mostly see the wave faces turned towards us, and they mirror the
+        // sky higher up than a flat sea would: lift the reflected ray a little with distance, so
+        // the water reads darker and richer than the glowing horizon above it.
+        vec3 Rs = normalize(vec3(R.x, R.y + uFacetLift * smoothstep(5.0, 600.0, dist), R.z));
+        vec3 refl = atmoSky(Rs, 0.0) * uReflectivity;
 
         // Sun glitter: sharp up close, widening into a soft path towards the horizon.
         float sp = mix(uSpecPow, uSpecPow * 0.06, smoothstep(20.0, 3500.0, dist));

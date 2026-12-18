@@ -100,3 +100,38 @@ export function scatterTrees({ atmo, geometry, count, rng, area, heightAt, accep
   mesh.computeBoundingSphere();
   return mesh;
 }
+
+// Backlit needles glow at their edges. Adds a rim of sunlight to a scattered tree mesh: strongest
+// on silhouette edges, when you look towards the sun, and on trees that stand in sunlight.
+export function addTreeRim(mesh, color, strength = 1) {
+  const material = mesh.material;
+  const base = material.onBeforeCompile;
+  const uRim = { value: new THREE.Color(...color).multiplyScalar(strength) };
+  material.onBeforeCompile = (shader) => {
+    base(shader);
+    shader.uniforms.uRimColor = uRim;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uSunDir;\nuniform vec3 uRimColor;\nvarying vec3 vRim;')
+      .replace(
+        '#include <project_vertex>',
+        /* glsl */ `#include <project_vertex>
+        {
+          mat4 toWorld = modelMatrix * instanceMatrix;
+          vec3 n = normalize(mat3(toWorld) * normal);
+          vec3 v = normalize(cameraPosition - (toWorld * vec4(transformed, 1.0)).xyz);
+          float edge = pow(1.0 - abs(dot(n, v)), 2.5);
+          float towardsSun = max(dot(-v, uSunDir), 0.0);
+          float lit = clamp(dot(n, uSunDir) * 0.6 + 0.5, 0.0, 1.0);
+          vRim = uRimColor * edge * lit * (0.2 + 0.8 * towardsSun * towardsSun);
+          #ifdef USE_INSTANCING_COLOR
+            vRim *= instanceColor * instanceColor;
+          #endif
+        }`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('varying vec3 vAtmoView;', 'varying vec3 vAtmoView;\nvarying vec3 vRim;')
+      .replace('gl_FragColor.rgb = atmoFog(', 'gl_FragColor.rgb += vRim;\n  gl_FragColor.rgb = atmoFog(');
+  };
+  material.customProgramCacheKey = () => 'dreamscapes-atmosphere-rim';
+  return mesh;
+}

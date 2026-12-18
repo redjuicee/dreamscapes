@@ -10,7 +10,11 @@ import { SCENES } from './scenes/index.js';
 import { makeRng, smoothstep } from './util.js';
 
 const params = new URLSearchParams(location.search);
-const MAX_PIXEL_RATIO = params.has('hq') ? 2 : 1.5;
+// Phones and tablets get a lower resolution ceiling and lighter anti-aliasing; the frame-time
+// watcher below still raises or lowers the resolution to fit the device.
+const COARSE = window.matchMedia('(pointer: coarse)').matches;
+const MAX_PIXEL_RATIO = params.has('hq') ? 2 : COARSE ? 1.25 : 1.5;
+const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const $ = (sel) => document.querySelector(sel);
 const canvas = $('#view');
 const veil = $('#veil');
@@ -36,7 +40,7 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 
 const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.5, 14000);
 
-const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: COARSE ? 2 : 4 });
 const composer = new EffectComposer(renderer, target);
 composer.setPixelRatio(pixelRatio);
 composer.setSize(window.innerWidth, window.innerHeight);
@@ -82,7 +86,7 @@ function disposeScene(scene) {
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function loadScene(id, seed) {
+async function loadScene(id, seed, fallbackFrom) {
   const def = SCENES.find((s) => s.id === id) || SCENES[0];
   if (!Number.isFinite(seed)) seed = def.seed;
   const ticket = ++loading;
@@ -103,7 +107,23 @@ async function loadScene(id, seed) {
   const rng = makeRng(seed);
   const noise = new SimplexNoise(rng);
   const updaters = [];
-  const world = def.build({ scene, atmo, rng, noise, renderer, camera, addUpdater: (fn) => updaters.push(fn) });
+  let world;
+  try {
+    world = def.build({ scene, atmo, rng, noise, renderer, camera, addUpdater: (fn) => updaters.push(fn) });
+  } catch (err) {
+    console.error(err);
+    disposeScene(scene);
+    veil.querySelector('.veil-text').textContent = `${def.title} could not be drawn on this device.`;
+    veil.classList.add('error');
+    if (fallbackFrom !== def.id) {
+      await wait(2200);
+      if (ticket !== loading) return;
+      const other = SCENES.find((s) => s.id !== def.id);
+      veil.classList.remove('error');
+      return loadScene(other.id, undefined, def.id);
+    }
+    return;
+  }
 
   const p = world.post || {};
   renderer.toneMappingExposure = p.exposure ?? 1;
@@ -120,6 +140,7 @@ async function loadScene(id, seed) {
     godRays.enabled = false;
   }
   finish.vignette = p.vignette ?? 0.35;
+  finish.grade = p.grade;
 
   current = { def, seed, scene, atmo, world, updaters, godRays: !!p.godRays };
   renderPass.scene = scene;
@@ -134,7 +155,12 @@ async function loadScene(id, seed) {
 
   history.replaceState(null, '', `#${def.id}/${seed}`);
   document.title = `${def.title} · Dreamscapes`;
-  for (const b of document.querySelectorAll('.scene-btn')) b.classList.toggle('active', b.dataset.id === def.id);
+  for (const b of document.querySelectorAll('.scene-btn')) {
+    const on = b.dataset.id === def.id;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', String(on));
+    if (on) b.scrollIntoView({ block: 'nearest', inline: 'center', behavior: REDUCED_MOTION ? 'auto' : 'smooth' });
+  }
   showCaption(def);
   requestAnimationFrame(() => veil.classList.remove('show'));
 }
@@ -170,6 +196,7 @@ function placeCamera(t) {
 }
 
 window.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'touch') return;
   pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
   pointer.y = (e.clientY / window.innerHeight) * 2 - 1;
   wake();
@@ -207,7 +234,7 @@ function frame(now) {
   const dt = Math.min((now - clock.last) / 1000, 0.1);
   clock.last = now;
   if (!current) return;
-  if (!clock.paused) clock.time += dt;
+  if (!clock.paused) clock.time += REDUCED_MOTION ? dt * 0.5 : dt;
   const t = clock.time;
 
   pointer.sx += (pointer.x - pointer.sx) * Math.min(1, dt * 1.5);
@@ -257,11 +284,24 @@ SCENES.forEach((s, i) => {
   const b = document.createElement('button');
   b.className = 'scene-btn';
   b.dataset.id = s.id;
-  b.title = `${s.title} (${i + 1})`;
-  b.innerHTML = `<span class="swatch" style="--a:${s.swatch[0]};--b:${s.swatch[1]}"></span><span class="label"><span class="name">${s.title}</span><span class="key">${i + 1}</span></span>`;
+  const key = keyFor(i);
+  b.title = key ? `${s.title} (${key})` : s.title;
+  b.setAttribute('aria-label', s.title);
+  b.setAttribute('aria-pressed', 'false');
+  b.innerHTML = `<span class="swatch" style="--a:${s.swatch[0]};--b:${s.swatch[1]}"></span><span class="label"><span class="name">${s.title}</span>${key ? `<span class="key">${key}</span>` : ''}</span>`;
   b.addEventListener('click', () => loadScene(s.id));
   picker.appendChild(b);
 });
+
+// Number keys reach the first ten scenes (0 is the tenth); the arrow keys step through all of them.
+function keyFor(i) {
+  return i < 9 ? String(i + 1) : i === 9 ? '0' : '';
+}
+
+function step(dir) {
+  const i = SCENES.indexOf(current?.def ?? SCENES[0]);
+  loadScene(SCENES[(i + dir + SCENES.length) % SCENES.length].id);
+}
 
 const actions = {
   remix: () => current && loadScene(current.def.id, newSeed()),
@@ -287,8 +327,9 @@ for (const b of document.querySelectorAll('[data-action]')) {
 
 window.addEventListener('keydown', (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  const n = parseInt(e.key, 10);
-  if (n >= 1 && n <= SCENES.length) loadScene(SCENES[n - 1].id);
+  if (e.target.closest?.('input, textarea')) return;
+  const n = e.key === '0' ? 10 : parseInt(e.key, 10);
+  if (n >= 1 && n <= Math.min(10, SCENES.length)) loadScene(SCENES[n - 1].id);
   else if (e.key === 'r' || e.key === 'R') actions.remix();
   else if (e.key === 's' || e.key === 'S') actions.save();
   else if (e.key === 'h' || e.key === 'H') actions.hide();
@@ -297,9 +338,8 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault();
     actions.pause();
   } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-    const i = SCENES.indexOf(current?.def ?? SCENES[0]);
-    const k = (i + (e.key === 'ArrowRight' ? 1 : -1) + SCENES.length) % SCENES.length;
-    loadScene(SCENES[k].id);
+    if (e.target.closest?.('#picker')) e.preventDefault();
+    step(e.key === 'ArrowRight' ? 1 : -1);
   } else return;
   wake();
 });
@@ -317,9 +357,37 @@ let idleTimer = 0;
 function wake() {
   document.body.classList.remove('idle');
   clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => document.body.classList.add('idle'), 3200);
+  idleTimer = setTimeout(() => document.body.classList.add('idle'), COARSE ? 6000 : 3200);
 }
 window.addEventListener('pointerdown', wake);
+
+// On touch screens, swipe sideways across the view to change scene; a tap brings the interface back.
+const swipe = { id: -1, x: 0, y: 0, t: 0 };
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.pointerType !== 'touch') return;
+  Object.assign(swipe, { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() });
+});
+canvas.addEventListener('pointerup', (e) => {
+  if (e.pointerId !== swipe.id) return;
+  swipe.id = -1;
+  const dx = e.clientX - swipe.x;
+  const dy = e.clientY - swipe.y;
+  if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5 && performance.now() - swipe.t < 700) step(dx < 0 ? 1 : -1);
+});
+canvas.addEventListener('pointercancel', () => {
+  swipe.id = -1;
+});
+
+// If the graphics driver drops the WebGL context (common on phones when the tab is in the
+// background), wait for it to come back and redraw the current scene.
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  veil.querySelector('.veil-text').textContent = 'Waking the graphics up again…';
+  veil.classList.add('show');
+});
+canvas.addEventListener('webglcontextrestored', () => {
+  if (current) loadScene(current.def.id, current.seed);
+});
 window.addEventListener('hashchange', () => {
   const { id, seed } = parseHash();
   if (!current || id !== current.def.id || seed !== current.seed) loadScene(id, seed);
