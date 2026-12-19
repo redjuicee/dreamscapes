@@ -9,6 +9,10 @@ import lavenderFields from './lavenderFields.js';
 import skyIsles from './skyIsles.js';
 import ringedGiant from './ringedGiant.js';
 import lumenGrove from './lumenGrove.js';
+import tropicalLagoon from './tropicalLagoon.js';
+import emberIsle from './emberIsle.js';
+import riceTerraces from './riceTerraces.js';
+import glacierLagoon from './glacierLagoon.js';
 
 export const SCENES = [
   goldenSea,
@@ -22,4 +26,8 @@ export const SCENES = [
   skyIsles,
   ringedGiant,
   lumenGrove,
+  tropicalLagoon,
+  emberIsle,
+  riceTerraces,
+  glacierLagoon,
 ];
