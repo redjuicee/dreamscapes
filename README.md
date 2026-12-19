@@ -15,12 +15,16 @@ Pick a scenery and watch it come alive. Every scene is drawn live in your browse
 | 9 | **Sky Isles** | Floating islands and waterfalls above a sea of clouds |
 | 0 | **Ringed Giant** | A gas giant and its shadowed rings rising over a silent moon |
 | | **Lumen Grove** | A glowing alien forest of giant mushrooms under a crescent moon |
+| | **Tropical Lagoon** | Palms and clear turquoise shallows inside a reef, under a bright midday sky |
+| | **Ember Isle** | A volcano at night, with rivers of lava, rising sparks and an ash plume |
+| | **Rice Terraces** | Stepped hillsides at sunrise, with flooded paddies mirroring the sky |
+| | **Glacier Lagoon** | Icebergs adrift on still water below a glacier, in cool polar light |
 
 Each scene has endless variations. Press **R** (or *New variation*) to roll a new one; the address bar keeps the scene and its seed (`#aurora-lake/1234`), so you can share a favourite.
 
 ## Controls
 
-- **← →** or the dock: step through the scenes; **1–9** and **0** jump straight to the first ten
+- **← →** or the dock: step through the scenes; **1–9** and **0** jump straight to the first ten (the rest are a step or a click away in the dock)
 - On a phone or tablet: swipe sideways across the view to change scene, tap to bring the controls back
 - **R**: new variation
 - **S**: save the current frame as a PNG
