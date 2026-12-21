@@ -19,6 +19,8 @@ Pick a scenery and watch it come alive. Every scene is drawn live in your browse
 | | **Ember Isle** | A volcano at night, with rivers of lava, rising sparks and an ash plume |
 | | **Rice Terraces** | Stepped hillsides at sunrise, with flooded paddies mirroring the sky |
 | | **Glacier Lagoon** | Icebergs adrift on still water below a glacier, in cool polar light |
+| | **Autumn Valley** | A still river winding through maples, birches and spruces at the height of autumn, with morning mist and falling leaves |
+| | **Bamboo Grove** | A path through tall bamboo on a hazy morning, with shafts of sunlight in the mist |
 
 Each scene has endless variations. Press **R** (or *New variation*) to roll a new one; the address bar keeps the scene and its seed (`#aurora-lake/1234`), so you can share a favourite.
 
