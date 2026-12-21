@@ -19,6 +19,12 @@ Pick a scenery and watch it come alive. Every scene is drawn live in your browse
 | | **Ember Isle** | A volcano at night, with rivers of lava, rising sparks and an ash plume |
 | | **Rice Terraces** | Stepped hillsides at sunrise, with flooded paddies mirroring the sky |
 | | **Glacier Lagoon** | Icebergs adrift on still water below a glacier, in cool polar light |
+| | **Nebula Drift** | A slow glide through tumbling asteroids, backlit by a young star inside a glowing nebula |
+| | **Crystal Spires** | Giant gem crystals on a salt flat at golden hour, glowing with the low sun behind them |
+| | **Autumn Valley** | A still river winding through maples, birches and spruces at the height of autumn, with morning mist and falling leaves |
+| | **Bamboo Grove** | A path through tall bamboo on a hazy morning, with shafts of sunlight in the mist |
+| | **Harbour Lights** | A city across the water after dark, its lit windows, bridge and boats stretched into long shimmering streaks |
+| | **Storm Front** | A shelf cloud rolling over golden grassland, with low sun under the storm, rain curtains and lightning |
 
 Each scene has endless variations. Press **R** (or *New variation*) to roll a new one; the address bar keeps the scene and its seed (`#aurora-lake/1234`), so you can share a favourite.
 
