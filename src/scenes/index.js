@@ -15,6 +15,8 @@ import riceTerraces from './riceTerraces.js';
 import glacierLagoon from './glacierLagoon.js';
 import nebulaDrift from './nebulaDrift.js';
 import crystalSpires from './crystalSpires.js';
+import autumnValley from './autumnValley.js';
+import bambooGrove from './bambooGrove.js';
 
 export const SCENES = [
   goldenSea,
@@ -34,4 +36,6 @@ export const SCENES = [
   glacierLagoon,
   nebulaDrift,
   crystalSpires,
+  autumnValley,
+  bambooGrove,
 ];

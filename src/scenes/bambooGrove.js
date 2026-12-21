@@ -1,0 +1,510 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { NOISE_GLSL, withAtmosphere } from '../atmosphere.js';
+import { buildTerrain } from '../terrain.js';
+import { createParticles } from '../particles.js';
+import { bakeLight, paint, puff, scatterInstances, withSway } from '../natureKit.js';
+import { fbm2, heading, lin, mix3, smoothstep, sunDirection } from '../util.js';
+
+// A path through a tall bamboo grove on a hazy morning: green walls of stalks, leaves glowing
+// where the sun comes through, and soft shafts of light in the mist.
+
+const PALETTES = [
+  {
+    // clear morning, lime and gold
+    zenith: '#5a8ec8', horizon: '#f2f2d8', ground: '#1e2418', sun: '#fff0c4', fogTint: '#c8d6a6', fill: '#9ab8a0',
+    stalk: '#7a9a3a', stalkHi: '#b8c860', leaf: '#5c8a2a', leafHi: '#c4e070', earth: '#4a3e2c', litter: '#a89060',
+    beam: '#fff2c8', sunEl: [14, 22], exposure: 0.95,
+    grade: { contrast: 1.14, saturation: 1.12, lift: '#04080a', gain: '#fffcf0' },
+  },
+  {
+    // cool, blue-green mist
+    zenith: '#4e7cb0', horizon: '#dceee6', ground: '#1a221e', sun: '#fff6e0', fogTint: '#b4d0c4', fill: '#90b4b4',
+    stalk: '#5e8a44', stalkHi: '#9cc070', leaf: '#4a7a36', leafHi: '#aad47a', earth: '#3e3a2e', litter: '#9a8a62',
+    beam: '#f4fff0', sunEl: [16, 26], exposure: 0.95,
+    grade: { contrast: 1.14, saturation: 1.08, lift: '#04080c' },
+  },
+  {
+    // warm, low sun
+    zenith: '#5a80bc', horizon: '#ffe2b0', ground: '#221e14', sun: '#ffd89a', fogTint: '#d8d0a0', fill: '#a8b090',
+    stalk: '#86983a', stalkHi: '#ccc864', leaf: '#6a8a2c', leafHi: '#d8d870', earth: '#4c3c28', litter: '#b8945a',
+    beam: '#ffe0a8', sunEl: [10, 15], exposure: 0.95,
+    grade: { contrast: 1.15, saturation: 1.1, lift: '#0a0806', gain: '#fff6e8' },
+  },
+];
+
+const prep = (g) => {
+  const out = g.index ? g.toNonIndexed() : g;
+  if (out !== g) g.dispose();
+  out.deleteAttribute('uv');
+  return out;
+};
+
+// One bamboo culm, one unit tall: a slim stalk with pale rings at its nodes, and sprays of
+// narrow leaves hanging from little branches over its upper half.
+function bambooGeometry({ rng, light, P, nodes = 14, sides = 5, sprays = 12, blades = 11 }) {
+  const parts = [];
+  const r = 0.0048;
+  const stalk = new THREE.CylinderGeometry(r * 0.8, r, 1, sides, nodes * 2, true);
+  stalk.translate(0, 0.5, 0);
+  const c0 = lin(P.stalk);
+  const c1 = lin(P.stalkHi);
+  parts.push(
+    paint(prep(stalk), (x, y) => {
+      const f = (y * nodes) % 1;
+      const ring = Math.min(f, 1 - f) < 0.04;
+      let c = mix3(c0, c1, 0.25 + 0.4 * smoothstep(0, 1, y));
+      if (ring) c = mix3(c, lin('#e8e0b0'), 0.55);
+      return c;
+    }),
+  );
+  const leaf0 = lin(P.leaf);
+  const leaf1 = lin(P.leafHi);
+  for (let i = 0; i < sprays; i++) {
+    const y = 0.42 + Math.sqrt(i / sprays) * 0.56 + rng.range(-0.02, 0.02);
+    const a = rng.range(0, Math.PI * 2);
+    const len = rng.range(0.03, 0.06) * (1.15 - (y - 0.48));
+    const base = new THREE.Vector3(0, y, 0);
+    const tip = new THREE.Vector3(Math.cos(a) * len, y + len * 0.4, Math.sin(a) * len);
+    // leaves: narrow blades fanning out and drooping from the branch tip
+    const pos = [];
+    const col = [];
+    for (let b = 0; b < blades; b++) {
+      const ba = a + rng.range(-1.2, 1.2);
+      const bl = rng.range(0.034, 0.055);
+      const dir = new THREE.Vector3(Math.cos(ba), -rng.range(0.35, 0.8), Math.sin(ba)).normalize();
+      const sideV = new THREE.Vector3(-Math.sin(ba), 0, Math.cos(ba)).multiplyScalar(0.0055);
+      const start = tip.clone().addScaledVector(dir, rng.range(-0.01, 0.01)).add(new THREE.Vector3(0, rng.range(-0.015, 0.01), 0));
+      const mid = start.clone().addScaledVector(dir, bl * 0.45);
+      const end = start.clone().addScaledVector(dir, bl);
+      const B = mid.clone().add(sideV);
+      const D = mid.clone().sub(sideV);
+      pos.push(...start.toArray(), ...B.toArray(), ...end.toArray(), ...start.toArray(), ...end.toArray(), ...D.toArray());
+      const cl = mix3(leaf0, leaf1, rng.next() * 0.8);
+      const cd = mix3(leaf0, [0, 0, 0], 0.3);
+      for (const c of [cd, cl, cl, cd, cl, cl]) col.push(...c);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    // a leaf is thin: point its normal up and outwards so baked light reads softly on both sides
+    const nor = g.attributes.normal;
+    for (let k = 0; k < nor.count; k++) {
+      const n = new THREE.Vector3(nor.getX(k), Math.abs(nor.getY(k)) + 0.6, nor.getZ(k)).normalize();
+      nor.setXYZ(k, n.x, n.y, n.z);
+    }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    parts.push(g);
+    // the twig
+    const twig = new THREE.CylinderGeometry(0.0012, 0.0018, len, 3, 1, true);
+    twig.translate(0, len / 2, 0);
+    twig.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), tip.clone().sub(base).normalize()));
+    twig.translate(base.x, base.y, base.z);
+    parts.push(paint(prep(twig), () => mix3(c0, c1, 0.6)));
+  }
+  const geometry = mergeGeometries(parts);
+  parts.forEach((g) => g.dispose());
+  return bakeLight(geometry, light, { translucency: 0.55 });
+}
+
+// A cheap stand-in for the bamboo further back: the stalk and a few loose leaf puffs.
+function farBambooGeometry({ rng, light, P }) {
+  const parts = [];
+  const stalk = new THREE.CylinderGeometry(0.004, 0.005, 1, 4, 1, true);
+  stalk.translate(0, 0.5, 0);
+  parts.push(paint(prep(stalk), () => mix3(lin(P.stalk), lin(P.stalkHi), 0.4)));
+  for (let i = 0; i < 4; i++) {
+    const a = rng.range(0, Math.PI * 2);
+    const c = new THREE.Vector3(Math.cos(a) * 0.035, 0.6 + i * 0.1, Math.sin(a) * 0.035);
+    const g = prep(puff(c, 0.05, 0.45, 0, 0.3));
+    paint(g, (x, y, z, nx, ny) => mix3(lin(P.leaf), lin(P.leafHi), smoothstep(-0.6, 0.8, ny) * 0.7));
+    parts.push(g);
+  }
+  const geometry = mergeGeometries(parts);
+  parts.forEach((g) => g.dispose());
+  return bakeLight(geometry, light, { translucency: 0.55 });
+}
+
+// Low ferns along the path: arching fronds, each a strip of small leaflets.
+function fernGeometry(rng, light, P) {
+  const pos = [];
+  const col = [];
+  const dark = mix3(lin(P.leaf), [0, 0, 0], 0.55);
+  const mid = mix3(lin(P.leaf), lin(P.leafHi), 0.25);
+  const fronds = 11;
+  for (let i = 0; i < fronds; i++) {
+    const a = (i / fronds) * Math.PI * 2 + rng.range(-0.25, 0.25);
+    const len = rng.range(0.7, 1.1);
+    const rise = rng.range(0.5, 0.9);
+    const d = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+    const across = new THREE.Vector3(-d.z, 0, d.x);
+    const steps = 7;
+    const spine = [];
+    for (let k = 0; k <= steps; k++) {
+      const t = k / steps;
+      spine.push(d.clone().multiplyScalar(len * t).add(new THREE.Vector3(0, len * rise * Math.sin(t * Math.PI * 0.85) * 0.7, 0)));
+    }
+    for (let k = 0; k < steps; k++) {
+      const t = k / steps;
+      const w = 0.12 * Math.sin((t + 0.12) * Math.PI) ;
+      const p0 = spine[k];
+      const p1 = spine[k + 1];
+      const l = p0.clone().addScaledVector(across, w).add(new THREE.Vector3(0, -w * 0.3, 0));
+      const r = p0.clone().addScaledVector(across, -w).add(new THREE.Vector3(0, -w * 0.3, 0));
+      pos.push(...p0.toArray(), ...l.toArray(), ...p1.toArray(), ...p0.toArray(), ...p1.toArray(), ...r.toArray());
+      const c = mix3(dark, mid, 0.3 + 0.7 * t);
+      for (let j = 0; j < 6; j++) col.push(...(j % 3 === 0 ? dark : c));
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const nor = new Float32Array(pos.length);
+  for (let k = 0; k < nor.length; k += 3) nor.set([0, 1, 0], k);
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return bakeLight(g, light, { translucency: 0.3, sunScale: 0.6 });
+}
+
+// The forest floor, painted per pixel: dry fallen bamboo leaves and moss, with an earth path
+// worn down the middle and the odd flat stepping stone.
+function withGroveFloor(material, atmo, u) {
+  withAtmosphere(material, atmo);
+  const prev = material.onBeforeCompile;
+  material.onBeforeCompile = (shader) => {
+    prev(shader);
+    Object.assign(shader.uniforms, u);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vFloorW;')
+      .replace('vAtmoView = mvPosition.xyz;', 'vAtmoView = mvPosition.xyz;\nvFloorW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <specularmap_pars_fragment>',
+        /* glsl */ `#include <specularmap_pars_fragment>
+        varying vec3 vFloorW;
+        uniform vec2 uFwd;
+        uniform vec2 uSide;
+        uniform vec4 uPath; // amplitude, wavelength, phase, half width
+        uniform vec3 uEarth;
+        uniform vec3 uLitter;
+        uniform vec3 uMoss;
+        uniform vec3 uStone;
+
+        vec3 floorAlbedo() {
+          vec2 p = vFloorW.xz;
+          float u = dot(p, uSide);
+          float v = dot(p, uFwd);
+          float fw = max(fwidth(p.x), fwidth(p.y));
+          float pathU = uPath.x * sin(v / uPath.y + uPath.z) + uPath.x * 0.4 * sin(v / (uPath.y * 0.43) + uPath.z * 2.1);
+          float d = abs(u - pathU) + (dsNoise(vec2(v * 0.3, 1.0)) - 0.5) * 0.6;
+          float path = 1.0 - smoothstep(uPath.w - 0.3, uPath.w + 0.4, d);
+          // dry leaves: thin pale slivers lying every which way
+          vec2 q = p * 5.0;
+          vec2 id = floor(q);
+          vec2 f = fract(q) - 0.5;
+          float a = dsHash12(id) * 6.283;
+          f = mat2(cos(a), -sin(a), sin(a), cos(a)) * f;
+          float sliver = (1.0 - smoothstep(0.04, 0.07, abs(f.x))) * step(abs(f.y), 0.42);
+          float sharp = 1.0 - smoothstep(0.04, 0.12, fw);
+          float n = dsNoise(p * 0.35) * 0.6 + dsNoise(p * 1.7) * 0.4;
+          vec3 floorC = mix(uLitter * (0.55 + 0.5 * n), uMoss, smoothstep(0.55, 0.8, dsNoise(p * 0.12 + 9.0)) * 0.7);
+          floorC = mix(floorC, uLitter * (0.9 + 0.4 * dsHash12(id + 3.0)), sliver * sharp * 0.8);
+          // the path: packed earth, a few leaves blown onto it, and flat stones
+          vec3 pathC = uEarth * (0.8 + 0.35 * n);
+          pathC = mix(pathC, uLitter, sliver * sharp * 0.35);
+          vec2 sq = vec2(u - pathU, v) * vec2(0.9, 0.75);
+          vec2 sid = floor(sq);
+          vec2 sf = fract(sq) - 0.5;
+          float stone = (1.0 - smoothstep(0.32, 0.4, length(sf * vec2(1.0, 1.2)))) * step(dsHash12(sid + 2.0), 0.45) * step(abs(u - pathU), uPath.w * 0.7);
+          pathC = mix(pathC, uStone * (0.8 + 0.3 * dsHash12(sid)), stone);
+          return mix(floorC, pathC, path);
+        }`,
+      )
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= floorAlbedo();');
+  };
+  material.customProgramCacheKey = () => 'dreamscapes-atmosphere-bamboo-floor';
+  return material;
+}
+
+// Shafts of sunlight in the mist: long, open, additive tubes laid along the sun's direction,
+// brightest through their middle and fading at both ends and with distance.
+function lightShafts({ atmo, rng, sunDir, count, area, heightAt, color }) {
+  const geometry = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true);
+  geometry.translate(0, 0.5, 0);
+  const material = new THREE.ShaderMaterial({
+    name: 'LightShafts',
+    uniforms: { uTime: atmo.uniforms.uTime, uColor: { value: new THREE.Color(color) } },
+    vertexShader: /* glsl */ `
+      varying float vAlong;
+      varying float vEdge;
+      varying float vDist;
+      varying float vSeed;
+      void main() {
+        vec4 w = modelMatrix * instanceMatrix * vec4(position, 1.0);
+        vec3 n = normalize(mat3(modelMatrix * instanceMatrix) * normal);
+        vec3 v = normalize(cameraPosition - w.xyz);
+        vEdge = abs(dot(n, v));
+        vAlong = position.y;
+        vSeed = instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.11;
+        vec4 mv = viewMatrix * w;
+        vDist = -mv.z;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader:
+      NOISE_GLSL +
+      /* glsl */ `
+      uniform float uTime;
+      uniform vec3 uColor;
+      varying float vAlong;
+      varying float vEdge;
+      varying float vDist;
+      varying float vSeed;
+      void main() {
+        float core = pow(vEdge, 3.0);
+        float ends = smoothstep(0.0, 0.25, vAlong) * (1.0 - smoothstep(0.55, 1.0, vAlong));
+        float flicker = 0.65 + 0.35 * dsNoise(vec2(vAlong * 4.0 + vSeed, uTime * 0.15 + vSeed));
+        float near = smoothstep(2.0, 12.0, vDist) * (1.0 - smoothstep(90.0, 220.0, vDist));
+        gl_FragColor = vec4(uColor * core * ends * flicker * near * 0.22, 1.0);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const mesh = new THREE.InstancedMesh(geometry, material, count);
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), sunDir.clone().normalize());
+  const m = new THREE.Matrix4();
+  for (let i = 0; i < count; i++) {
+    const x = rng.range(area[0], area[1]);
+    const z = rng.range(area[2], area[3]);
+    const r = rng.range(0.4, 1.6);
+    m.compose(new THREE.Vector3(x, heightAt(x, z) - 1, z), q, new THREE.Vector3(r, rng.range(40, 70), r));
+    mesh.setMatrixAt(i, m);
+  }
+  mesh.instanceMatrix.needsUpdate = true;
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 8;
+  return mesh;
+}
+
+export default {
+  id: 'bamboo-grove',
+  title: 'Bamboo Grove',
+  subtitle: 'A path through tall bamboo, with morning light in the mist',
+  swatch: ['#5f8f3a', '#e6eca8'],
+  seed: 808,
+
+  build({ scene, atmo, rng, noise, addUpdater }) {
+    const P = rng.pick(PALETTES);
+    const look = rng.range(-180, 180);
+    // the sun stands ahead and a little to one side, so its light comes towards you through the stalks
+    const sunDir = sunDirection(look + rng.sign() * rng.range(10, 22), rng.range(P.sunEl[0], P.sunEl[1]));
+    const ox = rng.range(0, 1000);
+    const fwd = heading(look + 180);
+    const side = heading(look + 90);
+    const toLocal = (x, z) => [x * side.x + z * side.z, x * fwd.x + z * fwd.z];
+    const toWorld = (u, v) => [side.x * u + fwd.x * v, side.z * u + fwd.z * v];
+
+    atmo.set({
+      zenith: P.zenith,
+      horizon: P.horizon,
+      ground: P.ground,
+      skyCurve: 0.7,
+      sunDir,
+      sunColor: [P.sun, 1.1],
+      glow: [1.6, 6, 30, 0.9],
+      horizonGlow: 0.6,
+      fog: { density: 0.0085, falloff: 0.035, base: 0, tint: [P.fogTint, 0.55], noise: [0.3, 0.03, 0.6, 0.3] },
+      clouds: { cover: 0.25, scale: 1, lit: ['#ffffff', 1.2], shade: '#a8b4b8', opacity: 0.6, height: 0.25, wind: [0.002, 0.001] },
+      stars: 0,
+      milkyWay: 0,
+      aurora: { strength: 0 },
+      moon: { dir: new THREE.Vector3(0, -1, 0), color: '#000000' },
+    });
+
+    // The path winds gently away from you; the ground rolls a little and rises off to the sides.
+    const path = { amp: rng.range(4, 8), len: rng.range(26, 40), ph: rng.range(0, 6.28), half: 1.3 };
+    const pathU = (v) => path.amp * Math.sin(v / path.len + path.ph) + path.amp * 0.4 * Math.sin(v / (path.len * 0.43) + path.ph * 2.1);
+    const H = (x, z) => {
+      const [u, v] = toLocal(x, z);
+      const d = Math.abs(u - pathU(v));
+      let h = fbm2(noise, x / 60 + ox, z / 60, 4) * 3.2;
+      h += smoothstep(10, 120, d) * 14 * (fbm2(noise, x / 150, z / 150 + ox, 3) * 0.5 + 0.7);
+      h -= (1 - smoothstep(path.half, path.half + 2.5, d)) * 0.25; // the path is worn into the ground
+      return h;
+    };
+
+    const light = { sunDir, sun: lin(P.sun, 2.2), sky: lin(P.fill, 0.75), ground: lin(P.ground, 0.6) };
+    const [cx, cz] = toWorld(0, -260);
+    const terrain = buildTerrain({
+      atmo,
+      size: 760,
+      segments: 280,
+      center: [cx, cz],
+      height: H,
+      albedo: () => [1, 1, 1],
+      sunDir,
+      sun: lin(P.sun, 0.9), // the canopy shades most of the floor
+      sky: light.sky,
+      ground: light.ground,
+      shadowSoftness: 6,
+      shadowReach: 0.2,
+      aoStrength: 0.05,
+      aoRadius: 3,
+    });
+    terrain.mesh.material.dispose();
+    terrain.mesh.material = withGroveFloor(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, {
+      uFwd: { value: new THREE.Vector2(fwd.x, fwd.z) },
+      uSide: { value: new THREE.Vector2(side.x, side.z) },
+      uPath: { value: new THREE.Vector4(path.amp, path.len, path.ph, path.half) },
+      uEarth: { value: new THREE.Color(...lin(P.earth, 0.9)) },
+      uLitter: { value: new THREE.Color(...lin(P.litter, 0.8)) },
+      uMoss: { value: new THREE.Color(...lin('#4e6a2a', 0.8)) },
+      uStone: { value: new THREE.Color(...lin('#6e7068', 0.8)) },
+    });
+    scene.add(terrain.mesh);
+
+    // Dappled light: patches of the grove stand in sun, most in the canopy's shade.
+    const dapple = (x, z) => {
+      const n = fbm2(noise, x / 18 + ox, z / 18 - ox, 3) * 0.5 + 0.5;
+      return 0.55 + 0.6 * smoothstep(0.45, 0.75, n);
+    };
+
+    const bambooMat = (k) => withSway(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), atmo, { amount: 0.012, speed: 0.5, height: 1, axis: [side.x, side.z], key: `bamboo-${k}` });
+    const clearOfPath = (min, x, z, r) => {
+      const [u, v] = toLocal(x, z);
+      if (v > 30) return false;
+      if (Math.abs(u - pathU(v)) < path.half + min) return false;
+      // stalks grow in clumps
+      const clump = fbm2(noise, x / 7 + ox, z / 7, 2) * 0.5 + 0.5;
+      return r.next() < 0.25 + 0.75 * smoothstep(0.35, 0.65, clump);
+    };
+    const inNear = (x, z) => {
+      const [u, v] = toLocal(x, z);
+      return Math.abs(u - pathU(v)) < 40 && v > -110;
+    };
+
+    const box = (a, b) => [Math.min(a[0], b[0]), Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[1], b[1])];
+    const nearArea = box(toWorld(-50, 30), toWorld(50, -110));
+    const farArea = box(toWorld(-160, 30), toWorld(160, -420));
+    const nearStalk = (x, z, r) => inNear(x, z) && clearOfPath(0.6, x, z, r);
+    const farStalk = (x, z, r) => !inNear(x, z) && clearOfPath(2, x, z, r);
+    scene.add(
+      scatterInstances({
+        geometry: bambooGeometry({ rng, light, P }),
+        material: bambooMat('near'),
+        count: 850,
+        rng,
+        area: nearArea,
+        heightAt: terrain.heightAt,
+        accept: nearStalk,
+        minScale: 13,
+        maxScale: 21,
+        tilt: 0.05,
+        sink: 0.01,
+        shade: dapple,
+        aspect: [0.9, 1.25],
+      }),
+      scatterInstances({
+        geometry: bambooGeometry({ rng, light, P }),
+        material: bambooMat('near2'),
+        count: 450,
+        rng,
+        area: nearArea,
+        heightAt: terrain.heightAt,
+        accept: nearStalk,
+        minScale: 9,
+        maxScale: 15,
+        tilt: 0.07,
+        sink: 0.01,
+        shade: dapple,
+        aspect: [0.8, 1.1],
+      }),
+      scatterInstances({
+        geometry: farBambooGeometry({ rng, light, P }),
+        material: bambooMat('far'),
+        count: 5200,
+        rng,
+        area: farArea,
+        heightAt: terrain.heightAt,
+        accept: farStalk,
+        minScale: 12,
+        maxScale: 21,
+        tilt: 0.06,
+        sink: 0.01,
+        shade: dapple,
+        aspect: [0.9, 1.3],
+      }),
+    );
+
+    // Ferns along the edges of the path.
+    scene.add(
+      scatterInstances({
+        geometry: fernGeometry(rng, light, P),
+        material: withSway(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), atmo, { amount: 0.05, speed: 1.1, height: 0.6, key: 'bamboo-fern' }),
+        count: 420,
+        rng,
+        area: nearArea,
+        heightAt: terrain.heightAt,
+        accept: (x, z) => {
+          const [u, v] = toLocal(x, z);
+          const d = Math.abs(u - pathU(v));
+          return d > path.half + 0.2 && d < 9 && v < 10;
+        },
+        minScale: 0.45,
+        maxScale: 0.95,
+        tilt: 0.1,
+        sink: 0.02,
+        shade: dapple,
+      }),
+    );
+
+    // Light shafts in the mist, and dust motes drifting in them.
+    scene.add(lightShafts({ atmo, rng, sunDir, count: 26, area: box(toWorld(-30, 5), toWorld(30, -160)), heightAt: terrain.heightAt, color: P.beam }));
+    const motes = createParticles({
+      rng,
+      count: 600,
+      box: [40, 14, 40],
+      color: [P.beam, 1.5],
+      size: 0.045,
+      velocity: [side.x * 0.1, 0.04, side.z * 0.1],
+      sway: 0.6,
+      twinkle: 0.8,
+    });
+    const leaves = createParticles({
+      rng,
+      count: 60,
+      box: [40, 18, 40],
+      color: [new THREE.Color(...lin(P.litter, 1.1)), 1],
+      size: 0.09,
+      velocity: [side.x * 0.3, -0.45, side.z * 0.3],
+      sway: 1.2,
+      additive: false,
+      opacity: 0.9,
+      twinkle: 0.5,
+    });
+    scene.add(motes.object, leaves.object);
+    addUpdater(motes.update);
+    addUpdater(leaves.update);
+
+    let smoothY = null;
+    return {
+      post: {
+        exposure: P.exposure,
+        bloom: [0.4, 0.6, 1.2],
+        godRays: { strength: 0.65, threshold: 1.6, tint: P.beam },
+        vignette: 0.42,
+        grade: P.grade,
+      },
+      cameraAt(t, pos, target) {
+        // a slow stroll up and down the path
+        const v = 4 - (1 - Math.cos(t * 0.012)) * 9;
+        const [x, z] = toWorld(pathU(v) + Math.sin(t * 0.07) * 0.15, v);
+        const y = terrain.heightAt(x, z) + 1.7 + Math.sin(t * 0.6) * 0.015;
+        smoothY = smoothY === null ? y : smoothY + (y - smoothY) * 0.08;
+        pos.set(x, smoothY, z);
+        const ahead = v - 26;
+        const [tx, tz] = toWorld(pathU(ahead), ahead);
+        target.set(tx, smoothY + 4.5, tz);
+      },
+    };
+  },
+};
