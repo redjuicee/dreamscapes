@@ -17,6 +17,8 @@ import nebulaDrift from './nebulaDrift.js';
 import crystalSpires from './crystalSpires.js';
 import autumnValley from './autumnValley.js';
 import bambooGrove from './bambooGrove.js';
+import harbourLights from './harbourLights.js';
+import stormFront from './stormFront.js';
 
 export const SCENES = [
   goldenSea,
@@ -38,4 +40,6 @@ export const SCENES = [
   crystalSpires,
   autumnValley,
   bambooGrove,
+  harbourLights,
+  stormFront,
 ];
