@@ -13,6 +13,8 @@ import tropicalLagoon from './tropicalLagoon.js';
 import emberIsle from './emberIsle.js';
 import riceTerraces from './riceTerraces.js';
 import glacierLagoon from './glacierLagoon.js';
+import nebulaDrift from './nebulaDrift.js';
+import crystalSpires from './crystalSpires.js';
 
 export const SCENES = [
   goldenSea,
@@ -30,4 +32,6 @@ export const SCENES = [
   emberIsle,
   riceTerraces,
   glacierLagoon,
+  nebulaDrift,
+  crystalSpires,
 ];
