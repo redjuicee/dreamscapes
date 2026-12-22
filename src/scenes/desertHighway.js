@@ -895,7 +895,7 @@ export default {
         const period = 20;
         const k = Math.floor(t / period);
         const f = (t % period) / period;
-        const ahead = 60 + ((k * 37) % 50);
+        const ahead = period * 0.5 * SPEED + 25 + ((k * 37) % 45); // it crosses the road this far ahead of us
         const x = windSide * lerp(-45, 45, f);
         const z = -(ahead - (t % period) * SPEED);
         const hop = Math.abs(Math.sin(t * 2.6 + k)) * 0.7 * (0.6 + 0.4 * Math.sin(t * 0.7));
