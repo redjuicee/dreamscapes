@@ -6,7 +6,7 @@ import { boulder, createStalks, foliageMaterial, leafyShrub, leafyTree, plant, R
 import { limb, paint, puff, withSway } from '../natureKit.js';
 import { createParticles } from '../particles.js';
 import { buildTerrain } from '../terrain.js';
-import { clamp, fbm2, heading, lin, mix3, ridged2, smoothstep, sunDirection } from '../util.js';
+import { clamp, fbm2, heading, lin, makeRng, mix3, ridged2, smoothstep, sunDirection } from '../util.js';
 
 // East African grassland: flat-topped acacias, a family of elephants on the move, giraffes at the
 // trees, and a snow-capped volcano floating on the haze at the far edge of the plain.
@@ -292,6 +292,9 @@ export default {
       return c;
     };
     const flatLight = { atmo, sunDir, sun: light.sun, sky: light.sky, ground: light.ground };
+    // a path worn by generations of feet, winding from the foreground out to where the herd crosses
+    const bend = makeRng(Math.floor(ox * 1000)).range(0, 6.283);
+    const trailAt = (v) => flank * (0.13 * v - 4.2) + 2.3 * Math.sin(v / 10.5 + bend) * smoothstep(0, 14, v) + 0.7 * Math.sin(v / 3.7 + bend * 2);
     const plainAlbedo = (x, z) => meadow(...toLocal(x, z));
     const NEAR = 700;
     const [cx, cz] = toWorld(0, 250);
@@ -321,8 +324,8 @@ export default {
     const shadowSpots = Array.from({ length: 9 }, () => new THREE.Vector4(0, 0, 0, 0));
     const grassLook = withSurface(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, {
       key: 'acacia-ground',
-      uniforms: { uTrees: { value: shadowSpots }, uSoil: { value: new THREE.Color(...soil.map((c, i) => c * litGround[i])) }, uTuft: { value: new THREE.Color(...g1.map((c, i) => c * litGround[i])) }, uShade: { value: new THREE.Vector3(...light.sky.map((c, i) => clamp(c / litGround[i], 0, 1))) } },
-      pars: 'uniform vec4 uTrees[9];\nuniform vec3 uSoil;\nuniform vec3 uTuft;\nuniform vec3 uShade;',
+      uniforms: { uTrees: { value: shadowSpots }, uSoil: { value: new THREE.Color(...soil.map((c, i) => c * litGround[i])) }, uTuft: { value: new THREE.Color(...g1.map((c, i) => c * litGround[i])) }, uShade: { value: new THREE.Vector3(...light.sky.map((c, i) => clamp(c / litGround[i], 0, 1))) }, uTrail: { value: new THREE.Vector2(flank, bend) } },
+      pars: 'uniform vec4 uTrees[9];\nuniform vec3 uSoil;\nuniform vec3 uTuft;\nuniform vec3 uShade;\nuniform vec2 uTrail;',
       code: /* glsl */ `
       {
         vec2 q = vWPos.xz;
@@ -334,6 +337,10 @@ export default {
         // bare red earth shows here and there, most along the paths animals have worn
         float path_ = 1.0 - smoothstep(0.0, 0.035, abs(dsNoise(q * 0.012 + 9.0) - 0.5));
         diffuseColor.rgb = mix(diffuseColor.rgb, uSoil * 0.8, clamp(smoothstep(0.62, 0.78, n2) * 0.45 + path_ * 0.4, 0.0, 0.75));
+        // and most of all along the herd's own path, trodden to dust between ragged edges
+        float tv = -q.y;
+        float tu = uTrail.x * (0.13 * tv - 4.2) + 2.3 * sin(tv / 10.5 + uTrail.y) * smoothstep(0.0, 14.0, tv) + 0.7 * sin(tv / 3.7 + uTrail.y * 2.0);
+        float worn = (1.0 - smoothstep(0.35, 1.15, abs(q.x - tu) + (n1 - 0.5) * 0.9)) * step(-6.0, tv) * (1.0 - smoothstep(60.0, 74.0, tv));
         // seen across, grass is a mass of clumps with pale tops and dark feet
         vec2 sideV = vec2(-toP.y, toP.x) / away;
         float ang = atan(toP.y, toP.x + 1e-5) * 520.0;
@@ -342,7 +349,15 @@ export default {
         float mid = smoothstep(16.0, 60.0, away) * (1.0 - smoothstep(700.0, 2400.0, away));
         diffuseColor.rgb *= mix(1.0, 0.32 + 0.95 * cl, mid * 0.9);
         diffuseColor.rgb = mix(diffuseColor.rgb, uTuft * 1.15, smoothstep(0.6, 0.85, cl) * mid * 0.35);
-        diffuseColor.rgb *= mix(1.0, 0.2 + 0.42 * n1, nearK);
+        // close to, last year's straw lies matted over the soil
+        float mat_ = dsNoise(q * vec2(13.0, 4.0) + n1 * 3.0) * 0.55 + dsNoise(q * vec2(5.0, 17.0) - n1 * 4.0) * 0.45;
+        diffuseColor.rgb = mix(diffuseColor.rgb, uTuft * 0.8, smoothstep(0.5, 0.8, mat_) * 0.5 * nearK * (1.0 - worn));
+        diffuseColor.rgb *= mix(1.0, (0.3 + 0.55 * n1) * (0.55 + 0.9 * mat_), nearK * (1.0 - worn));
+        {
+          float grit = dsNoise(q * 7.0) * 0.6 + dsNoise(q * 19.0) * 0.4;
+          float scuff = dsNoise(q * vec2(3.1, 2.2) + 30.0);
+          diffuseColor.rgb = mix(diffuseColor.rgb, uSoil * (0.62 + 0.5 * grit + 0.45 * (scuff - 0.5)), worn * 0.92);
+        }
         // distant bush: dark specks strung out along the plain
         float bush = smoothstep(0.66, 0.8, dsNoise(vec2(q.x * 0.018, q.y * 0.006) + 3.0)) * smoothstep(500.0, 1500.0, away);
         diffuseColor.rgb *= 1.0 - 0.5 * bush;
@@ -356,6 +371,7 @@ export default {
           float along = dot(d, sd) - uTrees[i].z / flat_;
           float across = dot(d, vec2(-sd.y, sd.x));
           float len = uTrees[i].w * (1.0 + 0.16 / flat_);
+          if (abs(across) > uTrees[i].w * 1.35 || along > len * 1.35 || along < -len * 1.35 - uTrees[i].z / flat_) continue;
           float e = length(vec2(along / len, across / uTrees[i].w)) + (dsNoise(q * vec2(0.35, 0.35) + float(i)) - 0.5) * 0.5;
           shade = max(shade, 1.0 - smoothstep(0.62, 1.05, e));
           // and the thin line of the trunk leading out to it
@@ -438,8 +454,10 @@ export default {
     scene.add(plant(leafyShrub({ rng, light, dark: leafC[0], leaf: leafC[1], tip: leafC[2], cards: 260 }), leaves('acacia-shrub', 3), shrubs, groundAt, { rng, tilt: 0.05 }));
 
     // ------------------------------------------------------------------ animals
-    const herd = new THREE.Object3D();
-    scene.add(herd);
+    // where the camera looks, in degrees; on a tall screen it turns towards the volcano, or the setting
+    // sun, so that stays in the picture
+    const tallness = () => smoothstep(1.3, 0.6, camera.aspect);
+    const aimAt = (t) => look + Math.sin(t * 0.013) * 4 + tallness() * (P.name === 'evening' ? flank * 13 : Math.atan2(mu, mv) * 57.3 + flank * 2);
     const way = -flank; // they walk away from the sun's side, so the light rims their backs
     const yawOf = Math.atan2(-(side.z * way), side.x * way); // the model faces +x
     const turned = (yaw) => ({ ...light, sunDir: sunDir.clone().applyAxisAngle(V(0, 1, 0), -yaw) });
@@ -466,20 +484,23 @@ export default {
       const q = new THREE.Quaternion().setFromAxisAngle(V(0, 1, 0), yawOf);
       const p = V(0, 0, 0);
       const s = V(1, 1, 1);
-      const SPAN = 210;
       const start = -6;
-      const lead = { u: 0, v: vHerd };
+      const file = family.reduce((m, f) => Math.max(m, -f.d), 0) + 12;
+      family.forEach((f) => (f.at = V(0, 0, 0)));
       const step = (t) => {
+        // each one comes round again as soon as it is out of the picture, so the plain is never empty for long
+        const mid = way * (5 * Math.sin(t * 0.011) + Math.tan((aimAt(t) * Math.PI) / 180) * vHerd);
+        const SPAN = Math.max(file, 2 * (vHerd * 1.1 * 0.4453 * camera.aspect + 8));
         for (const f of family) {
-          let d = start + 15 + f.d + t * 0.5;
-          d = ((((d + SPAN / 2) % SPAN) + SPAN) % SPAN) - SPAN / 2;
+          let d = start + 15 + f.d + t * 0.5 - mid;
+          d = ((((d + SPAN / 2) % SPAN) + SPAN) % SPAN) - SPAN / 2 + mid;
           const u = way * d;
           const v = vHerd + f.w + 5 * Math.sin(d * 0.022);
           const [x, z] = toWorld(u, v);
           p.set(x, groundAt(x, z) - 0.06, z);
           s.setScalar(f.k);
           f.mesh.setMatrixAt(f.i, m4.compose(p, q, s));
-          if (f === family[0]) Object.assign(lead, { u, v });
+          f.at.set(x, p.y, z);
         }
         for (const m of meshes) m.instanceMatrix.needsUpdate = true;
       };
@@ -490,20 +511,20 @@ export default {
       const n = 46;
       const quad = new THREE.InstancedBufferGeometry();
       quad.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
-      const seeds = new Float32Array(n * 3);
-      for (let i = 0; i < n; i++) seeds.set([rng.next(), rng.next(), rng.next()], i * 3);
-      quad.setAttribute('aS', new THREE.InstancedBufferAttribute(seeds, 3));
+      const seeds = new Float32Array(n * 4);
+      for (let i = 0; i < n; i++) seeds.set([rng.next(), rng.next(), rng.next(), i % family.length], i * 4);
+      quad.setAttribute('aS', new THREE.InstancedBufferAttribute(seeds, 4));
       quad.instanceCount = n;
-      const dustU = { ...atmo.uniforms, uLead: { value: V(0, 0, 0) }, uWay: { value: V(side.x * way, 0, side.z * way) }, uAhead: { value: V(fwd.x, 0, fwd.z) }, uDust: { value: new THREE.Color(...lin('#c89468').map((c, i) => c * (light.sun[i] * 0.34 + light.sky[i] * 0.7))) } };
+      const dustU = { ...atmo.uniforms, uWho: { value: family.map((f) => f.at) }, uWay: { value: V(side.x * way, 0, side.z * way) }, uAhead: { value: V(fwd.x, 0, fwd.z) }, uDust: { value: new THREE.Color(...lin('#c89468').map((c, i) => c * (light.sun[i] * 0.34 + light.sky[i] * 0.7))) } };
       const dust = new THREE.Mesh(
         quad,
         new THREE.ShaderMaterial({
           name: 'HerdDust',
           uniforms: dustU,
           vertexShader: /* glsl */ `
-            attribute vec3 aS;
+            attribute vec4 aS;
             uniform float uTime;
-            uniform vec3 uLead;
+            uniform vec3 uWho[${family.length}];
             uniform vec3 uWay;
             uniform vec3 uAhead;
             varying vec2 vQ;
@@ -512,7 +533,7 @@ export default {
             varying float vSeed;
             void main() {
               float life = fract(uTime * 0.07 + aS.x);
-              vec3 c = uLead - uWay * (34.0 * aS.y + life * 5.0) + uAhead * (aS.z * 9.0 - 4.5);
+              vec3 c = uWho[int(aS.w + 0.5)] - uWay * (5.0 * aS.y - 1.0 + life * 4.0) + uAhead * (aS.z * 3.0 - 1.5);
               float r = 0.9 + 2.6 * life;
               c.y += 0.25 + 0.55 * r;
               vec4 mv = viewMatrix * vec4(c, 1.0);
@@ -545,10 +566,6 @@ export default {
       dust.frustumCulled = false;
       dust.renderOrder = 4;
       scene.add(dust);
-      addUpdater(() => {
-        const [x, z] = toWorld(lead.u, lead.v);
-        dustU.uLead.value.set(x, groundAt(x, z), z);
-      });
     }
     {
       // giraffes at the far tree
@@ -569,40 +586,67 @@ export default {
     // ------------------------------------------------------------------ grass
     const wind = heading(look + rng.sign() * rng.range(60, 120));
     const gust = [wind.x, wind.z, 0.24, 1.0];
-    const stalks = (count, r0, r1, make) => {
-      const list = [];
-      for (let i = 0; i < count; i++) {
-        const r = r0 * (r1 / r0) ** Math.sqrt(rng.next());
-        const a = rng.range(-0.86, 0.86);
-        const u = Math.sin(a) * r;
-        const v = Math.cos(a) * r - 1;
-        const stand = smoothstep(-0.45, 0.35, fbm2(noise, u / 17 + ox, v / 17 + 40, 3)); // thick here, grazed short there
-        const clump = (noise.noise(u / 2.4 + ox, v / 2.4) * 0.5 + 0.5) * (0.35 + 0.8 * stand);
-        if (rng.next() > 0.22 + 1.1 * clump) continue;
-        const [x, z] = toWorld(u, v);
-        const la = rng.range(0, 6.283);
-        const lk = rng.range(0.08, 0.5);
-        const o = { x, z, y: groundAt(x, z) - 0.03, r, seed: rng.next(), lx: Math.cos(la) * lk, lz: Math.sin(la) * lk };
-        make(o, clump, meadow(u, v));
-        list.push(o);
-      }
-      return list;
-    };
     const pale = mix3(g1, [1, 0.9, 0.65], 0.25);
-    const tall = stalks(39000, 2.2, 64, (o, clump, c) => {
-      o.h = rng.range(0.3, 0.7) * (0.5 + 0.75 * clump) * (1 - 0.35 * smoothstep(20, 55, o.r));
-      o.w = 0.006 + 0.0013 * o.r;
-      const k = rng.range(0.8, 1.15);
-      o.c = (rng.next() < 0.3 ? pale : c).map((q) => q * k);
-    });
-    const beyond = stalks(15000, 60, 300, (o, clump, c) => {
-      o.h = rng.range(0.4, 0.8) * (0.4 + 0.8 * clump);
-      o.w = 0.00135 * o.r;
-      const k = rng.range(0.75, 1.15);
-      o.c = c.map((q) => q * k);
-    });
-    for (const [spots, segments, foot] of [[tall, 3, lin(P.foot)], [beyond, 1, g0.map((q) => q * 0.8)]]) {
-      const g = createStalks({ atmo, spots, kind: 'grass', foot, sun: lin(P.sun, P.sunK * 0.52), sky: lin(P.fill[0], P.fill[1] * 0.95), segments, gust, glow: 1.5, facing: 0.6 });
+    const russet = mix3(g1, lin('#b0603c'), P.name === 'rains' ? 0.35 : 0.5);
+    const scatter = (r0, r1, a) => {
+      const r = r0 * (r1 / r0) ** Math.sqrt(rng.next());
+      const t = rng.range(-a, a);
+      return [Math.sin(t) * r, Math.cos(t) * r - 1, r];
+    };
+    const stand = (u, v) => smoothstep(-0.35, 0.4, fbm2(noise, u / 17 + ox, v / 17 + 40, 3)); // thick here, grazed short there
+    const offTrail = (u, v) => Math.abs(u - trailAt(v)) + 0.35 * noise.noise(u * 1.3, v * 1.3 + ox) + (v > 66 ? 9 : 0);
+    const tall = [];
+    const heads = [];
+    const blade = (list, u, v, r, h, w, lx, lz, c, k) => {
+      const [x, z] = toWorld(u, v);
+      list.push({ x, z, y: groundAt(x, z) - 0.03, r, seed: rng.next(), lx, lz, h, w, c: [c[0] * k, c[1] * k, c[2] * k] });
+    };
+    // Savannah grass grows in tussocks: a spray of blades from one root, with bare earth or a short,
+    // grazed sward between. Some kinds stand shoulder high and carry russet seed heads.
+    for (let i = 0; i < 2500; i++) {
+      const [u, v, r] = scatter(2.4, 62, 0.86);
+      const s = stand(u, v);
+      const off = offTrail(u, v);
+      if (off < 0.95 || rng.next() > 0.3 + 0.8 * s) continue;
+      const kind = noise.noise(u / 11 - ox, v / 11 + 7) + rng.range(-0.35, 0.35);
+      const edge = smoothstep(0.8, 2.6, off);
+      const big = (0.34 + 0.5 * s) * rng.range(0.7, 1.25) * (0.55 + 0.45 * edge) * (kind > 0.15 ? 1.25 : 1) * (0.55 + 0.45 * smoothstep(2, 12, r));
+      const c = mix3(meadow(u, v), kind > 0.15 ? russet : kind < -0.3 ? g2 : pale, rng.range(0.25, 0.65));
+      const n = Math.round(rng.range(6, 11) * (0.75 + 0.5 * s));
+      const wide = 0.05 + 0.1 * big + 0.0022 * r;
+      const turn0 = rng.range(0, 6.283);
+      for (let j = 0; j < n; j++) {
+        const a = turn0 + (j / n) * 6.283 + rng.range(-0.4, 0.4);
+        const out = rng.next();
+        const lean = 0.12 + 0.75 * out;
+        blade(tall, u + Math.cos(a) * wide * out, v + Math.sin(a) * wide * out, r, big * rng.range(0.6, 1) * (1 - 0.25 * out), 0.0045 + 0.00125 * r, Math.cos(a) * lean, -Math.sin(a) * lean, c, rng.range(0.75, 1.15));
+      }
+      if (kind > 0.05 && big > 0.36 && r > 5) {
+        for (let j = 0; j < 3; j++) {
+          const a = rng.range(0, 6.283);
+          blade(heads, u + Math.cos(a) * wide * 0.5, v + Math.sin(a) * wide * 0.5, r, big * rng.range(1.2, 1.6), 0.008 + 0.0014 * r, Math.cos(a) * 0.3, -Math.sin(a) * 0.3, mix3(c, russet, 0.5), rng.range(0.85, 1.2));
+        }
+      }
+    }
+    for (let i = 0; i < 8000; i++) {
+      const [u, v, r] = scatter(2.2, 34, 0.86);
+      if (offTrail(u, v) < 0.7 || rng.next() > 0.75) continue;
+      const a = rng.range(0, 6.283);
+      const lean = rng.range(0.1, 0.6);
+      blade(tall, u, v, r, rng.range(0.1, 0.34), 0.005 + 0.0013 * r, Math.cos(a) * lean, Math.sin(a) * lean, mix3(meadow(u, v), g2, 0.3), rng.range(0.65, 1.05));
+    }
+    const beyond = [];
+    for (let i = 0; i < 12000; i++) {
+      const [u, v, r] = scatter(56, 300, 0.86);
+      const s = stand(u, v);
+      const clump = (noise.noise(u / 3.5 + ox, v / 3.5) * 0.5 + 0.5) * (0.35 + 0.8 * s);
+      if (rng.next() > 0.2 + 1.1 * clump || (v < 72 && offTrail(u, v) < 0.9)) continue;
+      blade(beyond, u, v, r, rng.range(0.4, 0.85) * (0.4 + 0.8 * clump), 0.0014 * r, rng.range(-0.3, 0.3), rng.range(-0.3, 0.3), noise.noise(u / 11 - ox, v / 11 + 7) > 0.15 ? mix3(meadow(u, v), russet, 0.4) : meadow(u, v), rng.range(0.75, 1.15));
+    }
+    const lush = P.name === 'rains' ? 1.3 : 1;
+    for (const [spots, kind, segments, foot] of [[tall, 'grass', 3, lin(P.foot)], [heads, 'lavender', 3, mix3(g0, g1, 0.5)], [beyond, 'grass', 1, g0.map((q) => q * 0.8)]]) {
+      if (!spots.length) continue;
+      const g = createStalks({ atmo, spots, kind, foot, sun: lin(P.sun, P.sunK * 0.52 * lush), sky: lin(P.fill[0], P.fill[1] * 0.95 * lush), segments, gust, glow: 1.5, facing: 0.6 });
       scene.add(g.object);
       addUpdater(g.update);
     }
@@ -611,7 +655,9 @@ export default {
     const rocks = [];
     for (let i = 0; i < 7; i++) {
       const v = 16 + i * 14 + rng.range(-4, 4);
-      const [x, z] = toWorld((i % 2 ? 1 : -1) * rng.range(0.25, 0.7) * v, v);
+      let u = (i % 2 ? 1 : -1) * rng.range(0.25, 0.7) * v;
+      if (Math.abs(u - trailAt(v)) < 3.5) u = trailAt(v) + (u < trailAt(v) ? -3.5 : 3.5); // not in the way
+      const [x, z] = toWorld(u, v);
       rocks.push({ x, z, k: rng.range(0.8, 2.4), yaw: rng.range(-0.6, 0.6), w: rng.range(1, 1.4) });
     }
     scene.add(plant(boulder({ rng, noise, light, stone: lin('#a88468'), stoneDark: lin('#6a4c3a'), detail: 9, squash: 0.62 }), withSurface(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, { key: 'acacia-rock', code: ROCK_DETAIL }), rocks, groundAt, { rng, tilt: 0.15, sink: 0.04 }));
@@ -634,9 +680,8 @@ export default {
       cameraAt(t, pos, target) {
         const [x, z] = toWorld(5 * Math.sin(t * 0.011), 5 * Math.sin(t * 0.008));
         pos.set(x, groundAt(x, z) + 2.5 + 0.25 * Math.sin(t * 0.03), z);
-        // on a tall screen, turn towards the volcano, or the setting sun, so it stays in the picture
-        const narrow = smoothstep(1.3, 0.6, camera.aspect);
-        const aim = heading(look + Math.sin(t * 0.013) * 4 + narrow * (P.name === 'evening' ? flank * 13 : Math.atan2(mu, mv) * 57.3 + flank * 2));
+        const narrow = tallness();
+        const aim = heading(aimAt(t));
         target.set(pos.x + aim.x * 100, pos.y + 10.5 + narrow * 7, pos.z + aim.z * 100);
       },
     };
