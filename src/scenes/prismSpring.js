@@ -27,8 +27,8 @@ const PALETTES = [
     zenith: '#3a6cb0', horizon: '#f4d8b8', ground: '#6c6058', sun: '#ffcf98', sunI: 1.95, az: [-26, 26], el: [15, 19],
     sky: ['#86aee8', 0.6], bounce: ['#6a5a50', 0.3], glow: [0.5, 9, 40, 0.7], horizonGlow: 0.5, skyCurve: 0.42,
     clouds: { cover: 0.34, lit: ['#ffe6c4', 1.1], shade: '#9a94a8', scale: 0.7 }, cloudShade: 0, glitter: 0.9, shine: 1.0,
-    fog: 0.0011, fogFall: 0.026, fogTint: ['#eccab4', 0.5], rim: 0.45,
-    crust: '#cfd2da', crust2: '#8e909c', turf: '#87896e', steam: 1.35, steamLit: 1.0, steamSky: 0.5, deep: '#0c4a9c', wind: 0.7, snow: 0, wet: 0, exposure: 0.86,
+    fog: 0.0011, fogFall: 0.026, fogTint: ['#bcc6e8', 0.62], rim: 0.22, forest: '#1c3038',
+    crust: '#cfd2da', crust2: '#8e909c', turf: '#8a9ca2', steam: 1.35, steamLit: 1.0, steamSky: 0.5, deep: '#0c4a9c', wind: 0.7, snow: 0, wet: 0, exposure: 0.92,
     grade: { contrast: 1.08, saturation: 1.12, lift: '#04040e', gain: '#fff6ea' },
   },
   {
@@ -376,17 +376,18 @@ const AIR_GLSL = /* glsl */ `
   uniform vec3 uSkyCol;
   uniform vec3 uBounce;
   uniform float uCloudDark;
+  uniform vec2 uDrift;     // starts every spring at its own place in the patterns
   uniform vec4 uSteam;     // amount, pool radius, wind x, wind z
   float cloudShade(vec2 p) {
     if (uCloudDark <= 0.0) return 1.0;
-    float n = texture2D(uTile, p * 0.00062 + uTime * vec2(0.0011, 0.0004)).b;
+    float n = texture2D(uTile, uDrift + p * 0.00062 + uTime * vec2(0.0011, 0.0004)).b;
     return 1.0 - uCloudDark * smoothstep(0.50, 0.62, n);
   }
   float steamHome(vec3 q) {
     return (1.0 - smoothstep(uSteam.y * 0.5, uSteam.y + 14.0, length(q.xz - uSteam.zw * q.y * 0.9))) * (1.0 - smoothstep(0.45, 1.0, q.y / 16.0));
   }
   float steamSoft(vec3 q) {
-    vec2 w = q.xz * 0.0068 - uSteam.zw * uTime * 0.0085;
+    vec2 w = uDrift + q.xz * 0.0068 - uSteam.zw * uTime * 0.0085;
     return max(textureLod(uTile, w, 2.0).a - 0.60 + 0.14 * uSteam.x - 0.008 * q.y, 0.0) * steamHome(q) * 7.0;
   }
   // Three flat patterns, one along the ground and two upright ones that rise, make billows
@@ -394,11 +395,11 @@ const AIR_GLSL = /* glsl */ `
   float steamAt(vec3 q) {
     float home = steamHome(q);
     if (home <= 0.0) return 0.0;
-    vec4 a = textureLod(uTile, q.xz * 0.0068 - uSteam.zw * uTime * 0.0085, 2.0);
+    vec4 a = textureLod(uTile, uDrift + q.xz * 0.0068 - uSteam.zw * uTime * 0.0085, 2.0);
     vec3 d = q - vec3(uSteam.z, 0.0, uSteam.w) * uTime * 1.6;
     d.xz += (a.rg - 0.5) * 16.0;
     float up = d.y - uTime * 0.9;
-    float b = textureLod(uTile, vec2(d.x + 0.6 * d.z, up) * 0.0125, 3.0).b;
+    float b = textureLod(uTile, uDrift + vec2(d.x + 0.6 * d.z, up) * 0.0125, 3.0).b;
     float c = textureLod(uTile, vec2(d.z - 0.5 * d.x, up + 0.35 * d.x) * vec2(0.021, 0.027) + 0.31, 3.0).b;
     float n = a.a * 0.46 + b * 0.34 + c * 0.22;
     return smoothstep(0.0, 0.20, n - 0.62 + 0.115 * uSteam.x - 0.008 * q.y) * home;
@@ -518,9 +519,9 @@ function createGround(terrain, uniforms, P) {
           vec2 id = floor(p * cell);
           float h1 = dsHash12(id + 3.0);
           float tw = 0.5 + 0.5 * sin(uTime * (1.2 + 3.0 * h1) + h1 * 61.0);
-          float flash = step(0.72, dsHash12(id + 91.0)) * smoothstep(1.0 - 0.16 * near, 1.0, tw);
+          float flash = step(0.72, dsHash12(id + 91.0)) * smoothstep(0.999 - 0.16 * near, 1.0, tw);
           float sheen = exp(-dot(miss, miss) * mix(22.0, 90.0, water));
-          col += uSunCol * sun * skin * uShine.x * (flash * near * 3.5 + sheen * mix(0.05, 0.16, water));
+          col += uSunCol * sun * skin * uShine.x * (flash * near * 2.7 + sheen * mix(0.05, 0.16, water));
           col = mix(far, col, inside);
         }
         gl_FragColor = vec4(atmoFog(col, vViewPos), 1.0);
@@ -895,7 +896,7 @@ export default {
       return out * (roll * 26 + 3) * (z > 60 ? 0.4 : 1) + smoothstep(420, 1500, r) * back * (20 + ridge * 150);
     };
     const turf = lin(P.turf);
-    const forest = lin(P.snow ? '#5c6a66' : '#22341f');
+    const forest = lin(P.forest ?? (P.snow ? '#5c6a66' : '#22341f'));
     const snowC = lin('#dfe8f4');
     const wooded = (x, z) => smoothstep(-0.25, 0.25, fbm2(noise, x / 210 + ox, z / 210 + 40, 3) + smoothstep(170, 420, Math.hypot(x, z)) * 0.55 - 0.2);
     const terrain = buildTerrain({
@@ -921,6 +922,7 @@ export default {
       uRect: { value: new THREE.Vector3(...RECT) },
       uSunCol: { value: new THREE.Color(...sun) }, uSkyCol: { value: new THREE.Color(...sky) }, uBounce: { value: new THREE.Color(...bounce) },
       uCloudDark: { value: P.cloudShade },
+      uDrift: { value: new THREE.Vector2(rng.next(), rng.next()) },
       uSteam: { value: steamU },
     };
 
