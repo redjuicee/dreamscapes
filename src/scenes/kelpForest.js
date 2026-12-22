@@ -227,7 +227,7 @@ function kelpClump(rng, { fronds, spacing, segs, colors }) {
 
   for (let f = 0; f < fronds; f++) {
     const full = f < Math.max(1, fronds - 1) || rng.next() < 0.5;
-    const H = full ? rng.range(32, 38) : rng.range(7, 17);
+    const H = full ? rng.range(30, 34.5) : rng.range(7, 17);
     const a0 = rng.range(0, Math.PI * 2);
     const foot = [Math.cos(a0) * rng.range(0.05, 0.3), 0.1, Math.sin(a0) * rng.range(0.05, 0.3)];
     const ph = rng.range(0, 10);
@@ -453,10 +453,10 @@ function createKelpCards(atmo, list, u) {
       uniform float uSurf;
       uniform vec2 uSurge;
       varying vec2 vXY;
-      varying vec4 vInfo;
+      flat varying vec4 vInfo;
       varying vec3 vViewPos;
       varying vec3 vWorld;
-      varying float vH;
+      flat varying float vH;
       void main() {
         vec3 base = aCard.xyz;
         float H = aCard.w;
@@ -491,11 +491,12 @@ function createKelpCards(atmo, list, u) {
       uniform vec3 uKelpA;
       uniform vec3 uKelpB;
       uniform float uSurf;
+      uniform float uPixK;
       varying vec2 vXY;
-      varying vec4 vInfo;
+      flat varying vec4 vInfo;
       varying vec3 vViewPos;
       varying vec3 vWorld;
-      varying float vH;
+      flat varying float vH;
       vec2 uPix;
       float h11(float x) { return fract(sin(x * 127.1) * 43758.5453); }
       // one blade sprouting from a stalk at local height 0, rising out to one side
@@ -511,7 +512,7 @@ function createKelpCards(atmo, list, u) {
         float X = vXY.x;
         float Y = vXY.y;
         // never thinner than about a pixel, so the far stalks read as lines, not dots
-        uPix = vec2(fwidth(X), fwidth(Y)) * 0.75;
+        uPix = vec2(length(vViewPos) * uPixK * 0.75);
         float seed = vInfo.y;
         float hit = 0.0;
         float tip = 0.0;
@@ -544,21 +545,19 @@ function createKelpCards(atmo, list, u) {
             hit = max(hit, (1.0 - smoothstep(-uPix.y, uPix.y, d)) * (1.0 - smoothstep(0.6, 0.95, abs(e))));
           }
         }
-        if (hit < 0.03) discard;
+        if (hit < 0.5) discard;
         vec3 kelp = mix(uKelpA, uKelpB, vInfo.w) * vInfo.z;
         float depth = max(uSurf - vWorld.y, 0.0);
         float att = exp(-depth * 0.045);
         vec3 V = normalize(cameraPosition - vWorld);
         float through = pow(max(dot(-V, uLight), 0.0), 2.0);
         vec3 col = kelp * (uAmb * (0.55 + 0.25 * tip) + uSunColor * att * 0.35) + uGlow * kelp * through * att * (1.2 + 1.6 * tip);
-        gl_FragColor = vec4(waterFog(max(col, 0.0), vViewPos), hit);
+        gl_FragColor = vec4(waterFog(max(col, 0.0), vViewPos), 1.0);
       }`,
     side: THREE.DoubleSide,
-    transparent: true,
   });
   const mesh = new THREE.Mesh(g, material);
   mesh.frustumCulled = false;
-  mesh.renderOrder = 1;
   return mesh;
 }
 
@@ -1141,23 +1140,23 @@ export default {
     });
     const variants = [
       kelpClump(rng, { fronds: 3, spacing: 0.62, segs: 3, colors: M.kelp }),
-      kelpClump(rng, { fronds: 4, spacing: 0.7, segs: 3, colors: M.kelp }),
+      kelpClump(rng, { fronds: 4, spacing: 0.75, segs: 2, colors: M.kelp }),
       kelpClump(rng, { fronds: 2, spacing: 0.5, segs: 3, colors: M.kelp }),
       kelpClump(rng, { fronds: 2, spacing: 1.2, segs: 2, colors: M.kelp }), // for the far ones
     ];
     const spots = [];
-    for (let tries = 0; tries < 4000 && spots.length < 96; tries++) {
+    for (let tries = 0; tries < 4000 && spots.length < 86; tries++) {
       const x = rng.range(-80, 80);
       const z = rng.range(-72, 72);
       const d = pathDist(x, z);
-      if (d < 4.2) continue;
+      if (d < 4.2 || d > 30) continue;
       // thickest a few metres off the path, thinning out where the water hides everything anyway
-      if (rng.next() > 1.15 - smoothstep(14, 45, d)) continue;
+      if (rng.next() > 1.15 - 0.7 * smoothstep(12, 30, d)) continue;
       if (spots.some((s) => (s[0] - x) ** 2 + (s[1] - z) ** 2 < (d < 15 ? 12 : 20))) continue;
       spots.push([x, z, d]);
     }
     const groups = [[], [], [], []];
-    spots.forEach((s, i) => groups[s[2] > 20 ? 3 : i % 3].push(s));
+    spots.forEach((s, i) => groups[s[2] > 17 ? 3 : i % 3].push(s));
     {
       const m4 = new THREE.Matrix4();
       const q4 = new THREE.Quaternion();
@@ -1190,8 +1189,8 @@ export default {
         const x = rng.range(-120, 120);
         const z = rng.range(-110, 110);
         const d = pathDist(x, z);
-        if (d < 11) continue;
-        if (rng.next() > 0.35 + 0.65 * smoothstep(10, 30, d)) continue;
+        if (d < 15) continue;
+        if (rng.next() > 0.45 + 0.55 * smoothstep(14, 32, d)) continue;
         if (spots.some((s) => (s[0] - x) ** 2 + (s[1] - z) ** 2 < 9)) continue;
         if (cards.some((c) => (c.x - x) ** 2 + (c.z - z) ** 2 < 6)) continue;
         const y = height(x, z) - 0.2;
@@ -1199,8 +1198,13 @@ export default {
       }
       const kc = M.kelp.map((h) => lin(h));
       const mid = mix3(kc[0], kc[1], 0.6).map((k) => k * 0.85);
+      const pixK = { value: 0.002 };
+      addUpdater((t, cam, h) => {
+        pixK.value = (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)) / Math.max(h || 540, 1);
+      });
       scene.add(
         createKelpCards(atmo, cards, {
+          uPixK: pixK,
           uSurf: { value: SURF },
           uSurge: { value: surge },
           uLight: { value: lightDir },
@@ -1214,7 +1218,7 @@ export default {
 
     // ---- the floor's own life: boulders, algae tufts, urchins, starfish
     const area = [-70, 70, -62, 62];
-    const lit = (key) => waterLit(withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo), { caustic: 0.7, key });
+    const lit = () => waterLit(withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo), { caustic: 0.7, key: 'basic' });
     const add = (opts) => scene.add(scatterInstances({ rng, area, heightAt: terrain.heightAt, shade: (x, z) => 0.55 + 0.45 * terrain.shadowAt(x, z), ...opts }));
     add({
       geometry: boulder({ rng, noise, light, stone: lin('#7a6e60'), stoneDark: lin('#3a3530'), moss: lin('#8a3a4a'), mossFrom: 0.45, detail: 2, squash: 0.65, rough: 0.22, cuts: 5 }),
@@ -1229,10 +1233,11 @@ export default {
       sink: 0.25,
     });
     const swaying = (amount, speed, key) => waterLit(withSway(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), atmo, { amount, speed, height: 1, axis: [surge.x, surge.y], key }), { key });
+    const tuftMat = swaying(0.18, 0.7, 'kelp-tuft');
     [['#4a1a18', '#b8483a'], ['#3e3a14', '#a49438'], ['#2a3a1a', '#7aa040']].forEach((cols, i) =>
       add({
         geometry: tuftGeometry(rng, light, { blades: 7, width: 0.1, height: [0.4, 0.9], lean: [-0.3, 0.4], colors: cols, segments: 3 }),
-        material: swaying(0.18, 0.7, `kelp-tuft${i}`),
+        material: tuftMat,
         count: 200,
         accept: (x, z) => pathDist(x, z) < 22 && noise.noise(x / 6 + i * 20, z / 6 + ox) > -0.1,
         minScale: 0.7,
@@ -1250,10 +1255,11 @@ export default {
       sink: 0.2,
       tilt: 0.3,
     });
+    const starMat = lit('star');
     [['#c04a14', '#ff9a40'], ['#6a2a6a', '#d070b0']].forEach((cols, i) =>
       add({
         geometry: starfishGeometry(light, cols),
-        material: lit(`star${i}`),
+        material: starMat,
         count: 80,
         accept: (x, z) => pathDist(x, z) < 14 && terrain.normalAt(x, z)[1] > 0.6,
         minScale: 0.25,
@@ -1264,10 +1270,11 @@ export default {
       }),
     );
 
+    const anemoneMat = swaying(0.06, 0.9, 'anemone');
     [['#c03a5a', '#ffb0c8'], ['#d0702a', '#ffd090'], ['#b8b0a0', '#fff4e8']].forEach((cols, i) =>
       add({
         geometry: anemoneGeometry(rng, light, cols),
-        material: swaying(0.06, 0.9, `anemone${i}`),
+        material: anemoneMat,
         count: 45,
         accept: (x, z) => pathDist(x, z) < 12 && noise.noise(x / 5 - i * 30, z / 5 + ox) > 0.2,
         minScale: 0.25,
@@ -1294,9 +1301,9 @@ export default {
     // ---- the sardine school: hundreds of silver fish turning as one, the turn rippling back
     // through the school, flanks flashing as they catch the light
     {
-      const count = coarse ? 450 : 700;
+      const count = coarse ? 420 : 620;
       const geo = fishGeometry('#2a4656', '#b8c8cc', { deep: 0.3, fin: 0.16 });
-      const mat = waterLit(withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo), { key: 'sardine' });
+      const mat = waterLit(withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo), { key: 'basic' });
       const mesh = new THREE.InstancedMesh(geo, mat, count);
       mesh.frustumCulled = false;
       const fish = [];
@@ -1366,7 +1373,7 @@ export default {
     ];
     cruisers.forEach((kind, ki) => {
       const geo = bakeLight(fishGeometry(kind.colors[0], kind.colors[1], { deep: 0.5, fin: 0.28 }), light, { translucency: 0.1 });
-      const mat = waterLit(withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo), { caustic: 0.5, key: `fish${ki}` });
+      const mat = waterLit(withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo), { caustic: 0.5, key: 'basic' });
       const mesh = new THREE.InstancedMesh(geo, mat, kind.n);
       mesh.frustumCulled = false;
       const list = [];
@@ -1413,7 +1420,7 @@ export default {
 
     // ---- the otter, drifting on its back among the canopy ahead
     {
-      const mat = waterLit(withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo), { key: 'otter' });
+      const mat = waterLit(withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo), { key: 'basic' });
       const otter = new THREE.Mesh(otterGeometry(moodName === 'night' ? '#0c0c10' : '#2a1e16'), mat);
       otter.scale.setScalar(1.15);
       otter.frustumCulled = false;
