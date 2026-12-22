@@ -38,14 +38,14 @@ const PALETTES = [
   },
   {
     // emerald and gold, late in the day
-    sun: ['#ffe0a8', 17], side: ['#ffd488', 9], sky: ['#ffe8c0', 2.0], stone: '#c4b08e', ambient: ['#7c988c', 0.44], bounce: ['#c8a050', 0.55], haze: ['#4a5040', 0.17], air: 0.75,
+    sun: ['#ffe0a8', 17], side: ['#ffd488', 9], sky: ['#ffe8c0', 2.0], stone: '#c4b08e', ambient: ['#8aa4b4', 0.5], bounce: ['#c8a050', 0.55], haze: ['#46505a', 0.17], air: 0.75,
     glass: { field: '#04784a', petal: '#ffb01c', heart: '#ff6a18', edge: '#fff0b0', round: '#0aa070', flower: '#ffc83c', band: '#d8480e', outer: '#0c5a78', leaf: '#8ac020' },
     pale: ['#fff0c0', '#ffd050', '#38b878', '#ff9438'],
     candle: 1, grade: { contrast: 1.08, saturation: 1.1, lift: '#0c0c08' },
   },
   {
     // the moon behind indigo glass, and candles
-    sun: ['#d8e2ff', 13], side: ['#c4d6ff', 6], sky: ['#dce6ff', 1.7], stone: '#aeaab0', ambient: ['#5c6cb0', 0.5], bounce: ['#6c74c8', 0.5], haze: ['#222c60', 0.16], air: 0.85,
+    sun: ['#d8e2ff', 13], side: ['#c4d6ff', 6], sky: ['#dce6ff', 1.7], stone: '#aeaab0', ambient: ['#6478bc', 0.58], bounce: ['#6c74c8', 0.5], haze: ['#222c60', 0.16], air: 0.85,
     glass: { field: '#1822a8', petal: '#8a4cff', heart: '#f4f6ff', edge: '#d4ecff', round: '#0c6cc0', flower: '#58e0ff', band: '#c46cff', outer: '#1440a0', leaf: '#18b8b0' },
     pale: ['#c8dcff', '#8cb4ff', '#9a78ff', '#58d0f0'],
     candle: 3.6, grade: { contrast: 1.08, saturation: 1.08, lift: '#04061a' },
@@ -558,7 +558,11 @@ function bakeLight(pos, nor, inf, L) {
     [dx, dy, dz] = [2.4 - x, -y, (17 - z) * 0.6];
     d2 = dx * dx + dy * dy + dz * dz;
     const pool = (facing(i, dx, dy, dz, d2, 0.35) * 42) / (30 + d2);
-    for (let c = 0; c < 3; c++) out[v * 4 + c] = (L.ambient[c] * sky + L.glow[c] * rose + L.side[c] * across + L.bounce[c] * pool) * ao;
+    // daylight from the front of the church, somewhere behind you: it models the nearest piers
+    [dx, dy, dz] = [-3.5 - x, 11 - y, 40 - z];
+    d2 = dx * dx + dy * dy + dz * dz;
+    const west = L.ruin ? 0 : (facing(i, dx, dy, dz, d2, 0.08) * 230) / (130 + d2);
+    for (let c = 0; c < 3; c++) out[v * 4 + c] = (L.ambient[c] * (sky + west) + L.glow[c] * rose + L.side[c] * across + L.bounce[c] * pool) * ao;
     let fire = 0;
     for (const [cx, cy, cz] of L.candles) {
       [dx, dy, dz] = [cx - x, cy - y, cz - z];
@@ -1111,7 +1115,7 @@ void main() {
   alb = mix(alb, vec3(0.10, 0.15, 0.035) * (0.5 + g2.b), damp * 0.85);
   #endif
   // the relief tips the soft light as well as the sun
-  float relief = clamp(1.0 + slope.y * 1.1 + slope.x * 0.4, 0.3, 1.7) * ao * (1.0 - 0.35 * seam);
+  float relief = clamp(1.0 + slope.y * 1.5 + slope.x * 0.7, 0.3, 1.8) * ao * (1.0 - 0.35 * seam);
   if (kind > 5.5) {
     vec3 v = normalize(cameraPosition * vec3(uFlip, 1.0, 1.0) - vP);
     float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
