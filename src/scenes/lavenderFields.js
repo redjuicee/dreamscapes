@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { withAtmosphere } from '../atmosphere.js';
 import { buildTerrain } from '../terrain.js';
 import { pineGeometry } from '../trees.js';
 import { createParticles } from '../particles.js';
-import { bakeLight, broadleafGeometry, paint, puff, scatterInstances, withSway } from '../natureKit.js';
+import { scatterInstances, withSway } from '../natureKit.js';
+import { createFlutter, createStalks, foliageMaterial, leafyShrub, leafyTree, plant } from '../flora.js';
 import { fbm2, heading, lin, mix3, ridged2, smoothstep, sunDirection } from '../util.js';
 
 const PALETTES = [
@@ -109,77 +109,9 @@ function withLavenderGround(material, atmo, u) {
   return material;
 }
 
-// Fine vertical streaks of flower spikes painted over the purple parts of a bush, so its dome reads
-// as a mass of little spikes rather than a smooth cushion. Fades out where it would shimmer.
-function withFlowerTexture(material) {
-  const prev = material.onBeforeCompile;
-  const key = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader) => {
-    prev(shader);
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vBush;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBush = position;');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vBush;').replace(
-      '#include <color_fragment>',
-      /* glsl */ `#include <color_fragment>
-      {
-        vec2 q = vec2(vBush.x * 47.0 + vBush.z * 29.0, vBush.y * 7.0);
-        vec2 q2 = vec2(vBush.z * 53.0 - vBush.x * 21.0, vBush.y * 9.0 + 3.0);
-        float n = dsNoise(q) * 0.55 + dsNoise(q2) * 0.45;
-        float sharp = 1.0 - smoothstep(0.4, 1.6, fwidth(q.x));
-        float purple = smoothstep(1.2, 1.8, diffuseColor.b / (diffuseColor.g + 0.002));
-        float fuzz = mix(1.0, 0.55 + 0.9 * n * n + 0.35 * smoothstep(0.72, 0.9, n), sharp * purple);
-        diffuseColor.rgb *= fuzz;
-      }`,
-    );
-  };
-  material.customProgramCacheKey = () => `${key}-flowers`;
-  return material;
-}
-
-// One lavender bush: a low cushion of grey-green leaves under a dome of flowers, with slim spikes
-// standing out of it to break up the outline. `spikes` and `detail` trade looks for triangles.
-function bushGeometry(rng, P, light, { spikes = 24, detail = 1 } = {}) {
-  const parts = [];
-  const prep = (g) => {
-    const out = g.index ? g.toNonIndexed() : g;
-    if (out !== g) g.dispose();
-    out.deleteAttribute('uv');
-    return out;
-  };
-  const deep = lin(P.lavDeep);
-  const c0 = lin(P.lav);
-  const c1 = lin(P.lavHi);
-  const leaves = prep(puff(new THREE.Vector3(0, 0.05, 0), 0.4, 0.45, 0, 0.12));
-  parts.push(paint(leaves, () => lin('#38452f')));
-  // the haze of flower heads: deep violet low down, lavender on top, mottled so it never reads as smooth
-  const flowers = prep(puff(new THREE.Vector3(0, 0.16, 0), 0.4, 0.62, detail, 0.2));
-  parts.push(
-    paint(flowers, (x, y, z) => {
-      const h = Math.sin(x * 157.3 + y * 311.1 + z * 71.7) * 43758.5453;
-      const j = h - Math.floor(h);
-      const c = mix3(mix3(deep, c0, smoothstep(0.05, 0.3, y) * (0.6 + 0.4 * j)), c1, smoothstep(0.26, 0.4, y) * 0.4 * j);
-      return c.map((k) => k * (0.88 + 0.18 * j));
-    }),
-  );
-  // flower spikes standing out of the haze, near upright in the middle and leaning out at the edge
-  for (let i = 0; i < spikes; i++) {
-    const a = rng.range(0, Math.PI * 2);
-    const r = Math.sqrt(rng.next()) * 0.4;
-    const len = rng.range(0.11, 0.19);
-    const g = new THREE.ConeGeometry(0.013, len, 3, 1, true);
-    const base = 0.16 + 0.25 * Math.sqrt(Math.max(0, 1 - (r / 0.42) ** 2)) - 0.05;
-    const tilt = (r / 0.4) * 0.55 + rng.range(-0.1, 0.1);
-    g.translate(0, len / 2, 0);
-    g.rotateZ(Math.cos(a) * -tilt);
-    g.rotateX(Math.sin(a) * tilt);
-    g.translate(Math.cos(a) * r, base, Math.sin(a) * r);
-    const hi = rng.next();
-    parts.push(paint(prep(g), (x, y) => mix3(mix3(deep, c0, 0.25 + 0.6 * smoothstep(base, base + len, y)), c1, smoothstep(base + len * 0.5, base + len, y) * 0.35 * hi)));
-  }
-  const geometry = mergeGeometries(parts);
-  parts.forEach((g) => g.dispose());
-  return bakeLight(geometry, light, { translucency: 0.45 });
+// The low mound of silvery leaves at the foot of each lavender plant.
+function moundGeometry(rng, light, P) {
+  return leafyShrub({ rng, light, dark: mix3(lin(P.lavDeep), lin('#1c2418'), 0.5), leaf: mix3(lin('#5c6e4a'), lin(P.lav), 0.35), puffs: 4, spread: 0.24, size: [0.2, 0.28], cards: 46, cardSize: 0.3, tall: 0.05, density: 3 });
 }
 
 export default {
@@ -258,87 +190,91 @@ export default {
       uSide: { value: new THREE.Vector2(side.x, side.z) },
       uSunSide: { value: sunFlat.x * side.x + sunFlat.y * side.z },
       uMainField: { value: new THREE.Vector4(230, crestV + 40, 40, 0) },
-      uLav: { value: new THREE.Color(...lin(P.lav, 0.85)) },
-      uLavHi: { value: new THREE.Color(...lin(P.lavHi, 0.85)) },
-      uLavDeep: { value: new THREE.Color(...lin(P.lavDeep)) },
-      uSoil: { value: new THREE.Color(...lin('#9a7450', 0.7)) },
+      uLav: { value: new THREE.Color(...lin(P.lav, 1.05)) },
+      uLavHi: { value: new THREE.Color(...lin(P.lavHi, 1.0)) },
+      uLavDeep: { value: new THREE.Color(...mix3(lin(P.lavDeep), lin('#3a3222'), 0.6)) },
+      uSoil: { value: new THREE.Color(...lin('#b08860', 1.15)) },
       uGrass: { value: new THREE.Color(...lin('#6a7e3c', 0.6)) },
       uWheat: { value: new THREE.Color(...lin('#d1a75a', 0.75)) },
       uTrack: { value: new THREE.Color(...lin('#b49a78', 0.7)) },
     });
     scene.add(terrain.mesh);
 
-    // Real 3D bushes, lined up exactly on the painted rows: fine ones around you, simpler ones further out.
-    const bushMat = () =>
-      withFlowerTexture(withSway(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, { amount: 0.035, speed: 1.3, height: 0.6, axis: [side.x, side.z], key: 'lavender' }));
-    const rowYaw = (-look * Math.PI) / 180; // turns a bush's z axis to run along the rows
-    const plantRows = (geometry, rows, v0, v1) => {
-      const spots = [];
-      for (let k = -rows; k < rows; k++) {
-        const u = (k + 0.5) * ROW;
-        for (let v = v0; v > v1; v -= rng.range(0.9, 1.2)) spots.push([u + rng.range(-0.1, 0.1), v]);
-      }
-      const mesh = new THREE.InstancedMesh(geometry, bushMat(), spots.length);
-      const m = new THREE.Matrix4();
-      const q = new THREE.Quaternion();
-      const e = new THREE.Euler();
-      const s = new THREE.Vector3();
-      const p = new THREE.Vector3();
-      const c = new THREE.Color();
-      spots.forEach(([u, v], i) => {
+    // Real lavender on the painted rows: every flower spike is its own stalk, fanning out of a mound of
+    // grey-green leaves, dense around you and sparser, with fatter spikes, further out.
+    const gustAim = [side.x * sunSideSign * -0.92 + fwd.x * 0.38, side.z * sunSideSign * -0.92 + fwd.z * 0.38];
+    const c0 = mix3(lin(P.lav, 0.75), lin(P.lavDeep), 0.2);
+    const c1 = mix3(lin(P.lavHi, 0.75), lin(P.lav), 0.35);
+    const cPink = lin('#c07cc8');
+    const plants = { mounds: [], near: [], far: [] };
+    const sunU = sunFlat.x * side.x + sunFlat.y * side.z; // which side of a row the sun is on
+    for (let k = -BUSH_ROWS; k < BUSH_ROWS; k++) {
+      const rowU = (k + 0.5) * ROW;
+      for (let v = 24; v > BUSH_V; v -= rng.range(0.62, 0.82) * (v < -70 ? 1.6 : 1)) {
+        const u = rowU + rng.range(-0.1, 0.1);
         const [x, z] = toWorld(u, v);
-        const k = rng.range(1.3, 1.6);
-        p.set(x, terrain.heightAt(x, z) - 0.05, z);
-        // stretched along the row, so neighbours merge into one soft hedge
-        e.set(rng.range(-0.05, 0.05), rowYaw + rng.range(-0.25, 0.25), rng.range(-0.05, 0.05));
-        q.setFromEuler(e);
-        s.set(k * rng.range(1.0, 1.1), k * rng.range(0.85, 1.05), k * rng.range(1.3, 1.5));
-        m.compose(p, q, s);
-        mesh.setMatrixAt(i, m);
-        const b = rng.range(0.88, 1.1);
-        mesh.setColorAt(i, c.setRGB(b, b * rng.range(0.96, 1.02), b));
-      });
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.instanceColor.needsUpdate = true;
-      mesh.computeBoundingSphere();
-      return mesh;
-    };
-    scene.add(plantRows(bushGeometry(rng, P, light, { spikes: 56, detail: 1 }), BUSH_ROWS, 26, -55));
-    scene.add(plantRows(bushGeometry(rng, P, light, { spikes: 10, detail: 0 }), BUSH_ROWS, -55, BUSH_V));
+        const y = terrain.heightAt(x, z);
+        const near = v > -46;
+        const size = rng.range(0.85, 1.12);
+        const hue = rng.next();
+        plants.mounds.push({ x, z, k: size * 1.25, yaw: rng.range(-0.5, 0.5), tint: rng.range(0.85, 1.1) });
+        const list = near ? plants.near : plants.far;
+        const count = near ? (v > -22 ? 66 : 40) : 15;
+        for (let i = 0; i < count; i++) {
+          const a = rng.range(0, Math.PI * 2);
+          const r = Math.sqrt(rng.next());
+          const du = Math.cos(a) * r * 0.46 * size;
+          const dv = Math.sin(a) * r * 0.46 * size;
+          const out = 0.55 * r;
+          const lx = (side.x * Math.cos(a) + fwd.x * Math.sin(a)) * out;
+          const lz = (side.z * Math.cos(a) + fwd.z * Math.sin(a)) * out;
+          const lit = 0.72 + 0.5 * smoothstep(-0.5, 0.5, du * Math.sign(sunU || 1)); // the row's far side is in its own shade
+          let c = mix3(c0, c1, rng.next() * 0.75);
+          c = mix3(c, cPink, hue * 0.22);
+          list.push({
+            x: x + side.x * du + fwd.x * dv, y: y + 0.12 * (1 - r * r), z: z + side.z * du + fwd.z * dv, seed: rng.next(),
+            lx, lz, h: size * rng.range(0.6, 0.84) * (1 - 0.18 * r), w: near ? 0.0165 : 0.04, c: c.map((q) => q * lit * rng.range(0.85, 1.12)),
+          });
+        }
+      }
+    }
+    scene.add(plant(moundGeometry(rng, light, P), foliageMaterial(atmo, { shape: 'leaf', cells: 6 }), plants.mounds, terrain.heightAt, { rng }));
+    for (const [spots, segments] of [[plants.near, 2], [plants.far, 1]]) {
+      const stalks = createStalks({ atmo, spots, kind: 'lavender', foot: lin('#6c8a52'), sun: lin(P.sun, 2.7), sky: lin(P.fill, 0.95), segments, gust: [...gustAim, 0.16, 1.1], glow: 0.8 });
+      scene.add(stalks.object);
+      addUpdater(stalks.update);
+    }
+
+    // Poppies and grasses that have seeded themselves along the lane you walk.
+    {
+      const grass = [];
+      for (let i = 0; i < 5200; i++) {
+        const row = Math.floor(rng.range(-3, 4));
+        const u = row * ROW + rng.range(-0.52, 0.52);
+        const v = rng.range(-42, -16) + (rng.next() < 0.4 ? rng.range(-30, 12) : 0);
+        const [x, z] = toWorld(u, v);
+        if (noise.noise(x / 2.4 + ox, z / 2.4) < 0.12) continue;
+        const a = rng.range(0, 6.283);
+        grass.push({ x, y: terrain.heightAt(x, z) - 0.01, z, seed: rng.next(), lx: Math.cos(a) * 0.4, lz: Math.sin(a) * 0.4, h: rng.range(0.1, 0.3), w: 0.009, c: mix3(lin('#8a9a48'), lin('#c8b468'), rng.next()) });
+      }
+      const g = createStalks({ atmo, spots: grass, kind: 'grass', foot: lin('#3a4426'), sun: lin(P.sun, 2.2), sky: lin(P.fill, 0.8), segments: 2, gust: [...gustAim, 0.25, 1.1], facing: 0.5 });
+      scene.add(g.object);
+      addUpdater(g.update);
+    }
 
     // The lone oak on the crest, a few more along the field edges, and lines of cypress by the tracks.
     const plain = () => withSway(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, { amount: 0.006, speed: 0.6, key: 'lavender-tree' });
-    const oak = broadleafGeometry({
-      rng,
-      light,
-      bark: lin('#2c241c'),
-      leafDark: lin('#22361a'),
-      leafLight: lin('#6e8c3a'),
-      leafTip: lin('#a8b860'),
-      puffs: 20,
-      spread: 0.52,
-      crown: 0.58,
-      translucency: 0.2,
-    });
+    const leaves = (key) =>
+      foliageMaterial(atmo, { shape: 'leaf', cells: 4, glow: lin(P.sun, 0.7), base: withSway(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, { amount: 0.008, speed: 0.6, key }) });
+    const oakLook = { rng, light: { ...light, sky: lin(P.fill, 0.8) }, bark: lin('#4a3a2e'), dark: lin('#1e2c16'), leaf: lin('#5e7a34'), tip: lin('#b4bc62'), translucency: 0.45 };
+    const oak = leafyTree({ ...oakLook, cards: 3000, cardSize: 0.075, limbs: 8, puffs: 26, crown: { y: 0.6, r: 0.56, h: 0.36 }, fork: 0.24, trunk: 0.045, density: 7 });
     // the oaks along the field edges are always far away, so they make do with coarser crowns
-    const farOak = broadleafGeometry({
-      rng,
-      light,
-      bark: lin('#2c241c'),
-      leafDark: lin('#22361a'),
-      leafLight: lin('#6e8c3a'),
-      leafTip: lin('#a8b860'),
-      puffs: 16,
-      spread: 0.52,
-      crown: 0.58,
-      translucency: 0.2,
-      detail: 0,
-      limbSegments: 3,
-    });
+    const farOak = leafyTree({ ...oakLook, cards: 260, cardSize: 0.2, limbs: 5, puffs: 9, puffSize: [0.12, 0.2], crown: { y: 0.6, r: 0.52, h: 0.34 }, fork: 0.22, trunk: 0.045, sides: 4, density: 6 });
     const shade = (x, z) => 0.5 + 0.5 * terrain.shadowAt(x, z);
     const oaks = scatterInstances({
       geometry: farOak,
-      material: plain(),
+      material: leaves('lavender-oaks'),
+      spin: false,
       count: 70,
       rng,
       area: [-2600, 2600, -3200, 600],
@@ -355,10 +291,10 @@ export default {
       shade,
     });
     scene.add(oaks);
-    const lone = new THREE.InstancedMesh(oak, plain(), 1);
+    const lone = new THREE.InstancedMesh(oak, leaves('lavender-oak'), 1);
     {
       const [x, z] = toWorld(oakU, crestV);
-      lone.setMatrixAt(0, new THREE.Matrix4().compose(new THREE.Vector3(x, terrain.heightAt(x, z) - 0.5, z), new THREE.Quaternion(), new THREE.Vector3(30, 24, 30)));
+      lone.setMatrixAt(0, new THREE.Matrix4().compose(new THREE.Vector3(x, terrain.heightAt(x, z) - 0.5, z), new THREE.Quaternion(), new THREE.Vector3(34, 34, 34)));
       lone.setColorAt(0, new THREE.Color(1, 1, 1));
       lone.computeBoundingSphere();
     }
@@ -419,17 +355,13 @@ export default {
       sway: 1.0,
       twinkle: 0.6,
     });
-    const butterflies = createParticles({
-      rng,
-      count: 40,
-      box: [40, 6, 60],
-      color: ['#fff6ea', 1.1],
-      size: 0.14,
-      velocity: [side.x * 0.6, 0, side.z * 0.6],
-      sway: 2.5,
-      additive: false,
-      twinkle: 0.9,
+    const butterflies = createFlutter({
+      rng, atmo, shape: 'butterfly', count: 34, box: [26, 3.2, 26], size: 0.13, sway: 1.8,
+      velocity: [side.x * 0.5, 0, side.z * 0.5],
+      colors: [lin('#fff2dc'), lin('#ffd27a'), lin('#c8d4ff')], light: [1.15, 1.0, 0.95],
+      center: (camera) => aimAt.copy(camera.position).setY(camera.position.y - 0.6),
     });
+    const aimAt = new THREE.Vector3();
     scene.add(pollen.object, butterflies.object);
     addUpdater(pollen.update);
     addUpdater(butterflies.update);

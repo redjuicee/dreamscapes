@@ -4,8 +4,8 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 import { NOISE_GLSL, ATMO_GLSL, withAtmosphere } from '../atmosphere.js';
 import { buildTerrain } from '../terrain.js';
 import { pineGeometry } from '../trees.js';
-import { createParticles } from '../particles.js';
-import { bakeLight, broadleafGeometry, paint, puff, scatterInstances, withSway } from '../natureKit.js';
+import { bakeLight, paint, scatterInstances, withSway } from '../natureKit.js';
+import { ROCK_DETAIL, bough, boulder, createFlutter, foliageMaterial, leafyShrub, leafyTree, plant, withSurface } from '../flora.js';
 import { fbm2, heading, lerp, lin, mix3, ridged2, smoothstep, sunDirection } from '../util.js';
 
 const PALETTES = [
@@ -135,7 +135,7 @@ export default {
   swatch: ['#ffc2d4', '#4a5a9c'],
   seed: 21,
 
-  build({ scene, atmo, rng, noise, renderer, addUpdater }) {
+  build({ scene, atmo, rng, noise, renderer, camera, addUpdater }) {
     const P = rng.pick(PALETTES);
     const look = rng.range(-10, 10);
     const sunSide = rng.sign();
@@ -199,7 +199,7 @@ export default {
     const terrain = buildTerrain({
       atmo,
       size: 3000,
-      segments: 330,
+      segments: 280,
       center: [cx, cz],
       height,
       albedo: (x, z, h, nx, ny) => {
@@ -220,16 +220,25 @@ export default {
     });
     scene.add(terrain.mesh);
 
+    // Cherry blossom: every crown is a cloud of small five-petalled flowers with the light baked
+    // through it. The trees keep their baked light only if they all face the same way.
     const blossom = {
-      bark: lin('#2a1c1c'),
-      leafDark: lin(P.petalDeep),
-      leafLight: lin(P.petal),
-      leafTip: lin('#fff3f6'),
-      translucency: 0.45,
-      speckle: 0.22,
+      rng,
+      light: { ...light, sun: lin(P.sun, 2.9), sky: lin(P.fill, 0.75) },
+      bark: lin('#4a3230'),
+      dark: mix3(lin(P.petalDeep), lin('#8a3a70'), 0.25),
+      leaf: lin(P.petal),
+      tip: lin('#fff6f8'),
+      translucency: 0.6,
     };
-    const shade = (x, z) => 0.55 + 0.45 * terrain.shadowAt(x, z);
-    const swaying = () => withSway(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, { amount: 0.01, speed: 0.6, height: 1, key: 'sakura' });
+    const shade = (x, z) => 0.6 + 0.4 * terrain.shadowAt(x, z);
+    const flowers = (amount, cells, key, glow = 0.9) =>
+      foliageMaterial(atmo, {
+        shape: 'blossom',
+        cells,
+        glow: lin(P.sun, glow),
+        base: withSway(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, { amount, speed: 0.6, height: 1, key }),
+      });
     // World-space bounds of a rectangle in the view's frame, for scattering. The bounds are wider
     // than the turned rectangle, so `inside` checks a spot really lies in it.
     const area = (u0, u1, v0, v1) => {
@@ -237,96 +246,75 @@ export default {
       return [Math.min(...xs.map((p) => p[0])), Math.max(...xs.map((p) => p[0])), Math.min(...xs.map((p) => p[1])), Math.max(...xs.map((p) => p[1]))];
     };
     const inside = (u, v, u0, u1, v0, v1) => u >= u0 && u <= u1 && v >= v0 && v <= v1;
+    const spotAt = (u, v, k, more = {}) => {
+      const [x, z] = toWorld(u, v);
+      return { x, z, k, tint: shade(x, z) * rng.range(0.94, 1.06), ...more };
+    };
 
-    // Two big trees lean in from the banks, close enough that their crowns frame the top of the view.
-    const hero = new THREE.InstancedMesh(
-      // seen from below, so their undersides stay light and let the evening glow through
-      broadleafGeometry({
-        rng,
-        light,
-        ...blossom,
-        leafDark: mix3(lin(P.petalDeep), lin(P.petal), 0.4),
-        translucency: 0.6,
-        underside: 0.15,
-        speckle: 0.07, // close up, strong speckle would show every facet
-        puffs: 56,
-        spread: 0.52,
-        crown: 0.6,
-        droop: 1,
-        detail: 2,
-        puffSize: [0.07, 0.12],
-        limbSegments: 7,
-      }),
-      swaying(),
-      2,
-    );
-    {
-      const m = new THREE.Matrix4();
-      // the nearer, bigger tree stands across the water from the sun, so you see its sunlit side
-      const heroSide = -sunSide;
-      const v0 = rng.range(50, 58);
-      const v1 = rng.range(74, 90);
-      const spots = [
-        [heroSide * (shoreU(v0) + rng.range(3, 5)), v0, rng.range(17, 20)],
-        [-heroSide * (shoreU(v1) + rng.range(3, 5)), v1, rng.range(15, 18)],
-      ];
-      spots.forEach(([u, v, k], i) => {
-        const [x, z] = toWorld(u, v);
-        m.compose(
-          new THREE.Vector3(x, terrain.heightAt(x, z) - 0.3, z),
-          new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng.range(0, Math.PI * 2)),
-          new THREE.Vector3(k * 1.15, k, k * 1.15),
-        );
-        hero.setMatrixAt(i, m);
-        hero.setColorAt(i, new THREE.Color(1, 1, 1));
+    // Two big old trees lean out over the water, one on each bank. The nearer, bigger one stands
+    // across the water from the sun, so you see its sunlit side.
+    const heroSide = -sunSide;
+    const heroV = rng.range(62, 70);
+    const heroU = heroSide * (shoreU(heroV) - 1);
+    const heroTree = (cards) =>
+      leafyTree({
+        ...blossom, cards, cardSize: 0.062, limbs: 8, puffs: 22, puffSize: [0.085, 0.14], fork: 0.26, lean: 0.12, trunk: 0.042,
+        crown: { y: 0.68, r: 0.56, h: 0.27 }, droop: 1.1, reach: 0.78, density: 6.5,
       });
-      hero.computeBoundingSphere();
-    }
-    scene.add(hero);
+    scene.add(plant(heroTree(5200), flowers(0.012, 3, 'sakura-hero'), [spotAt(heroU, heroV, rng.range(23, 26))], terrain.heightAt, { rng }));
+    const otherV = rng.range(92, 104);
+    scene.add(plant(heroTree(3000), flowers(0.012, 3, 'sakura-hero2'), [spotAt(-heroSide * (shoreU(otherV) - 1), otherV, rng.range(19, 22))], terrain.heightAt, { rng }));
 
     // Cherry groves along both banks and round the far shore.
-    for (let k = 0; k < 2; k++) {
-      const trees = scatterInstances({
-        geometry: broadleafGeometry({ rng, light, ...blossom, puffs: 26, spread: k ? 0.5 : 0.44, crown: k ? 0.6 : 0.68, droop: k, puffSize: [0.09, 0.16] }),
-        material: swaying(),
-        count: 45,
-        rng,
-        area: area(-160, 160, 20, 300),
-        heightAt: terrain.heightAt,
-        accept: (x, z) => {
-          const [u, v] = toLocal(x, z);
-          const e = pondE(u, v);
-          if (e < 1.12 || e > 2.0) return false;
-          if (!inside(u, v, -160, 160, 100, 300)) return false; // the hero trees own the near banks
-          return grove(u, v) > -0.35 + smoothstep(1.2, 2.0, e) * 0.4;
-        },
-        minScale: 9,
-        maxScale: 14,
-        aspect: [1.0, 1.3],
-        shade,
+    for (let k = 0; k < 3; k++) {
+      const spots = [];
+      for (let tries = 0; tries < 900 && spots.length < 26; tries++) {
+        const u = rng.range(-170, 170);
+        const v = rng.range(96, 300);
+        const e = pondE(u, v);
+        if (e < 1.07 || e > 2.1 || grove(u, v) < -0.4 + smoothstep(1.2, 2.1, e) * 0.45) continue;
+        spots.push(spotAt(u, v, rng.range(9, 15.5), { w: rng.range(0.95, 1.25), yaw: rng.range(-0.5, 0.5) }));
+      }
+      const tree = leafyTree({
+        ...blossom, cards: 620, cardSize: 0.13, limbs: 6, puffs: 10, puffSize: [0.11, 0.18], sides: 5,
+        crown: { y: k === 1 ? 0.62 : 0.7, r: k === 1 ? 0.56 : 0.44, h: 0.26 }, droop: k === 1 ? 0.9 : 0.2, density: 6,
+        tip: k === 2 ? lin('#ffffff') : blossom.tip,
+        leaf: k === 2 ? mix3(blossom.leaf, [1, 1, 1], 0.45) : blossom.leaf,
       });
-      scene.add(trees);
+      scene.add(plant(tree, flowers(0.01, 3, `sakura-${k}`), spots, terrain.heightAt, { rng }));
     }
 
-    // Simpler blossom and dark evergreens on the hills behind: the green makes the pink sing.
-    const farBlossom = scatterInstances({
-      geometry: broadleafGeometry({ rng, light, ...blossom, puffs: 9, spread: 0.46, detail: 0, limbSegments: 3 }),
-      material: withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo),
-      count: 320,
-      rng,
-      area: area(-700, 700, 180, 900),
-      heightAt: terrain.heightAt,
-      accept: (x, z) => {
-        const [u, v] = toLocal(x, z);
-        if (!inside(u, v, -700, 700, 180, 900) || pondE(u, v) < 1.9) return false;
-        return terrain.normalAt(x, z)[1] > 0.8 && grove(u, v) > -0.1;
-      },
-      minScale: 10,
-      maxScale: 16,
-      aspect: [1.0, 1.3],
-      shade,
-    });
-    scene.add(farBlossom);
+    // Simpler blossom on the hills behind.
+    {
+      const spots = [];
+      for (let tries = 0; tries < 6000 && spots.length < 420; tries++) {
+        const u = rng.range(-700, 700);
+        const v = rng.range(180, 900);
+        if (pondE(u, v) < 1.9 || grove(u, v) < -0.1) continue;
+        const o = spotAt(u, v, rng.range(10, 17), { w: rng.range(1, 1.3), yaw: rng.range(-0.5, 0.5) });
+        if (terrain.normalAt(o.x, o.z)[1] > 0.8) spots.push(o);
+      }
+      const tree = leafyTree({ ...blossom, cards: 90, cardSize: 0.3, limbs: 4, puffs: 5, puffSize: [0.14, 0.2], sides: 4, density: 5 });
+      scene.add(plant(tree, flowers(0.0, 3, 'sakura-far'), spots, terrain.heightAt, { rng }));
+    }
+
+    // Azaleas and grassy tussocks soften the banks where they meet the water.
+    {
+      const green = { rng, light, dark: lin('#1c3020'), leaf: lin('#4e7440'), tip: lin('#9aa860') };
+      const azalea = { rng, light, dark: lin('#5a2050'), leaf: lin('#c85a90'), tip: lin('#ffb0d0') };
+      const spots = [[], []];
+      for (let tries = 0; tries < 5000 && spots[0].length + spots[1].length < 420; tries++) {
+        const u = rng.range(-75, 75);
+        const v = rng.range(10, 225);
+        const e = pondE(u, v);
+        if (e < 1.005 || e > 1.16) continue;
+        spots[rng.next() < 0.72 ? 0 : 1].push(spotAt(u, v, rng.range(1.1, 2.6), { yaw: rng.range(-0.6, 0.6), w: rng.range(1, 1.5) }));
+      }
+      const leafy = (key) => foliageMaterial(atmo, { shape: 'leaf', cells: 3, base: withSway(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, { amount: 0.02, speed: 0.9, key }) });
+      scene.add(plant(leafyShrub({ ...green, cards: 64, cardSize: 0.36 }), leafy('sakura-shrub'), spots[0], terrain.heightAt, { rng }));
+      scene.add(plant(leafyShrub({ ...azalea, cards: 70, cardSize: 0.32 }), flowers(0.02, 3, 'sakura-azalea'), spots[1], terrain.heightAt, { rng }));
+    }
+
     const pines = scatterInstances({
       geometry: pineGeometry({ rng, leafDark: lin('#16261c'), leafLight: lin('#35523a'), trunk: lin('#2a2018'), light, layers: 6, segments: 6, slim: 0.8 }),
       material: withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo),
@@ -371,27 +359,28 @@ export default {
     scene.add(lanterns);
 
     // A few mossy stones breaking the surface in front of you.
-    const stoneParts = [0, 1].map(() => {
-      const c = new THREE.Vector3(rng.range(-0.15, 0.15), 0, rng.range(-0.15, 0.15));
-      const g = puff(c, rng.range(0.4, 0.55), rng.range(0.6, 0.75), 2, 0.14);
-      g.deleteAttribute('uv');
-      return paint(g, (x, y, z, nx, ny) => mix3(lin('#7c746c'), lin('#647e44'), smoothstep(0.4, 0.95, ny) * 0.7));
-    });
-    const stones = new THREE.InstancedMesh(bakeLight(mergeGeometries(stoneParts), light, { translucency: 0 }), withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo), 5);
-    stoneParts.forEach((g) => g.dispose());
-    {
-      const m = new THREE.Matrix4();
-      for (let i = 0; i < 5; i++) {
-        const left = i % 2 ? -1 : 1;
-        const [x, z] = toWorld(camSide * 3 + left * rng.range(3, 9), rng.range(18, 26) + i * 4);
-        const k = rng.range(1.3, 2.3);
-        m.compose(new THREE.Vector3(x, -k * 0.08, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng.range(0, 6)), new THREE.Vector3(k * 1.3, k, k));
-        stones.setMatrixAt(i, m);
-        stones.setColorAt(i, new THREE.Color(1, 1, 1));
+    const rockMat = withSurface(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, { key: 'sakura-rock', code: ROCK_DETAIL });
+    for (let i = 0; i < 2; i++) {
+      const g = boulder({ rng, noise, light: { ...light, sky: lin(P.fill, 1.1), ground: lin(P.horizon, 0.3) }, stone: lin('#b0a69c'), stoneDark: lin('#7a706c'), moss: lin('#7f9a4a'), mossFrom: 0.45, detail: 14, squash: 0.62 });
+      const spots = [];
+      const left = i ? -1 : 1;
+      for (let k = 0; k < 4; k++) {
+        const v = k ? rng.range(24, 34) + k * 5 : rng.range(17, 20);
+        const size = k === 3 ? rng.range(1.2, 1.8) : rng.range(2.2, 4.4);
+        spots.push({ ...spotAt(camSide * 3 + left * rng.range(k ? 5 : 8.5, k ? 14 : 11), v, size), y: size * 0.04, yaw: rng.range(-0.5, 0.5), w: rng.range(1, 1.4), tint: 1 });
       }
-      stones.computeBoundingSphere();
+      scene.add(plant(g, rockMat, spots, terrain.heightAt, { rng, tilt: 0.12 }));
     }
-    scene.add(stones);
+
+    // A flowering branch reaches in over the water from beside you.
+    {
+      // it grows along the bough's own x axis, so turn that to point in across the view
+      const yaw = (-look * Math.PI) / 180 + (heroSide > 0 ? 0 : Math.PI) + heroSide * 0.3;
+      const turn = new THREE.Matrix4().makeRotationY(-yaw);
+      const twig = bough({ ...blossom, light: { ...blossom.light, sunDir: sunDir.clone().transformDirection(turn) }, cards: 900, cardSize: 0.036, twigs: 15 });
+      const [bx, bz] = toWorld(camSide * 3 - heroSide * 9.5, 21);
+      scene.add(plant(twig, flowers(0.0, 2, 'sakura-branch', 0.2), [{ x: bx, z: bz, y: 4.9, k: 7, yaw, tx: 0, tz: 0 }], terrain.heightAt, { sink: 0 }));
+    }
 
     // The pond: a real mirror at reduced resolution, so the trees and sky hang upside down in it.
     const size = new THREE.Vector2();
@@ -421,31 +410,10 @@ export default {
     // Petals in the air, warmed by the low sun: a few big ones close by, many small ones further out.
     const wind = heading(look - sunSide * 90 + rng.range(-25, 25));
     const pt = mix3(lin(P.petal), lin(P.sun), 0.25);
-    const petalColor = new THREE.Color(pt[0], pt[1], pt[2]);
-    const petalsNear = createParticles({
-      rng,
-      count: 220,
-      box: [40, 18, 40],
-      color: [petalColor, 0.95],
-      size: 0.12,
-      velocity: [wind.x * 0.9, -0.35, wind.z * 0.9],
-      sway: 1.4,
-      additive: false,
-      opacity: 0.95,
-      twinkle: 0.3,
-    });
-    const petalsFar = createParticles({
-      rng,
-      count: 700,
-      box: [160, 40, 160],
-      color: [petalColor, 1.0],
-      size: 0.16,
-      velocity: [wind.x * 1.3, -0.5, wind.z * 1.3],
-      sway: 2.2,
-      additive: false,
-      opacity: 0.85,
-      twinkle: 0.45,
-    });
+    const petalLight = [0, 1, 2].map((k) => light.sun[k] * 0.22 + light.sky[k] * 0.7);
+    const petalColors = [lin(P.petal), mix3(lin(P.petal), [1, 1, 1], 0.4), pt];
+    const petalsNear = createFlutter({ rng, atmo, count: 260, box: [36, 16, 36], colors: petalColors, light: petalLight, size: 0.11, velocity: [wind.x * 0.9, -0.35, wind.z * 0.9], sway: 0.9 });
+    const petalsFar = createFlutter({ rng, atmo, count: 1100, box: [150, 36, 150], colors: petalColors, light: petalLight, size: 0.2, velocity: [wind.x * 1.3, -0.5, wind.z * 1.3], sway: 1.6 });
     scene.add(petalsNear.object, petalsFar.object);
     addUpdater(petalsNear.update);
     addUpdater(petalsFar.update);
@@ -459,12 +427,15 @@ export default {
         grade: { contrast: 1.1, saturation: 1.12, lift: '#120a1c' },
       },
       cameraAt(t, pos, target) {
-        const u = camSide * 3 + Math.sin(t * 0.011) * 3;
+        // on a tall, narrow screen turn towards the big tree, so it stands in the picture
+        const tall = smoothstep(1.25, 0.6, camera.aspect);
+        const u = camSide * 3 + Math.sin(t * 0.011) * 2;
         const v = 12 + Math.sin(t * 0.007) * 3;
         const [x, z] = toWorld(u, v);
         pos.set(x, 1.6, z);
-        const aim = heading(look + Math.sin(t * 0.013) * 4);
-        target.set(pos.x + aim.x * 300, pos.y + 3, pos.z + aim.z * 300);
+        const toHero = (Math.atan2(heroU - u, heroV - v) * 180) / Math.PI;
+        const aim = heading(look + toHero * (0.1 + 0.62 * tall) + Math.sin(t * 0.013) * 3);
+        target.set(pos.x + aim.x * 300, pos.y + 6 + 8 * tall, pos.z + aim.z * 300);
       },
     };
   },
