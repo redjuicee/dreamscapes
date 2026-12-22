@@ -20,6 +20,7 @@ import bambooGrove from './bambooGrove.js';
 import harbourLights from './harbourLights.js';
 import stormFront from './stormFront.js';
 import lanternRiver from './lanternRiver.js';
+import lighthouse from './lighthouse.js';
 
 export const SCENES = [
   goldenSea,
@@ -44,4 +45,5 @@ export const SCENES = [
   harbourLights,
   stormFront,
   lanternRiver,
+  lighthouse,
 ];
