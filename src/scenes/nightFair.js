@@ -120,9 +120,24 @@ function fairMaterial(atmo, shared) {
 #ifdef USE_INSTANCING
         m = m * instanceMatrix;
 #endif
-        vec4 w = m * vec4(position, 1.0);
+        vec3 pos = position;
+        vec3 nrm = normal;
+#ifdef USE_INSTANCING
+        // walkers (lifted a hair off the ground) swing their legs from the hip as they go
+        if (aInfo.x > 4.9) {
+          float walk = step(0.001, instanceMatrix[3].y);
+          float side = aInfo.x < 6.0 ? -1.0 : 1.0;
+          float hip = fract(aInfo.x);
+          float a = sin(dot(instanceMatrix[3].xz, vec2(2.4))) * 0.38 * side * walk;
+          float dy = pos.y - hip;
+          float ca = cos(a), sa = sin(a);
+          pos.yz = vec2(hip + dy * ca - pos.z * sa, dy * sa + pos.z * ca);
+          nrm.yz = vec2(nrm.y * ca - nrm.z * sa, nrm.y * sa + nrm.z * ca);
+        }
+#endif
+        vec4 w = m * vec4(pos, 1.0);
         vP = w.xyz;
-        vN = mat3(m) * normal;
+        vN = mat3(m) * nrm;
         vC = color;
 #ifdef USE_INSTANCING_COLOR
         if (aInfo.x > 3.5) vC *= instanceColor;
@@ -413,10 +428,12 @@ function figure(body, head, { x = 0, z = 0, s = 1, coat = 'long', hat = null, ha
   const P = (px, py, pz) => [x + px * s, py * s, z + pz * s];
   const turn = (bb, profile, seg, color, k = 0, e = 0, cx = 0, cy = 0, cz = 0, sweep, a0) =>
     bb.lathe(x + cx * s, cy * s, z + cz * s, profile.map(([r, h]) => [r * s, h * s]), seg, color, k, e, sweep, a0);
-  const legs = coat === 'dress' ? col('#1c1618') : tone(cloth, 0.42);
+  const legs = coat === 'dress' ? col('#4a3c40') : tone(cloth, 0.42);
   for (const sd of [-1, 1]) {
-    body.rod([P(sd * 0.085, 0.86, 0), P(sd * 0.09, 0.47, 0.015), P(sd * 0.092, 0.09, 0)], 0.056 * s, legs, coat === 'dress' ? 0 : 4, 0, 6);
-    body.rod([P(sd * 0.093, 0.045, -0.035), P(sd * 0.098, 0.04, 0.11)], 0.042 * s, col('#141210'), 0, 0, 5);
+    // legs and shoes carry kind 5 (left) or 6 (right) plus the hip height, so walkers can swing them
+    const leg = (sd < 0 ? 5 : 6) + 0.86 * s;
+    body.rod([P(sd * 0.085, 0.86, 0), P(sd * 0.09, 0.47, 0.015), P(sd * 0.092, 0.09, 0)], 0.056 * s, legs, leg, 0, 6);
+    body.rod([P(sd * 0.093, 0.045, -0.035), P(sd * 0.098, 0.04, 0.11)], 0.042 * s, col('#30282a'), leg, 0, 5);
   }
   const top = [[0.2, 1.32], [0.205, 1.39], [0.15, 1.455], [0.06, 1.485], [0, 1.49]];
   const torso = {
@@ -943,7 +960,8 @@ export default {
               [x, z, face] = [-Math.cos(a) * (2.2 - lane), -48 - Math.sin(a) * 2.2, Math.PI - a];
             } else [x, z, face] = [2.2 - lane, -48 + (u - run - Math.PI * 2.2), 0];
           }
-          const bob = s.walk ? Math.abs(Math.sin(t * 4.2 + s.seed * 20)) * 0.035 : 0;
+          // the step follows the ground covered, like the legs in the shader; walkers ride a hair high
+          const bob = s.walk ? 0.002 + Math.abs(Math.cos((x + z) * 2.4)) * 0.03 : 0;
           p.set(x, bob, z);
           q.setFromAxisAngle(Y, face);
           sc.set(s.h, s.h, s.h);
