@@ -409,11 +409,10 @@ function horseGeometry() {
 // People, about 1.75 m tall: legs and shoes, a coat or a jacket or a dress, arms, a neck, a round
 // head with hair or a hat. Parts of kind 4 take each person's coat colour. Bodies are built round
 // and then pressed a little flatter front to back; heads stay round.
-function figure(body, head, { x = 0, z = 0, s = 1, coat = 'long', hat = null, hair = '#2a1e18', skin = '#a87a60', left = null, right = null, balloon = null, scarf = null }) {
+function figure(body, head, { x = 0, z = 0, s = 1, coat = 'long', hat = null, hair = '#2a1e18', skin = '#a87a60', left = null, right = null, balloon = null, scarf = null, cloth = [1, 1, 1] }) {
   const P = (px, py, pz) => [x + px * s, py * s, z + pz * s];
   const turn = (bb, profile, seg, color, k = 0, e = 0, cx = 0, cy = 0, cz = 0, sweep, a0) =>
     bb.lathe(x + cx * s, cy * s, z + cz * s, profile.map(([r, h]) => [r * s, h * s]), seg, color, k, e, sweep, a0);
-  const cloth = [1, 1, 1];
   const legs = coat === 'dress' ? col('#1c1618') : tone(cloth, 0.42);
   for (const sd of [-1, 1]) {
     body.rod([P(sd * 0.085, 0.86, 0), P(sd * 0.09, 0.47, 0.015), P(sd * 0.092, 0.09, 0)], 0.056 * s, legs, coat === 'dress' ? 0 : 4, 0, 6);
@@ -960,8 +959,7 @@ export default {
       const bx = 2.6;
       const bz = -19;
       const bal = statics;
-      bal.lathe(bx, 0, bz, [[0, 0], [0.2, 0], [0.19, 0.85], [0.24, 1.35], [0.12, 1.5], [0, 1.52]], 8, col('#3a3a44'), 0);
-      bal.lathe(bx, 0, bz, [[0, 1.5], [0.11, 1.6], [0.1, 1.72], [0, 1.78]], 8, col('#3a2a22'), 0);
+      figure(bal, bal, { x: bx, z: bz, coat: 'long', hat: 'brim', cloth: col('#4a3a30'), hair: '#5a5a5a', skin: '#b08068', right: [0.28, 1.25, 0.06], scarf: '#a83a2a' });
       const hues = ['#ff3a5a', '#ffd23a', '#3ab0ff', '#7aff5a', '#ff7ae0', '#ff8a2a', '#b07aff'];
       for (let i = 0; i < 11; i++) {
         const a = small.range(0, Math.PI * 2);
