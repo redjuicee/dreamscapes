@@ -293,7 +293,7 @@ export default {
       for (const [su, sv, sr, sh] of stacks) {
         const q = Math.hypot(u - su, (v - sv) * 1.1) / sr + fbm2(noise, u / 9 + su, v / 9, 3) * 0.3;
         // a stump of the old headland: a tilted, broken top and two ledges on the way down
-        const crown = 0.86 + 0.16 * noise.noise(u / 11 + su, v / 11) + (0.08 * (u - su)) / sr;
+        const crown = 0.86 + 0.16 * noise.noise(u / 11 + su, v / 11) + (0.13 * (u - su)) / sr;
         const beds = 0.6 * (1 - smoothstep(0.66, 0.78, q)) + 0.24 * (1 - smoothstep(0.82, 0.92, q)) + 0.16 * (1 - smoothstep(0.96, 1.08, q));
         h = Math.max(h, sh * beds * crown - 7 * smoothstep(0.9, 1.4, q));
       }
@@ -328,7 +328,7 @@ export default {
       shadowSoftness: 5,
       aoStrength: 0.05,
       aoRadius: 3,
-      erode: { passes: 9, talus: 3.8 }, // crumbles the needles that the grid leaves along the rim
+      erode: { passes: 5, talus: 5 }, // crumbles the needles that the grid leaves along the rim
     });
     addRockDetail(terrain.mesh.material);
     scene.add(terrain.mesh);
