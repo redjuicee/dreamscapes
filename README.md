@@ -27,10 +27,14 @@ Pick a scenery and watch it come alive. Every scene is drawn live in your browse
 | | **Waterfall Gorge** | A jungle waterfall dropping into a jade pool, with a rainbow in the spray |
 | | **Lantern River** | Hundreds of paper lanterns rising over an old river town, with more afloat on the water |
 | | **Lighthouse Point** | A lighthouse on a sea cliff, its twin beams wheeling through the mist over a restless swell |
+| | **Ice Cave** | A blue tunnel melted through a glacier, with daylight sinking through the roof and a stream running out to the snow |
+| | **Glowing Tide** | A beach after dark where the waves light up blue as they break, with a tent and a driftwood fire up the sand |
 | | **Event Horizon** | A black hole wrapped in a burning disc of gas, bending its light and the stars behind it |
 | | **Orbit Dawn** | Sunrise on the edge of a sleeping planet, with city lights, storms and an aurora below |
 | | **World Tree** | A tree as tall as a mountain, glowing over a still lake with water lilies and lantern boats |
 | | **Harbour Lights** | A city across the water after dark, its lit windows, bridge and boats stretched into long shimmering streaks |
+| | **Neon Alley** | A narrow lane on a wet night, with neon signs, noodle counters and umbrellas doubled in the puddles |
+| | **Caldera Town** | White houses and blue domes stepping down a cliff to the sea, framed by bougainvillea |
 | | **Storm Front** | A shelf cloud rolling over golden grassland, with low sun under the storm, rain curtains and lightning |
 | | **Jellyfish Bloom** | Glowing jellyfish pulsing through the deep, trailing beaded tentacles under slow beams of light |
 | | **Balloon Morning** | Dozens of hot-air balloons lifting off at sunrise over a valley of rock chimneys, with a snowy volcano behind |
@@ -69,6 +73,7 @@ python3 -m http.server 8000
 - `src/terrain.js`: heightfield terrain with sun light, soft shadows, sky light and ambient occlusion baked into vertex colours once at load.
 - `src/ocean.js`: Gerstner waves plus per-pixel ripples, sky reflections and sun glitter.
 - `src/trees.js`, `src/particles.js`, `src/birds.js`: instanced pines and firs, drifting snow or dust, and small flocks of birds.
+- `src/builder.js`: a small mesh builder for streets and towns, which merges thousands of boxes, rods and turned shapes into one mesh.
 - `src/rock.js`: bedding, cracks and turf drawn per pixel on cliffs.
 - `src/post.js`: light shafts, a per-scene colour grade, vignette and film grain, on top of three.js bloom and ACES tone mapping. It also drops broken pixels (NaN), so one bad division in a shader can't blank the frame.
 - `src/natureKit.js`, `src/flora.js`: broadleaf trees, bushes, flowers and grasses, and instanced scattering for the gardens, fields and reef.
