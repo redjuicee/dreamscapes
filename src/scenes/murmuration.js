@@ -13,24 +13,24 @@ import { DEG, clamp, lerp, lin, mix3, sunDirection } from '../util.js';
 const PALETTES = [
   {
     // pale lemon: a clear cold evening with the sun behind high thin cloud
-    zenith: '#8fa3b8', mid: '#c9cfcc', low: '#f1e7bf', rim: '#f7efc9', sun: '#fff3c4', sunI: 0.95, az: [7, 13], el: [6.5, 8.5],
-    veil: ['#f5efdc', '#a9b1ba'], cover: 0.5, streak: 0.55, disc: 1, gap: 0,
+    zenith: '#7c9bc0', mid: '#c3d0d2', low: '#f6eab6', rim: '#fbf0c0', sun: '#fff3c4', sunI: 0.95, az: [7, 13], el: [6.5, 8.5],
+    veil: ['#fbf4de', '#94a0ae'], cover: 0.56, streak: 0.6, disc: 1, gap: 0,
     ink: '#16181d', reed: '#5a4a34', plume: '#c9ae84', wood: '#4a443e', land: '#7c8488', fog: 0.0016, mist: 0.25, swatch: null,
-    exposure: 0.92, grade: { contrast: 1.08, saturation: 1.02, lift: '#05070c', gain: '#fffdf6' },
+    exposure: 1.0, grade: { contrast: 1.08, saturation: 1.06, lift: '#05070c', gain: '#fffdf6' },
   },
   {
     // cold blue-grey, mist lying on the water
     zenith: '#6f879e', mid: '#a9bac6', low: '#dbe3e4', rim: '#e6ebea', sun: '#f4f3e6', sunI: 0.7, az: [-14, -8], el: [8, 10],
-    veil: ['#dfe6e9', '#8496a6'], cover: 0.62, streak: 0.35, disc: 0.7, gap: 0,
+    veil: ['#e6edee', '#71859a'], cover: 0.62, streak: 0.35, disc: 0.7, gap: 0,
     ink: '#141a22', reed: '#44484a', plume: '#a3a196', wood: '#3c4246', land: '#7f919e', fog: 0.0042, mist: 1.0,
     exposure: 0.9, grade: { contrast: 1.1, saturation: 0.98, lift: '#040912', gain: '#f8fcff' },
   },
   {
     // rose pearl: the last flush inside a shell of cloud
-    zenith: '#8a90ac', mid: '#c8bfc9', low: '#f0d6cd', rim: '#f6e2d4', sun: '#ffe6cf', sunI: 0.8, az: [10, 17], el: [5, 7],
-    veil: ['#f4e2dd', '#a59fb4'], cover: 0.58, streak: 0.6, disc: 0.85, gap: 0,
+    zenith: '#959db2', mid: '#d3cccd', low: '#f3dfd2', rim: '#f9eadc', sun: '#ffe6cf', sunI: 0.8, az: [10, 17], el: [5, 7],
+    veil: ['#fdeee2', '#a09fb2'], cover: 0.6, streak: 0.6, disc: 0.85, gap: 0,
     ink: '#1b1822', reed: '#54453f', plume: '#c4a290', wood: '#46404a', land: '#8d8a9c', fog: 0.0022, mist: 0.5,
-    exposure: 0.9, grade: { contrast: 1.08, saturation: 1.04, lift: '#08060e', gain: '#fffaf8' },
+    exposure: 0.95, grade: { contrast: 1.08, saturation: 1.0, lift: '#08060e', gain: '#fffaf8' },
   },
   {
     // silver storm light: a lid of dark cloud and one bright gap along the horizon
@@ -89,7 +89,10 @@ function pearlSky(atmo, P, seed) {
         vec2 w = vec2(dsNoise(p * 0.9), dsNoise(p * 0.9 + 9.0)) - 0.5;
         float broad = dsFbm(p * vec2(0.55, 1.1) + w * 0.9);
         float comb = dsFbm(p * vec2(1.3, 6.5) + w * vec2(1.5, 5.0) + 20.0);
-        float n = mix(broad, broad * 0.55 + comb * 0.45, uVeil.y);
+        // ripples in the cloud, like sand after the tide, coming and going in patches
+        float rib = 0.5 + 0.5 * sin(dot(p, vec2(5.0, 17.0)) + 7.0 * broad + 5.0 * w.x);
+        float patchy = smoothstep(0.42, 0.68, dsNoise(p * vec2(0.8, 1.3) + 40.0));
+        float n = mix(broad, broad * 0.55 + comb * 0.45, uVeil.y) + 0.10 * (rib - 0.5) * patchy;
         float lo = 1.0 - uVeil.x;
         float c = smoothstep(lo - 0.02, lo + 0.34, n);
         // light comes through the thin parts, and more of it near the sun
@@ -100,11 +103,11 @@ function pearlSky(atmo, P, seed) {
         // the storm's lid ends in a ragged edge; under it the light pours in
         float edge = 0.115 + 0.05 * (dsNoise(vec2(atan(rd.x, -rd.z + 1e-4) * 5.0, 3.0 + uSeed)) - 0.5) + 0.018 * (dsFbm(p * vec2(0.8, 4.0)) - 0.5);
         float gap = uVeil.w * (1.0 - smoothstep(edge - 0.045, edge + 0.012, y));
-        col = mix(col, mix(uRim, uHorizon, smoothstep(0.0, 0.10, y)) * 1.12, gap);
+        col = mix(col, mix(uRim, uHorizon, smoothstep(0.0, 0.10, y)) * 1.2, gap);
 
         // a sun you could look at: a soft disc, dimmed by whatever drifts across it
         float veilSun = mix(1.0, 0.35, body * (1.0 - thin));
-        col += uSunColor * (0.16 * pow(sd, 18.0) + 0.24 * pow(sd, 120.0) + 0.35 * pow(sd, 900.0)) * mix(veilSun, 1.0, 0.4);
+        col += uSunColor * (0.16 * pow(sd, 18.0) + 0.16 * pow(sd, 90.0) + 0.22 * pow(sd, 500.0) + 0.3 * pow(sd, 3000.0)) * mix(veilSun, 1.0, 0.4) * (1.0 - 0.62 * uVeil.w);
         col += uSunColor * uVeil.z * 2.2 * smoothstep(0.99980, 0.99989, dot(rd, uSunDir)) * veilSun;
         gl_FragColor = vec4(col, 1.0);
       }`,
@@ -135,6 +138,7 @@ const FLOCK_GLSL = /* glsl */ `
   uniform vec3 uSpan;               // half sizes before folding
   uniform vec4 uWaveK[${WAVES}];    // direction the wave runs times its frequency, and its pace
   uniform vec4 uWaveD[${WAVES}];    // push (across the wave, so it only shears), and its phase
+  uniform vec2 uTilt;               // cosine and sine of the disc's lean towards the viewer
   uniform vec4 uPinch;              // where along the flock, how far the halves part, how tight the waist, lift
 
   // a: x = angle, y = radius, z = height in the sheet, w = seed
@@ -145,6 +149,7 @@ const FLOCK_GLSL = /* glsl */ `
     vec3 p = vec3(ca * a.y, a.z, sa * a.y);
     p.y += 0.42 * sin(ang * 2.0 + t * 0.11) * a.y * a.y + 0.22 * sin(ang * 3.0 - t * 0.17 + 1.0) * a.y;
     p *= uSpan;
+    p.yz = vec2(p.y * uTilt.x - p.z * uTilt.y, p.y * uTilt.y + p.z * uTilt.x);
     for (int i = 0; i < ${WAVES}; i++) {
       p += uWaveD[i].xyz * sin(dot(uWaveK[i].xyz, p) + uWaveK[i].w * t + uWaveD[i].w);
     }
@@ -160,26 +165,26 @@ const FLOCK_GLSL = /* glsl */ `
     return p;
   }`;
 
-function createFlock(atmo, P, rng, { count, span }) {
+function createFlock(atmo, P, rng, camera, { count, span, near = false, folds = 1 }) {
   // nose along +z, wings along x; aWing = how far out along the wing (it flaps by that much)
   const verts = [
-    [0, 0, 0.5], [-0.11, 0.02, 0.1], [0.11, 0.02, 0.1], [0, 0, -0.52], // body and tail
-    [-0.09, 0.02, 0.24], [-0.08, 0.02, -0.13], [-0.52, 0, 0.12], [-1, 0, -0.2], // left wing
-    [0.09, 0.02, 0.24], [0.08, 0.02, -0.13], [0.52, 0, 0.12], [1, 0, -0.2],
+    [0, 0, 0.5], [-0.11, 0.02, 0.08], [0.11, 0.02, 0.08], [0, 0, -0.52], // body and tail
+    [-0.08, 0.02, 0.25], [-0.08, 0.02, -0.16], [-1, 0, -0.16], [0.08, 0.02, 0.25], [0.08, 0.02, -0.16], [1, 0, -0.16],
+    [-0.52, 0, 0.14], [0.52, 0, 0.14], // wrists, only drawn on birds close enough to show them
   ];
-  const index = [0, 1, 2, 1, 3, 2, 4, 6, 5, 6, 7, 5, 8, 9, 10, 10, 9, 11];
+  const index = near ? [0, 1, 2, 1, 3, 2, 4, 10, 5, 10, 6, 5, 7, 8, 11, 11, 8, 9] : [0, 1, 2, 1, 3, 2, 4, 6, 5, 7, 8, 9];
   const geometry = new THREE.InstancedBufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(verts.flat(), 3));
   geometry.setIndex(index);
   const place = new Float32Array(count * 4);
   for (let i = 0; i < count; i++) {
     // two thirds fly in a thin, dense sheet; the rest fill a loose cloud round it
-    const sheet = rng.next() < 0.68;
+    const sheet = rng.next() < 0.62;
     const r = Math.pow(rng.next(), sheet ? 0.56 : 0.72);
     const g = (rng.next() + rng.next() + rng.next() - 1.5) * 1.15;
     place[i * 4] = rng.next() * 6.28319;
     place[i * 4 + 1] = r * (sheet ? 1 : 0.94);
-    place[i * 4 + 2] = g * (sheet ? 0.13 : 0.85 * (1.05 - r));
+    place[i * 4 + 2] = g * (sheet ? 0.15 : 1.0 * (1.08 - r));
     place[i * 4 + 3] = rng.next();
   }
   geometry.setAttribute('aPlace', new THREE.InstancedBufferAttribute(place, 4));
@@ -189,7 +194,7 @@ function createFlock(atmo, P, rng, { count, span }) {
   const K = [];
   const D = [];
   const lengths = [230, 150, 104, 74, 50, 34, 22, 14];
-  const pushes = [24, 19, 13, 9.5, 6.4, 4.0, 2.2, 1.1];
+  const pushes = [15, 14, 12, 9.5, 7.2, 4.6, 2.5, 1.2];
   const k = new THREE.Vector3();
   const d = new THREE.Vector3();
   for (let i = 0; i < WAVES; i++) {
@@ -200,8 +205,8 @@ function createFlock(atmo, P, rng, { count, span }) {
     d.addScaledVector(k, -d.dot(k)).normalize();
     const f = (Math.PI * 2) / lengths[i];
     K.push(new THREE.Vector4(k.x * f, k.y * f, k.z * f, rng.sign() * lerp(0.11, 0.62, i / (WAVES - 1)) * rng.range(0.85, 1.15)));
-    const s = Math.min(span.x / 62, 1);
-    D.push(new THREE.Vector4(d.x * pushes[i] * s, d.y * pushes[i], d.z * pushes[i], rng.range(0, 6.28)));
+    const s = Math.min(span.x / 62, 1) * folds;
+    D.push(new THREE.Vector4(d.x * pushes[i] * s, d.y * pushes[i] * folds, d.z * pushes[i] * folds, rng.range(0, 6.28)));
   }
 
   const uniforms = {
@@ -212,8 +217,10 @@ function createFlock(atmo, P, rng, { count, span }) {
     uWaveK: { value: K },
     uWaveD: { value: D },
     uPinch: { value: new THREE.Vector4() },
+    uTilt: { value: new THREE.Vector2(1, 0) },
+    uFloor: { value: 9 },
     uInk: { value: new THREE.Color(P.ink) },
-    uSize: { value: 0.42 },
+    uSize: { value: 0.44 },
     uPx: { value: 600 },
   };
   const material = new THREE.ShaderMaterial({
@@ -225,6 +232,7 @@ function createFlock(atmo, P, rng, { count, span }) {
       attribute vec4 aPlace;
       uniform float uSize;
       uniform float uPx;
+      uniform float uFloor;
       varying float vCover;
       varying vec3 vViewPos;
       void main() {
@@ -242,6 +250,9 @@ function createFlock(atmo, P, rng, { count, span }) {
         float dark = w1 * w1 * w1 * w1 + 0.6 * w2 * w2 * w2 * w2 * w2;
 
         vec3 world = uCentre + here;
+        // birds skimming the marsh level out above the reeds instead of diving through them
+        float low = world.y - uFloor;
+        world.y = uFloor + 0.5 * (low + sqrt(low * low + 60.0));
         vec3 toCam = cameraPosition - world;
         float dist = max(length(toCam), 1.0);
         toCam /= dist;
@@ -285,10 +296,10 @@ function createFlock(atmo, P, rng, { count, span }) {
   mesh.frustumCulled = false;
   mesh.renderOrder = 1010;
   // the water needs only a third of the birds, drawn a little larger, to show the same cloud
-  mesh.onBeforeRender = (renderer, scene, camera) => {
-    const mirror = !camera.userData.main;
-    geometry.instanceCount = mirror ? Math.floor(count * 0.36) : count;
-    uniforms.uSize.value = mirror ? 0.66 : 0.42;
+  mesh.onBeforeRender = (renderer, scene, viewer) => {
+    const mirror = viewer !== camera;
+    geometry.instanceCount = mirror ? Math.floor(count * 0.34) : count;
+    uniforms.uSize.value = mirror ? 0.70 : 0.44;
     material.uniformsNeedUpdate = true;
   };
   return { mesh, uniforms };
@@ -340,21 +351,22 @@ function heroReed(rng) {
       const t = k / 5;
       pts.push([bow * y * y + side * Math.cos(az) * l * (0.35 * t + 0.6 * t * t * (1 - 0.25 * droop * t)), y + l * (0.95 * t - droop * 0.72 * t * t), Math.sin(az) * l * t]);
     }
-    R.ribbon(pts, (t) => 0.0078 * Math.sin(Math.PI * Math.min(0.12 + t * 0.88, 1)) + 0.0004, 1, 0.5);
+    R.ribbon(pts, (t) => 0.0062 * Math.sin(Math.PI * Math.min(0.12 + t * 0.88, 1)) + 0.0004, 1, 0.5);
   }
-  // the plume: fine branches that leave the stem, arch over and hang to the lee side
-  for (let i = 0; i < 46; i++) {
-    const u = Math.pow(rng.next(), 0.8);
-    const y = 0.80 + 0.2 * u;
-    const l = (0.052 + 0.085 * (1 - u)) * rng.range(0.7, 1.25);
-    const az = rng.range(-1.5, 1.5);
+  // the plume: dozens of hair-thin branches that leave the stem, arch over and hang to the lee side
+  for (let i = 0; i < 92; i++) {
+    const u = Math.pow(rng.next(), 0.75);
+    const y = 0.79 + 0.21 * u;
+    const l = (0.03 + 0.1 * Math.pow(1 - u, 0.7) * Math.min(1, u * 6 + 0.35)) * rng.range(0.55, 1.3);
+    const az = rng.range(-2.4, 2.4);
     const lee = 0.5 + 0.5 * Math.cos(az);
+    const hang = rng.range(0.35, 0.85);
     const pts = [];
     for (let k = 0; k <= 3; k++) {
       const t = k / 3;
-      pts.push([bow * y * y + l * t * (Math.cos(az) * 0.42 + 0.34 * lee * t), y + l * (0.85 * t - 0.62 * t * t * (0.6 + lee)), Math.sin(az) * l * 0.5 * t]);
+      pts.push([bow * y * y + l * (t * Math.cos(az) * 0.36 + 0.3 * t * t * (0.3 + lee)), y + l * (0.95 * t - hang * t * t * (0.7 + lee)), Math.sin(az) * l * 0.4 * t]);
     }
-    R.ribbon(pts, (t) => 0.0030 * (0.4 + 1.3 * t) * (1.15 - t), 2, 1);
+    R.ribbon(pts, (t) => 0.0021 * (0.35 + 1.5 * t) * (1.12 - t), 2, 1);
   }
   return R.geometry();
 }
@@ -409,8 +421,10 @@ function plantReeds(geometry, spots, atmo, P, sun, sky) {
       varying vec3 vViewPos;
       varying vec3 vRay;
       varying vec4 vInfo;
+      varying float vShade;
       void main() {
         float h = aRoot.w;
+        vShade = dsHash12(floor(position.xy * vec2(37.0, 53.0)) + aForm.w * 91.0);
         vec3 q = position * h;
         q.xz = mat2(aForm.x, aForm.y, -aForm.y, aForm.x) * q.xz;
         // a breath of wind crossing the marsh, then each stem's own slow swing
@@ -451,9 +465,12 @@ function plantReeds(geometry, spots, atmo, P, sun, sky) {
       varying vec3 vViewPos;
       varying vec3 vRay;
       varying vec4 vInfo;
+      varying float vShade;
       void main() {
         bool plume = vInfo.x > 1.5;
-        vec3 col = plume ? uPlume : uStraw * (vInfo.x > 0.5 ? 1.15 : 0.9);
+        float across = abs(vInfo.w);
+        vec3 col = plume ? uPlume * (0.62 + 0.7 * vShade) : uStraw * (vInfo.x > 0.5 ? 0.75 + 0.75 * vShade : 0.9);
+        if (vInfo.x > 0.5 && !plume) col *= mix(0.55, 1.0, smoothstep(0.0, 0.25, across)); // the midrib
         float deep = 0.25 + 0.75 * smoothstep(0.0, 0.7, vInfo.y);
         float along = max(dot(vRay, uSunDir), 0.0);
         float through = along * along * along;
@@ -566,15 +583,23 @@ function buildJetty(B, rng, P, flip) {
 // A cormorant holding its wings out to dry.
 function buildCormorant(B, x, y, z, turn) {
   const ink = lin('#15161a');
-  B.at(x, y, z, turn, -0.28, 0);
-  B.lathe(0, 0.02, 0, [[0.02, 0], [0.085, 0.08], [0.1, 0.2], [0.07, 0.34], [0.035, 0.44], [0.027, 0.56], [0.036, 0.62], [0.02, 0.67], [0, 0.68]], 7, ink, 2);
-  B.rod([[0, 0.64, 0], [0, 0.655, -0.13]], 0.011, lin('#6a5a34'), 2);
-  B.quad([-0.05, 0.1, 0.05], [0.05, 0.1, 0.05], [0.04, -0.14, 0.14], [-0.04, -0.14, 0.14], ink, 2);
+  B.at(x, y, z, turn);
+  // upright body, then a long S of a neck with the bill tipped up
+  B.rod([[0, 0.02, 0.05], [0, 0.16, 0.03], [0, 0.32, 0]], 0.075, ink, 2, 0, 8);
+  B.rod([[0, 0.34, 0], [0, 0.46, 0.035], [0, 0.56, 0.01], [0, 0.63, -0.03]], 0.027, ink, 2, 0, 6);
+  B.rod([[0, 0.62, -0.02], [0, 0.645, -0.075]], 0.032, ink, 2, 0, 6);
+  B.rod([[0, 0.645, -0.08], [0, 0.675, -0.19]], 0.011, lin('#6a5a34'), 2);
+  B.quad([-0.045, 0.1, 0.06], [0.045, 0.1, 0.06], [0.06, -0.2, 0.13], [-0.06, -0.2, 0.13], ink, 2);
   for (const s of [-1, 1]) {
-    // arm out and up, forearm hanging a little, ragged trailing feathers
-    const top = [[0.06, 0.36], [0.24, 0.43], [0.44, 0.36], [0.5, 0.24]];
-    const low = [[0.05, 0.16], [0.2, 0.1], [0.34, 0.05], [0.45, 0.1]];
-    for (let i = 0; i < 3; i++) B.quad([s * low[i][0], low[i][1], 0.02], [s * low[i + 1][0], low[i + 1][1], 0.03], [s * top[i + 1][0], top[i + 1][1], 0], [s * top[i][0], top[i][1], 0], ink, 2);
+    // the arm rises to the wrist, the hand drops away from it, and the flight feathers hang apart
+    const arm = [[0.05, 0.33], [0.2, 0.42], [0.36, 0.45], [0.47, 0.38], [0.55, 0.24]];
+    const hem = [[0.06, 0.2], [0.17, 0.2], [0.28, 0.17], [0.4, 0.13], [0.53, 0.1]];
+    for (let i = 0; i < 4; i++) {
+      const p = (q, d) => [s * q[0], q[1], d];
+      const mid = (q, r, t) => [q[0] + (r[0] - q[0]) * t, q[1] + (r[1] - q[1]) * t];
+      B.quad(p(hem[i], 0.02), p(mid(hem[i], hem[i + 1], 0.8), 0.02), p(arm[i + 1], 0), p(arm[i], 0), ink, 2);
+      B.quad(p(mid(hem[i], hem[i + 1], 0.8), 0.02), p(mid(hem[i + 1], arm[i + 1], 0.25), 0.02), p(arm[i + 1], 0), p(arm[i + 1], 0), ink, 2);
+    }
   }
   B.home();
 }
@@ -657,15 +682,15 @@ function createShore(atmo, P, { radius, base, tall, seed, tint }) {
         float land = uShape.x * (0.4 + 1.2 * dsNoise(vec2(s * 0.004, uShape.z)));
         // woods and single trees: round crowns, frayed into twigs at the edge
         float wood = smoothstep(0.42, 0.66, dsNoise(vec2(s * 0.007, uShape.z + 5.0)));
-        float x = s / 13.0;
+        float x = s / 11.0 + 0.6 * dsNoise(vec2(s * 0.03, uShape.z + 13.0));
         float id = floor(x);
         float f = fract(x) - 0.5;
         float r = dsHash12(vec2(id, uShape.z));
-        float crown = sqrt(max(1.0 - f * f * 3.4, 0.0)) * (0.55 + 0.6 * r);
-        float solo = step(0.86, dsHash12(vec2(id, uShape.z + 2.0)));
+        float crown = sqrt(max(1.0 - f * f * 3.4, 0.0)) * (0.25 + 0.95 * r * r);
+        float solo = step(0.90, dsHash12(vec2(id, uShape.z + 2.0)));
         float px = max(fwidth(vWorld.y), 1e-3);
         float twig = (dsNoise(vec2(s * 0.9, vWorld.y * 0.9)) - 0.5) * 3.4 + (dsNoise(vec2(s * 2.6, vWorld.y * 2.6)) - 0.5) * 2.0;
-        float trees = uShape.y * crown * max(wood, solo) + uShape.y * 0.35 * wood * dsNoise(vec2(s * 0.05, uShape.z + 9.0));
+        float trees = uShape.y * crown * max(wood, solo) + uShape.y * 0.55 * wood * dsNoise(vec2(s * 0.05, uShape.z + 9.0));
         float top = land + trees + twig * smoothstep(1.0, 4.0, trees);
         float a = smoothstep(-px, px, top - vWorld.y);
         if (a < 0.01) discard;
@@ -800,7 +825,6 @@ export default {
     const flip = rng.sign();
     const sunDir = sunDirection(rng.range(...P.az) * flip, rng.range(...P.el));
     const narrow = clamp((1.15 - camera.aspect) / 0.6, 0, 1);
-    camera.userData.main = true;
 
     atmo.set({
       zenith: P.zenith, horizon: P.low, ground: P.land, skyCurve: 0.5,
@@ -829,7 +853,7 @@ export default {
       const q = perch[Math.floor(rng.next() * perch.length)];
       buildCormorant(B, q[0], q[1] + 0.02, q[2], rng.range(-0.5, 0.5));
     }
-    const mill = [flip * lerp(74, 24, narrow), -152];
+    const mill = [flip * lerp(53, 24, narrow), -150];
     buildWindpump(B, rng, P, mill[0], mill[1], -flip * 0.45);
     const solids = new THREE.Mesh(B.geometry(), solidMaterial(atmo, sun, sky));
     scene.add(solids);
@@ -842,7 +866,7 @@ export default {
       [s(9.5), -15, 4.2, 2.2, 1.0], [s(-15), -24, 5.5, 2.6, 1.0], [s(20), -30, 7, 3, 1.0],
     ];
     const spots = [];
-    const tufts = LITE ? 1500 : 2300;
+    const tufts = LITE ? 1000 : 1500;
     const weight = beds.map(([, z, a, b]) => Math.sqrt(a * b) * (0.35 + 26 / (20 - z)));
     const total = weight.reduce((a, b) => a + b, 0);
     beds.forEach(([x, z, a, b, h], i) => {
@@ -860,12 +884,12 @@ export default {
     // a few tall ones right in front of you, framing the view from both sides
     const groups = [[], []];
     const half = Math.tan(24 * DEG) * camera.aspect;
-    for (let i = 0; i < 64; i++) {
+    for (let i = 0; i < 44; i++) {
       const d = rng.range(2.6, 6.2);
       const side = rng.next() < 0.62 ? -flip : flip;
       const edge = half * d;
-      const x = side * (edge * rng.range(0.66, 1.12) + 0.05);
-      groups[i % 2].push({ x: x * (rng.next() < 0.12 ? 0.72 : 1), y: -0.1, z: 1.5 - d, h: rng.range(1.75, 2.75) * (0.82 + 0.05 * d), turn: rng.range(-0.6, 0.6) + (rng.next() < 0.2 ? Math.PI : 0), shade: rng.range(0.6, 1), seed: rng.next() });
+      const x = side * (edge * rng.range(0.72, 1.12) + 0.05);
+      groups[i % 2].push({ x: x * (rng.next() < 0.12 ? 0.72 : 1), y: -0.1, z: 1.5 - d, h: rng.range(1.55, 2.6) * (0.82 + 0.05 * d), turn: rng.range(-0.6, 0.6) + (rng.next() < 0.2 ? Math.PI : 0), shade: rng.range(0.6, 1), seed: rng.next() });
     }
     const heroes = groups.map((g) => plantReeds(heroReed(rng), g, atmo, P, sun, sky));
     for (const h of heroes) scene.add(h.mesh);
@@ -873,16 +897,24 @@ export default {
     if (P.mist > 0) scene.add(createMist(atmo, P));
 
     // ---- the flock
-    const span = new THREE.Vector3(lerp(66, 34, narrow), lerp(13, 19, narrow), 30);
-    const flock = createFlock(atmo, P, rng, { count: LITE ? 26000 : 46000, span });
-    scene.add(flock.mesh);
     const ph = [0, 1, 2, 3, 4, 5].map(() => rng.range(0, 6.28));
-    const wide = lerp(1, 0.3, narrow);
+    const span = new THREE.Vector3(lerp(60, 31, narrow), lerp(19, 21, narrow), lerp(36, 40, narrow));
+    const flock = createFlock(atmo, P, rng, camera, { count: LITE ? 32000 : 58000, span });
+    scene.add(flock.mesh);
+    // a late party, close enough to see each bird beat its wings, hurrying across to join the others
+    const party = createFlock(atmo, P, rng, camera, { count: 240, span: new THREE.Vector3(15, 2.6, 9), near: true, folds: 0.16 });
+    party.uniforms.uFloor.value = 4;
+    scene.add(party.mesh);
+    const partyAt = (t, out) => {
+      const u = ((((t + 14 + ph[1] * 3) % 96) + 96) % 96) / 34; // across in half a minute, then a long gap
+      return out.set(flip * (78 - 150 * u) * lerp(1, 0.6, narrow), 15 + 20 * u + Math.sin(u * 5) * 2, -58 - 60 * u * u);
+    };
+        const wide = lerp(1, 0.3, narrow);
     const centreAt = (t, out) =>
       out.set(
         (Math.sin(t * 0.043 + ph[0]) * 26 + Math.sin(t * 0.101 + ph[1]) * 9) * wide - flip * 10 * wide,
-        lerp(50, 64, narrow) + Math.sin(t * 0.057 + ph[2]) * 8 + Math.sin(t * 0.13 + ph[3]) * 3,
-        -205 + Math.sin(t * 0.037 + ph[4]) * 24,
+        lerp(53, 66, narrow) + Math.sin(t * 0.057 + ph[2]) * 8 + Math.sin(t * 0.13 + ph[3]) * 3,
+        -182 + Math.sin(t * 0.037 + ph[4]) * 24,
       );
     const c0 = new THREE.Vector3();
     const c1 = new THREE.Vector3();
@@ -915,13 +947,18 @@ export default {
 
     addUpdater((t, cam, h) => {
       const px = h / (2 * Math.tan((cam.fov * DEG) / 2));
-      for (const u of [flock.uniforms, bedMesh.uniforms, ...heroes.map((x) => x.uniforms)]) u.uPx.value = px;
+      for (const u of [flock.uniforms, party.uniforms, bedMesh.uniforms, ...heroes.map((x) => x.uniforms)]) u.uPx.value = px;
       centreAt(t, c0);
       centreAt(t + 0.2, c1);
       flock.uniforms.uCentre.value.copy(c0);
       flock.uniforms.uCentreVel.value.subVectors(c1, c0).multiplyScalar(5);
       const part = Math.pow(0.5 + 0.5 * Math.sin(t * 0.061 + ph[5]), 3);
       flock.uniforms.uPinch.value.set(Math.sin(t * 0.047 + ph[2]) * 24 * wide, part * 24 * wide, 0.25 + part * 0.5, Math.sin(t * 0.071 + ph[3]) * 9);
+      // the whole body rolls slowly, from almost edge-on to a wide open veil
+      const tilt = 0.80 + 0.36 * Math.sin(t * 0.052 + ph[4]);
+      flock.uniforms.uTilt.value.set(Math.cos(tilt), Math.sin(tilt));
+      partyAt(t, party.uniforms.uCentre.value);
+      partyAt(t + 0.2, party.uniforms.uCentreVel.value).sub(party.uniforms.uCentre.value).multiplyScalar(5);
       // rings on the water where something rises, one after another
       rings.forEach((r, i) => {
         const period = 9 + i * 2.3;
@@ -934,7 +971,7 @@ export default {
     });
 
     return {
-      post: { exposure: P.exposure, bloom: [0.14, 0.6, 1.1], vignette: 0.28, grade: P.grade },
+      post: { exposure: P.exposure, bloom: [0.14, 0.6, 1.1], vignette: 0.2, grade: P.grade },
       cameraAt(t, pos, target) {
         const x = Math.sin(t * 0.021) * 0.8;
         pos.set(x, 1.75 + Math.sin(t * 0.033) * 0.12, 1.5 + Math.sin(t * 0.017) * 0.3);
