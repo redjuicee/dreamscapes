@@ -25,6 +25,8 @@ import eventHorizon from './eventHorizon.js';
 import orbitDawn from './orbitDawn.js';
 import worldTree from './worldTree.js';
 import harbourLights from './harbourLights.js';
+import neonAlley from './neonAlley.js';
+import calderaTown from './calderaTown.js';
 import stormFront from './stormFront.js';
 import jellyfishBloom from './jellyfishBloom.js';
 import balloonMorning from './balloonMorning.js';
@@ -58,6 +60,8 @@ export const SCENES = [
   orbitDawn,
   worldTree,
   harbourLights,
+  neonAlley,
+  calderaTown,
   stormFront,
   jellyfishBloom,
   balloonMorning,
