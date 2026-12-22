@@ -13,28 +13,28 @@ const WIDE = Math.tan((62 * Math.PI) / 180); // how much of the world the drops 
 const MOODS = [
   {
     // green and gold, first light
-    high: lin('#cfe3b4', 0.78), low: lin('#ffe9ae', 1.05), tree: lin('#7fa04a', 0.6), far: lin('#dccf62', 0.85), near: lin('#3f7a24', 0.62), bloom: lin('#ff9fb4', 0.9), deep: lin('#1d4a1c', 0.5),
+    high: lin('#bcd79a', 0.55), low: lin('#ffe6a0', 0.75), tree: lin('#5d8f34', 0.42), far: lin('#c8c34e', 0.5), near: lin('#3c7d22', 0.42), bloom: lin('#ff8fa8', 0.6), deep: lin('#1a4a1a', 0.4),
     sun: lin('#ffdf9a', 1.0), sunAt: [0.3, 0.17], blade: lin('#6fae2c', 0.9), dry: lin('#d9b45c', 0.9), thread: lin('#fff4d8', 1.0),
     discs: [['#ffe9a8', 1.25], ['#fff6d6', 1.35], ['#d8ec7e', 0.95], ['#8fd06a', 0.75], ['#ffb3c0', 1.0], ['#ffc978', 1.1]], ice: 0,
     post: { exposure: 1.0, bloom: [0.4, 0.7, 0.9], vignette: 0.28, grade: { contrast: 1.07, saturation: 1.14, lift: '#050803', gain: '#fffdf6' } },
   },
   {
     // heather
-    high: lin('#d9c6ea', 0.85), low: lin('#ffd9cf', 1.05), tree: lin('#8a7fae', 0.65), far: lin('#f0a6bd', 0.85), near: lin('#8c4f8a', 0.6), bloom: lin('#ff86b8', 0.95), deep: lin('#2f4a34', 0.5),
+    high: lin('#cdb8ea', 0.6), low: lin('#ffc9bd', 0.8), tree: lin('#7c6aa0', 0.42), far: lin('#ea86a8', 0.5), near: lin('#8f4a86', 0.42), bloom: lin('#ff6fa8', 0.62), deep: lin('#30503a', 0.4),
     sun: lin('#ffd2b4', 1.0), sunAt: [0.26, 0.2], blade: lin('#7da04c', 0.85), dry: lin('#dba58e', 0.9), thread: lin('#fff0f2', 1.0),
     discs: [['#ff9cc4', 1.05], ['#ffd6de', 1.3], ['#d49af0', 0.9], ['#ffc9a6', 1.15], ['#b6d088', 0.8], ['#ffffff', 1.1]], ice: 0,
     post: { exposure: 1.0, bloom: [0.42, 0.7, 0.9], vignette: 0.28, grade: { contrast: 1.06, saturation: 1.12, lift: '#080409', gain: '#fffcfc' } },
   },
   {
     // blue frost
-    high: lin('#a9cdf0', 0.85), low: lin('#fbeedd', 1.0), tree: lin('#6f93b8', 0.7), far: lin('#cfe2f2', 0.85), near: lin('#5686b4', 0.62), bloom: lin('#f6d3d8', 0.9), deep: lin('#23476e', 0.55),
+    high: lin('#9cc4f0', 0.6), low: lin('#ffe8cf', 0.78), tree: lin('#4f7cab', 0.42), far: lin('#a9cbe8', 0.52), near: lin('#437ab4', 0.44), bloom: lin('#f2bfcc', 0.6), deep: lin('#1f4672', 0.42),
     sun: lin('#ffe6c4', 0.95), sunAt: [0.28, 0.15], blade: lin('#7fae9e', 0.8), dry: lin('#cdbfa8', 0.85), thread: lin('#f2f8ff', 1.25),
     discs: [['#d9ecff', 1.2], ['#ffffff', 1.3], ['#9cc6f0', 0.85], ['#ffe2c0', 1.15], ['#b9e2ea', 0.9], ['#f3cfdc', 0.85]], ice: 1,
     post: { exposure: 1.0, bloom: [0.4, 0.7, 0.92], vignette: 0.28, grade: { contrast: 1.07, saturation: 1.12, lift: '#03060c', gain: '#fcfeff' } },
   },
   {
     // after rain: silver light on red leaves
-    high: lin('#dfe6ea', 0.95), low: lin('#fff3e2', 1.1), tree: lin('#b8683c', 0.75), far: lin('#ea9a4c', 0.85), near: lin('#a83420', 0.62), bloom: lin('#ffc85a', 0.95), deep: lin('#4a1a16', 0.55),
+    high: lin('#dbe4ea', 0.66), low: lin('#fff0dc', 0.85), tree: lin('#c4582c', 0.44), far: lin('#ee8a34', 0.52), near: lin('#b0321c', 0.42), bloom: lin('#ffb93e', 0.62), deep: lin('#4a1a16', 0.42),
     sun: lin('#fff2dc', 1.0), sunAt: [0.27, 0.24], blade: lin('#93a03a', 0.85), dry: lin('#d8954a', 0.9), thread: lin('#ffffff', 1.05),
     discs: [['#ffb45e', 1.1], ['#fff2dc', 1.3], ['#f0683c', 0.95], ['#ffd98a', 1.15], ['#c7452c', 0.8], ['#dfeaf0', 1.05]], ice: 0,
     post: { exposure: 1.0, bloom: [0.4, 0.7, 0.92], vignette: 0.3, grade: { contrast: 1.07, saturation: 1.1, lift: '#070404', gain: '#fffefc' } },
@@ -70,7 +70,10 @@ vec3 sway(vec3 p) {
 }
 
 // Size of the blur circle for something this far off, in its own units; never under a pixel.
-float blurAt(float d) { return max(abs(d - uFocus) / uFocus * 0.2 * min(d, 14.0) * 0.1, uPixel * d * 0.75); }
+float blurAt(float d) {
+  float x = abs(d - uFocus) / uFocus;
+  return max(1.15 * x * x / (x + 0.5), uPixel * d * 0.75);
+}
 `;
 
 const MEADOW = /* glsl */ `
@@ -88,9 +91,10 @@ vec3 meadow(vec2 p) {
   vec3 sky = mix(uLow, uHigh, smoothstep(0.0, 0.75, p.y + 0.08));
   sky *= 0.93 + 0.2 * dsNoise(p * 2.3 + 4.0);
   // trees along the far edge of the field
-  float top = 0.05 + 0.13 * dsNoise(vec2(p.x * 2.1 + 3.0, 1.0)) + 0.05 * dsNoise(vec2(p.x * 6.0, 4.0)) + k * 0.045 * dsNoise(vec2(p.x * 24.0, 9.0)) + k * 0.02 * dsNoise(p * 60.0);
-  float soft = mix(0.09, 0.008, k);
-  vec3 tree = uTree * (0.75 + 0.5 * dsNoise(p * vec2(5.0, 7.0))) + uLow * 0.16;
+  float top = 0.2 + 0.26 * dsNoise(vec2(p.x * 2.1 + 3.0, 1.0)) + 0.08 * dsNoise(vec2(p.x * 6.0, 4.0)) + k * 0.06 * dsNoise(vec2(p.x * 24.0, 9.0)) + k * 0.03 * dsNoise(p * 60.0);
+  top -= 0.12 * exp(-ds.x * ds.x * 16.0);
+  float soft = mix(0.13, 0.008, k);
+  vec3 tree = uTree * (0.45 + 1.0 * dsNoise(p * vec2(4.0, 5.0)) * dsNoise(p * vec2(7.0, 9.0) + 5.0) * 2.0) + uLow * 0.05;
   vec3 c = mix(tree, sky, smoothstep(top - soft, top + soft, p.y));
   // the field, running from gold into deep green underfoot
   float h = -0.09 + 0.03 * sin(p.x * 1.7 + 1.0);
@@ -111,9 +115,9 @@ vec3 meadow(vec2 p) {
   float s2 = mix(0.07, 0.006, k);
   c = mix(c, field, 1.0 - smoothstep(h - s2, h + s2, p.y));
   // sunlight spilling over everything near the sun
-  c += uSunCol * (0.55 * exp(-sd * sd * 7.0) + 0.34 * exp(-sd * 2.6));
-  c += uSunCol * mix(1.6 * exp(-sd * sd * 170.0), 9.0 * (1.0 - smoothstep(0.035, 0.07, sd)), k);
-  c += uSunCol * 0.2 * exp(-abs(p.y - h) * 7.0) * exp(-abs(ds.x) * 1.1);
+  c += uSunCol * (0.5 * exp(-sd * sd * 26.0) + 0.3 * exp(-sd * 4.2));
+  c += uSunCol * mix(1.3 * exp(-sd * sd * 260.0), 9.0 * (1.0 - smoothstep(0.035, 0.07, sd)), k);
+  c += uSunCol * 0.13 * exp(-abs(p.y - h) * 9.0) * exp(-abs(ds.x) * 1.3);
   return c;
 }
 `;
@@ -467,7 +471,7 @@ export default {
       const c = lin(...rng.pick(P.discs));
       const lum = rng.range(0.35, 1) * (nearSun ? 1.15 : 0.9);
       spot.set([x * 72, y * 72, FAR - rng.range(0, 8), 1.0 + big * 5.2], i * 4);
-      tint.set([c[0] * lum, c[1] * lum, c[2] * lum, lerp(0.62, 0.2, big) * rng.range(0.5, 1)], i * 4);
+      tint.set([c[0] * lum, c[1] * lum, c[2] * lum, lerp(0.8, 0.34, big) * rng.range(0.5, 1)], i * 4);
       form.set([rng.next() < 0.4 ? blades6 : 0, rng.range(0, 6), rng.next(), rng.range(0.03, 0.11)], i * 4);
     }
     const lights = (small) => {
@@ -662,8 +666,8 @@ export default {
     };
     const taper = (w) => (u) => w * Math.min(1, 0.55 + u * 1.6) * Math.max(1 - u ** 3.2, 0.02);
     const mixc = (a, b, t, k = 1) => a.map((x, i) => lerp(x, b[i], t) * k);
-    for (let i = 0; i < 46; i++) {
-      const z = -rng.range(3, 17);
+    for (let i = 0; i < 26; i++) {
+      const z = -rng.range(2.5, 13);
       const x = rng.range(-1, 1) * (9 - z) * 0.95;
       const h = rng.range(-2.5, 3.6) - z * 0.08;
       const bend = rng.range(-2.4, 2.4);
@@ -705,7 +709,7 @@ export default {
     const low = curve([-2.2, -10, -0.2], [-1.6, -5.2, -0.1], [2.4, -4.85, 0.6], 18);
     held.add(low, taper(0.2), mixc(leaf, P.near, 0.3), 0);
     // the arching blade with the great drops
-    const arch = curve([9.6, 1.0, 1.4], [6.6, 6.7, 0.9], TIP, 34);
+    const arch = curve([9.6, 1.0, 1.4], [6.7, 5.9, 0.9], TIP, 34);
     held.add(arch, (u) => 0.36 * Math.max(1 - u ** 2.6, 0.02) + 0.03, leaf, 0);
     for (let i = 3; i < 33; i++) {
       // fine dew along both of its edges
@@ -797,8 +801,8 @@ export default {
     };
 
     // ---- bodies: spider and ladybird
-    const perch = arch[13];
-    const next = arch[14];
+    const perch = arch[18];
+    const next = arch[19];
     const tilt = Math.atan2(next[1] - perch[1], next[0] - perch[0]);
     const bodies = critters(uniforms, [
       { p: [hx, hy - 0.16, hz + 0.05], s: [0.105, 0.125], a: 0, kind: 0, color: shell },
@@ -808,7 +812,6 @@ export default {
     bodies.renderOrder = 8;
     scene.add(bodies);
 
-    // threads and beads must not be drawn over by the sky, which main.js paints last
     const clear = new THREE.Color();
     let count = 0;
     inside.children[0].renderOrder = 0;
