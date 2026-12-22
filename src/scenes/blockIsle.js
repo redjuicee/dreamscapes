@@ -9,11 +9,11 @@ import { clamp, lerp, lin, smoothstep, sunDirection } from '../util.js';
 // is one mesh with a sun shadow map drawn once.
 const MOODS = {
   spring: {
-    zenith: '#2f7ee8', horizon: '#c4e2ff', ground: '#7ab4ee', skyCurve: 0.7, sunAz: 42, sunEl: 42,
+    zenith: '#2470e0', horizon: '#9ccaf8', ground: '#5c9ee8', skyCurve: 0.62, sunAz: 42, sunEl: 42,
     sun: '#fff2dc', sunK: 2.3, sky: ['#a8ccf8', 0.62], bounce: ['#d8f0c0', 0.12], glow: [0.35, 10, 40, 0.7], horizonGlow: 0.1,
     grass: '#6cc04a', grass2: '#8ad45a', dirt: '#a8744a', stone: ['#a8a49c', '#8e8a84', '#c0b8a8'], sand: '#e8d6a0',
     leaves: [['#4caa3c', '#5ec048'], ['#f2a8c0', '#f8c4d4'], ['#3e9a44', '#58b452']], wood: '#8a5a36', plank: '#f2e2c4', roof: '#e0604a',
-    water: '#4ab4f0', wool: '#fbf6ec', cloud: '#ffffff', sea: '#ffffff', snow: 0, night: 0, exposure: 0.78, flowers: 1,
+    water: '#4ab4f0', wool: '#fbf6ec', cloud: '#ffffff', sea: '#dcecff', snow: 0, night: 0, exposure: 0.76, flowers: 1,
     grade: { contrast: 1.06, saturation: 1.12, lift: '#081028', gain: '#fffaf2' },
   },
   autumn: {
@@ -449,7 +449,7 @@ export default {
       const x = Math.round(Math.cos(a) * r);
       const z = Math.round(Math.sin(a) * r);
       if (Math.hypot(x - meadow.x, z - meadow.z) < meadow.r + 1.5) continue;
-      if (Math.hypot(x - houseAt.x, z - houseAt.z) < houseAt.r + 1.5) continue;
+      if (Math.hypot(x - houseAt.x, z - houseAt.z) < houseAt.r + 4) continue;
       if (Math.hypot(x - P.lip[0], z - P.lip[2]) < 3) continue;
       if (trees.some((t) => Math.hypot(t[0] - x, t[2] - z) < 4.5)) continue;
       if (tree(x, z)) planted++;
@@ -461,51 +461,71 @@ export default {
       const hx = Math.round(houseAt.x);
       const hz = Math.round(houseAt.z);
       const g = houseAt.h + 1;
-      const W = 5;
-      const D = 4;
-      const x0 = hx - 2;
+      const W = 6;
+      const D = 5;
+      const x0 = hx - 3;
       const z0 = hz - 2;
       const facing = 1; // door on the +z side, towards the meadow
       const logC = col(P.wood);
+      const stoneC = stones[1];
+      const wallH = 4;
       for (let x = x0; x < x0 + W; x++)
-        for (let z = z0; z < z0 + D; z++)
-          for (let y = g; y < g + 3; y++) {
+        for (let z = z0; z < z0 + D; z++) {
+          // a stone footing the house stands on, so it never floats
+          set(x, g - 1, z, T.stone, jitter(stoneC, 0.05));
+          for (let y = g; y < g + wallH; y++) {
             const edgeX = x === x0 || x === x0 + W - 1;
             const edgeZ = z === z0 || z === z0 + D - 1;
             if (!edgeX && !edgeZ) continue;
             if (edgeX && edgeZ) set(x, y, z, T.wood, logC);
+            else if (y === g) set(x, y, z, T.stone, jitter(stoneC, 0.05));
             else set(x, y, z, T.plank, jitter(col(P.plank), 0.03));
           }
-      // door and windows
-      set(hx, g, z0 + D - 1, T.door, col('#7a4a2a'));
-      set(hx, g + 1, z0 + D - 1, T.door, col('#7a4a2a'));
-      for (const x of [x0 + 1, x0 + W - 2]) if (x !== hx) set(x, g + 1, z0 + D - 1, T.window, col('#f4f0e8'));
-      set(x0, g + 1, hz, T.window, col('#f4f0e8'));
-      set(x0 + W - 1, g + 1, hz, T.window, col('#f4f0e8'));
-      set(hx, g + 1, z0, T.window, col('#f4f0e8'));
-      // stepped gable roof running along x
-      const roofC = col(P.roof);
-      for (let s = 0; s < 3; s++) {
-        for (let x = x0 - 1; x <= x0 + W; x++) {
-          set(x, g + 3 + s, z0 - 1 + s, T.roof, jitter(roofC, 0.04));
-          set(x, g + 3 + s, z0 + D - s, T.roof, jitter(roofC, 0.04));
         }
-        if (s > 0) for (let z = z0 + s; z < z0 + D - s; z++) for (const x of [x0, x0 + W - 1]) set(x, g + 2 + s, z, T.plank, col(P.plank));
+      // a door two blocks tall, windows with shutters and flower boxes
+      const dx0 = x0 + 2;
+      set(dx0, g, z0 + D - 1, T.door, col('#7a4a2a'));
+      set(dx0, g + 1, z0 + D - 1, T.door, col('#7a4a2a'));
+      set(dx0, g + 2, z0 + D - 1, T.wood, logC);
+      const shutter = col(rng.pick(['#4a8a6a', '#4a6aa8', '#c0503a']));
+      const boxC = col(P.flowers ? '#e0507a' : P.snow ? '#f4f8fc' : '#d8a040');
+      const winAt = (x, y, z, ox, oz) => {
+        set(x, y, z, T.window, col('#f4f0e8'));
+        // shutters either side, a flower box under it, sticking out of the wall
+        for (const sd of [-1, 1]) if (get(x + oz * sd, y, z + ox * sd)?.t === T.plank) set(x + oz * sd, y, z + ox * sd, T.toy, shutter);
+        set(x + ox, y - 1, z + oz, T.toy, boxC);
+      };
+      winAt(x0 + 4, g + 2, z0 + D - 1, 0, 1);
+      winAt(x0, g + 2, z0 + 2, -1, 0);
+      winAt(x0 + W - 1, g + 2, z0 + 2, 1, 0);
+      winAt(x0 + 3, g + 2, z0, 0, -1);
+      // a gable roof running along x: rows of red blocks stepping up from the eaves to the ridge,
+      // resting right on the walls, with plank gable ends filling the triangle under them
+      const roofC = col(P.roof);
+      const top = g + wallH;
+      const half = Math.ceil(D / 2);
+      for (let s = 0; s <= half; s++) {
+        const za = z0 - 1 + s;
+        const zb = z0 + D - s;
+        for (let x = x0 - 1; x <= x0 + W; x++) {
+          set(x, top - 1 + s, za, T.roof, jitter(roofC, 0.04));
+          if (zb !== za) set(x, top - 1 + s, zb, T.roof, jitter(roofC.map((v) => v * 0.9), 0.04));
+        }
+        if (s > 0) for (let z = za + 1; z < zb; z++) for (const x of [x0, x0 + W - 1]) set(x, top - 1 + s, z, T.plank, col(P.plank));
       }
-      for (let x = x0 - 1; x <= x0 + W; x++) set(x, g + 5, z0 + 1, T.roof, roofC), set(x, g + 5, z0 + 2, T.roof, roofC);
       const cx = x0 + W - 2;
-      for (let y = g + 3; y < g + 8; y++) set(cx, y, z0 + 1, T.stone, stones[2]);
-      chimneyTop = [cx + 0.5, g + 8.1, z0 + 1.5];
+      for (let y = top; y < top + 5; y++) set(cx, y, z0 + 1, T.stone, stones[2]);
+      chimneyTop = [cx + 0.5, top + 5.1, z0 + 1.5];
       // a path of pale stones from the door into the meadow
       for (let s = 0; s < 8; s++) {
-        const x = Math.round(lerp(hx, meadow.x, s / 8));
+        const x = Math.round(lerp(dx0, meadow.x, s / 8));
         const z = Math.round(lerp(z0 + D, meadow.z, s / 8));
         const h = topAt(x, z);
         if (h !== undefined && get(x, h, z)?.t === T.grass) set(x, h, z, T.path, jitter(col(P.sand), 0.05));
       }
       // two lanterns on posts by the door
       for (const dx of [-2, 2]) {
-        const x = hx + dx;
+        const x = dx0 + dx;
         const z = z0 + D + 1;
         const h = topAt(x, z);
         if (h === undefined) continue;
@@ -684,7 +704,7 @@ export default {
     {
       const sb = builder();
       const sheepPos = [];
-      const nSheep = 4 + Math.floor(rng.next() * 3);
+      const nSheep = 5 + Math.floor(rng.next() * 3);
       const wool = col(P.wool);
       const face = col('#3a3230');
       for (let i = 0; i < nSheep; i++) {
@@ -723,11 +743,11 @@ export default {
           vec2 d = q1 - q0;
           float sp = length(d);
           float ang = sp > 1e-4 ? atan(d.x, d.y) : 0.0;
-          vec3 p = position;
+          vec3 p = position * 1.6;
           float graze = 1.0 - smoothstep(0.004, 0.03, sp);
           // heads go down when they stop to eat
-          if (p.z > 0.4 && p.y > 0.5) p.y -= graze * 0.28 * smoothstep(0.4, 0.8, p.z);
-          p.y += abs(sin(uTime * 9.0 + aS.w)) * 0.05 * (1.0 - graze);
+          if (p.z > 0.64 && p.y > 0.8) p.y -= graze * 0.44 * smoothstep(0.64, 1.28, p.z);
+          p.y += abs(sin(uTime * 9.0 + aS.w)) * 0.07 * (1.0 - graze);
           mat2 rr = mat2(cos(ang), -sin(ang), sin(ang), cos(ang));
           p.xz = rr * p.xz;
           vec3 nn = normal;
@@ -737,7 +757,7 @@ export default {
         )
         .replace('vN = normal;', 'vN = nn;')
         .replace('vec4 mv = viewMatrix * modelMatrix * vec4(position, 1.0);', 'vec4 mv = viewMatrix * modelMatrix * vec4(p, 1.0);');
-      sm.uniforms.uRoam = { value: meadow.r - 1.4 };
+      sm.uniforms.uRoam = { value: meadow.r - 1.6 };
       const sheep = new THREE.Mesh(g, sm);
       sheep.frustumCulled = false;
       group.add(sheep);
@@ -951,8 +971,8 @@ export default {
       },
       cameraAt(t, pos, target) {
         const a = fallDir + 0.9 * turn + t * 0.035 * turn;
-        const r = 45 + narrow * 52 + Math.sin(t * 0.05) * 4;
-        pos.set(Math.cos(a) * r, 17 + narrow * 12 + Math.sin(t * 0.07) * 3, Math.sin(a) * r);
+        const r = 39 + narrow * 50 + Math.sin(t * 0.05) * 3;
+        pos.set(Math.cos(a) * r, 15 + narrow * 11 + Math.sin(t * 0.07) * 2.5, Math.sin(a) * r);
         target.set(0, -1.5 - narrow * 3, 0);
       },
     };

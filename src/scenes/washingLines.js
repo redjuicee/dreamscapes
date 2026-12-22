@@ -1035,7 +1035,7 @@ export default {
           x += w;
           continue;
         }
-        placeHouse(x, x + w - 0.05, zz0, zz1, detail);
+        placeHouse(x, x + w - 0.05, zz0, zz1, inView(x + w / 2, (zz0 + zz1) / 2, 72) ? detail : 0);
         x += w;
       }
     }
