@@ -459,7 +459,13 @@ const CreekShader = {
       vec2 rip = vec2(n1 + 0.5 * n2, n2) * 0.7 + rings(p) * 0.35;
       vec4 uv = vUv;
       uv.xy += rip * uv.w * 0.006 * exp(-dist / 60.0);
-      vec3 refl = texture2DProj(tDiffuse, uv).rgb;
+      // a small soft tap pattern: the mirror is drawn at a third of the screen, and the moon and the
+      // fireflies seen through leaves would otherwise break up into blocky speckles
+      vec2 st = uv.xy / uv.w;
+      vec2 px = 1.0 / vec2(textureSize(tDiffuse, 0));
+      // four bilinear taps half a texel apart: a smooth 3x3 tent
+      vec3 refl = (texture2D(tDiffuse, st + px * vec2(0.5, 0.5)).rgb + texture2D(tDiffuse, st + px * vec2(-0.5, 0.5)).rgb
+        + texture2D(tDiffuse, st + px * vec2(0.5, -0.5)).rgb + texture2D(tDiffuse, st + px * vec2(-0.5, -0.5)).rgb) * 0.25;
       vec3 V = normalize(cameraPosition - vWorld);
       float fres = 0.05 + 0.95 * pow(1.0 - max(V.y, 0.0), 5.0);
       vec3 col = refl * mix(0.55, 0.95, fres) + color + uSheen * fres * (0.75 + 0.5 * (n1 + 0.5));
