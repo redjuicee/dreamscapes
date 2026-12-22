@@ -958,13 +958,13 @@ export default {
               need = Math.max(need, (top - by * f) / (1 - f));
             }
           }
-          y = Math.max(y, Math.min(need, h + 14));
+          y = Math.max(y, Math.min(need, h + 18));
         }
         if (!cam.init || Math.abs(y - cam.y) > 30) {
           cam.y = y;
           cam.init = true;
         }
-        cam.y += (y - cam.y) * 0.2;
+        cam.y += (y - cam.y) * 0.3;
         cam.y = Math.max(cam.y, sea.height(x, z, t) + 1.6);
         pos.set(x, cam.y, z);
         const [bx, bz] = boatAt(t);
