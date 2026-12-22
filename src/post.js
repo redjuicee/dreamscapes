@@ -16,6 +16,16 @@ function setColor(target, value, fallback) {
   target.convertLinearToSRGB();
 }
 
+// A shader that divides by zero or normalises a zero vector writes NaN on a real GPU (software
+// renderers often hide it). One such pixel is invisible, but bloom and the light shafts blur it over
+// the whole frame, so both read the picture through this: anything that isn't a sane number is black.
+export const CLEAN_GLSL = /* glsl */ `
+  vec3 cleanTexel(vec3 c) {
+    // compare bits: drivers are allowed to optimise isnan() away
+    bool bad = any(greaterThan(floatBitsToUint(c) & uvec3(0x7fffffffu), uvec3(0x7f800000u)));
+    return bad ? vec3(0.0) : clamp(c, 0.0, 6.0e4);
+  }`;
+
 const HASH = /* glsl */ `
   float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }`;
 
@@ -41,6 +51,7 @@ export class GodRaysPass extends Pass {
         vertexShader: QUAD_VS,
         fragmentShader:
           HASH +
+          CLEAN_GLSL +
           /* glsl */ `
           uniform sampler2D tDiffuse;
           uniform vec2 uSun;
@@ -56,7 +67,7 @@ export class GodRaysPass extends Pass {
             float w = 1.0;
             float tw = 0.0;
             for (int i = 0; i < N; i++) {
-              vec3 c = texture2D(tDiffuse, uv).rgb;
+              vec3 c = cleanTexel(texture2D(tDiffuse, uv).rgb);
               float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
               acc += c * smoothstep(uThreshold, uThreshold * 3.0, l) * w;
               tw += w;
@@ -126,6 +137,14 @@ export class GodRaysPass extends Pass {
   }
 }
 
+// Make three's bloom ignore broken pixels (see CLEAN_GLSL).
+export function guardBloom(bloom) {
+  const m = bloom.materialHighPassFilter;
+  m.fragmentShader = CLEAN_GLSL + m.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );', '$&\n\t\t\ttexel.rgb = cleanTexel( texel.rgb );');
+  m.needsUpdate = true;
+  return bloom;
+}
+
 // Last touch after tone mapping: a gentle colour grade, a soft vignette and fine film grain
 // (which also hides banding). The grade works on the display image: contrast pivots on mid grey,
 // saturation keeps luminance, lift tints the shadows and gain tints the highlights.
@@ -148,6 +167,7 @@ export class FinishPass extends Pass {
         vertexShader: QUAD_VS,
         fragmentShader:
           HASH +
+          CLEAN_GLSL +
           /* glsl */ `
           uniform sampler2D tDiffuse;
           uniform float uTime;
@@ -160,7 +180,7 @@ export class FinishPass extends Pass {
           uniform vec2 uRes;
           varying vec2 vUv;
           void main() {
-            vec3 c = texture2D(tDiffuse, vUv).rgb;
+            vec3 c = cleanTexel(texture2D(tDiffuse, vUv).rgb);
             c = c * uGain + uLift * (1.0 - c);
             c = clamp((c - 0.5) * uContrast + 0.5, 0.0, 1.0);
             float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));

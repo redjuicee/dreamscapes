@@ -106,7 +106,8 @@ function nightSky(atmo, { look, milkyAxis, strength, low, high, distance }) {
       void main() {
         vec3 rd = normalize(vDir);
         float pix = max(length(fwidth(rd)), 1e-4);
-        float band = exp(-pow(dot(rd, uMilky), 2.0) * 12.0);
+        float across = dot(rd, uMilky);
+        float band = exp(-across * across * 12.0);
         vec3 col = atmoBase(rd);
         float above = smoothstep(-0.01, 0.05, rd.y);
         col += (stars(rd, band, pix) + milkyWay(rd, band)) * above;

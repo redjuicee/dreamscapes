@@ -133,7 +133,8 @@ vec3 starLayer(vec3 rd, float scale, float threshold, float size) {
 }
 
 vec3 skyStars(vec3 rd) {
-  float band = exp(-pow(dot(rd, uMilkyAxis), 2.0) * 12.0);
+  float across = dot(rd, uMilkyAxis);
+  float band = exp(-across * across * 12.0);
   vec3 col = starLayer(rd, 150.0, 0.962, 0.11) * 1.5;
   col += starLayer(rd, 340.0, 0.94 - band * 0.1, 0.13) * 0.55;
   if (uMilkyWay > 0.0) {

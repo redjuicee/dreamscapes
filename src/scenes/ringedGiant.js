@@ -107,7 +107,8 @@ function spaceSky(atmo, opts) {
 
       vec3 starfield(vec3 rd) {
         float pix = max(length(fwidth(rd)), 1e-4);
-        float band = exp(-pow(dot(rd, uMilky), 2.0) * 12.0);
+        float across = dot(rd, uMilky);
+        float band = exp(-across * across * 12.0);
         vec3 col = starLayer(rd, 90.0, 0.955, 1.0, pix);
         col += starLayer(rd, 210.0, 0.96 - band * 0.06, 0.6, pix);
         col += starLayer(rd, 420.0, 0.96 - band * 0.15, 0.4, pix) * band;
@@ -119,7 +120,7 @@ function spaceSky(atmo, opts) {
       }
 
       vec3 nebula(vec3 rd) {
-        float band = exp(-pow(dot(rd, uNebAxis), 2.0) * 2.5);
+        float band = exp(-dot(rd, uNebAxis) * dot(rd, uNebAxis) * 2.5);
         vec3 p = rd * 2.2 + uSeed;
         float n = dsFbm3(p);
         float n2 = dsFbm3(p * 2.3 + 7.0);

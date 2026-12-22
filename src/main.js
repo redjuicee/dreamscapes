@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
 import { createAtmosphere, createSky } from './atmosphere.js';
-import { FinishPass, GodRaysPass } from './post.js';
+import { FinishPass, GodRaysPass, guardBloom } from './post.js';
 import { SCENES } from './scenes/index.js';
 import { makeRng, smoothstep } from './util.js';
 
@@ -46,7 +46,7 @@ composer.setPixelRatio(pixelRatio);
 composer.setSize(window.innerWidth, window.innerHeight);
 const renderPass = new RenderPass(new THREE.Scene(), camera);
 const godRays = new GodRaysPass();
-const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.5, 0.5, 0.9);
+const bloom = guardBloom(new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.5, 0.5, 0.9));
 const output = new OutputPass();
 const finish = new FinishPass();
 composer.addPass(renderPass);
