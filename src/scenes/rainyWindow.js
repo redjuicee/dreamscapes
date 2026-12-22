@@ -28,7 +28,7 @@ const MOODS = {
     lamp: '#ffae5a', windows: ['#ffc070', '#ffd8a0', '#ffb060'], windowShare: 0.3, car: '#fff0d0', neon: null,
     facade: '#1a1410', glow: '#ff9a50', bokeh: 1.0, rain: 1.0, fogGlass: 0.85,
     room: { lamp: ['#ffb070', 1.0], window: ['#ff9a60', 0.25], ambient: ['#4a3028', 0.18] },
-    wood: '#6a4a32', wall: '#c8b8a0', mug: '#e8e0d4', pot: '#b86a44',
+    wood: '#6a4a32', wall: '#c8b8a0', mug: '#e8e0d4', pot: '#b86a44', book: '#5a2420',
     exposure: 1.0, bloom: [0.7, 0.55, 0.7], grade: { contrast: 1.08, saturation: 1.12, lift: '#100808', gain: '#fff2e2' },
   },
   cold: {
@@ -38,7 +38,7 @@ const MOODS = {
     lamp: '#cfe0ff', windows: ['#a8c8ff', '#e8f0ff', '#ffd090'], windowShare: 0.34, car: '#e8f0ff', neon: null,
     facade: '#0e1218', glow: '#7aa0d8', bokeh: 1.0, rain: 1.1, fogGlass: 0.75,
     room: { lamp: ['#ffc890', 0.55], window: ['#6a90d0', 0.35], ambient: ['#28324a', 0.2] },
-    wood: '#a8acb2', wall: '#8a929a', mug: '#2a3a58', pot: '#d8d8d4',
+    wood: '#a8acb2', wall: '#8a929a', mug: '#2a3a58', pot: '#d8d8d4', book: '#7a3a2a',
     exposure: 0.92, bloom: [0.6, 0.55, 0.75], grade: { contrast: 1.12, saturation: 1.05, lift: '#040814', gain: '#eef4ff' },
   },
   neon: {
@@ -48,7 +48,7 @@ const MOODS = {
     lamp: '#ffd0e8', windows: ['#ffb8e0', '#c8f0ff', '#ffd090'], windowShare: 0.28, car: '#f0f0ff', neon: ['#ff2a9a', '#20e8ff', '#a050ff', '#ff5a3a'],
     facade: '#120c18', glow: '#d04aa0', bokeh: 1.05, rain: 1.0, fogGlass: 0.7,
     room: { lamp: ['#ffb8a0', 0.45], window: ['#c060c0', 0.45], ambient: ['#30203a', 0.2] },
-    wood: '#2a2a30', wall: '#383040', mug: '#f0e8f0', pot: '#202020',
+    wood: '#2a2a30', wall: '#383040', mug: '#f0e8f0', pot: '#202020', book: '#1e5a5a',
     exposure: 1.0, bloom: [0.75, 0.55, 0.68], grade: { contrast: 1.12, saturation: 1.15, lift: '#0c0414', gain: '#fff0fa' },
   },
   dawn: {
@@ -58,7 +58,7 @@ const MOODS = {
     lamp: '#ffc890', windows: ['#ffd8a0', '#e0e8f0', '#ffc070'], windowShare: 0.12, car: '#fff4e0', neon: null,
     facade: '#3a4048', glow: '#a8b0c0', bokeh: 0.7, rain: 0.8, fogGlass: 0.65,
     room: { lamp: ['#ffc890', 0.2], window: ['#9aa8c0', 1.1], ambient: ['#5a6070', 0.75] },
-    wood: '#f0ece4', wall: '#c8c8c4', mug: '#c86a3a', pot: '#b86a44',
+    wood: '#f0ece4', wall: '#c8c8c4', mug: '#c86a3a', pot: '#b86a44', book: '#2e4a6a',
     exposure: 0.95, bloom: [0.55, 0.5, 0.8], grade: { contrast: 1.06, saturation: 0.92, lift: '#14181e', gain: '#f4f6fa' },
   },
 };
@@ -235,6 +235,7 @@ function glassMaterial(shared) {
       uniform vec3 uRoom;
       uniform vec3 uLampDir;
       uniform vec3 uLampCol;
+      uniform float uDay;
       varying vec3 vP;
       varying vec4 vClip;
 
@@ -351,9 +352,13 @@ function glassMaterial(shared) {
           at = clamp(at, 0.002, 0.998);
           vec3 inside = texture2D(uSharp, at).rgb * 1.6 + textureLod(uSharp, at, 2.0).rgb * 0.8;
           inside += texture2D(uBokeh, at).rgb * 0.35 + view * 0.25;
+          // by day the drop holds the pale sky low down and the dark street high up, like any lens
+          inside *= mix(1.0, (0.55 + 0.75 * smoothstep(0.5, -0.7, n.y)) * 0.75, uDay);
           // dark at the rim where the light is bent away, a bright crescent where it is gathered
-          inside *= 1.0 - 0.7 * smoothstep(0.6, 1.0, q);
-          inside += view * 0.6 * smoothstep(0.65, 1.0, q) * smoothstep(0.1, -0.7, n.y);
+          inside *= 1.0 - mix(0.7, 0.88, uDay) * smoothstep(mix(0.6, 0.45, uDay), 1.0, q);
+          inside += view * mix(0.6, 0.9, uDay) * smoothstep(0.65, 1.0, q) * smoothstep(0.1, -0.7, n.y);
+          // and a small hard glint of the bright sky up and to the side
+          inside += uDay * vec3(1.0, 0.98, 0.95) * 1.4 * smoothstep(0.2, 0.05, length(n - vec2(-0.35, 0.42)));
           vec3 N = vec3(n * 0.9, nz);
           vec3 H = normalize(uLampDir + vec3(0.0, 0.0, 1.0));
           inside += uLampCol * pow(max(dot(N, H), 0.0), 90.0) * 1.2;
@@ -389,7 +394,9 @@ function roomMaterial(atmo, shared) {
         vI = aInfo;
         gl_Position = projectionMatrix * viewMatrix * w;
       }`,
-    fragmentShader: /* glsl */ `
+    fragmentShader:
+      NOISE_GLSL +
+      /* glsl */ `
       uniform vec3 uLampPos;
       uniform vec3 uLampCol;
       uniform vec3 uWinCol;
@@ -415,8 +422,25 @@ function roomMaterial(atmo, shared) {
         W /= max(dw, 1e-4);
         float win = max(dot(N, W), 0.0) * (0.35 + 0.65 * exp(-dw * 2.5)) * step(vP.z, 0.6 * uS);
         vec3 light = uAmbient * (0.6 + 0.4 * N.y) + uLampCol * lamp + uWinCol * win;
-        vec3 c = vC * light;
+        // painted wood (kind 2: boards running across, 3: running up): grain under the paint,
+        // brush streaks along the board and a few worn spots on the edges
         float gloss = vI.x;
+        vec3 base = vC;
+        if (gloss > 1.5) {
+          float up = step(2.5, gloss);
+          gloss -= 2.0 + up;
+          vec3 q = vP / uS;
+          float along = mix(q.x, q.y, up);
+          float across = mix(q.y + q.z, q.x + q.z, up);
+          float warp = dsNoise(vec2(along * 2.2, across * 9.0)) * 2.4 + dsNoise(vec2(along * 0.5 + 7.0, 1.3)) * 5.0;
+          float rings = abs(fract(across * 48.0 + warp) - 0.5) * 2.0;
+          float streak = dsNoise(vec2(along * 1.4, across * 420.0));
+          float grain = (0.9 + 0.1 * smoothstep(0.05, 0.45, rings)) * (0.95 + 0.09 * streak);
+          float wear = smoothstep(0.72, 0.9, dsNoise(vec2(along * 26.0, across * 30.0 + 5.0))) * 0.12;
+          base *= grain * (1.0 - wear);
+          gloss *= 0.75 + 0.5 * streak;
+        }
+        vec3 c = base * light;
         if (gloss > 0.0) {
           vec3 H = normalize(L + V);
           c += uLampCol * pow(max(dot(N, H), 0.0), 70.0) * gloss * 1.5 / (1.0 + dl * dl * 0.4);
@@ -548,6 +572,7 @@ export default {
       uRoom: { value: new THREE.Color(...lin(P.room.lamp[0], 0.06 + P.room.lamp[1] * 0.08)).add(roomCol.multiplyScalar(0.15)) },
       uLampDir: { value: new THREE.Vector3(0.5, 0.6, 1).normalize() },
       uLampCol: { value: new THREE.Color(...lin(P.room.lamp[0], 0.4 + P.room.lamp[1])) },
+      uDay: { value: mood === 'dawn' ? 1 : 0 },
     };
     const glass = new THREE.Mesh(new THREE.PlaneGeometry(opening[1] - opening[0], opening[3] - opening[2]), glassMaterial(shared));
     glass.position.set((opening[0] + opening[1]) / 2, (opening[2] + opening[3]) / 2, 0);
@@ -581,15 +606,31 @@ export default {
     const wall = lin(P.wall);
     const [x0, x1, y0, y1] = opening;
     // frame round the glass, the reveal in the thick wall, and the wall face
-    b.box(x1 + 0.025, (y0 + y1) / 2, 0.01, 0.05, y1 - y0 + 0.1, 0.06, wood, 0.3);
-    b.box(x0 - 0.025, (y0 + y1) / 2, 0.01, 0.05, y1 - y0 + 0.1, 0.06, wood, 0.3);
-    b.box((x0 + x1) / 2, y1 + 0.025, 0.01, x1 - x0 + 0.1, 0.05, 0.06, wood, 0.3);
-    b.box((x0 + x1) / 2, y0 - 0.012, 0.012, x1 - x0 + 0.1, 0.024, 0.05, wood, 0.3);
+    b.box(x1 + 0.025, (y0 + y1) / 2, 0.01, 0.05, y1 - y0 + 0.1, 0.06, wood, 3.3);
+    b.box(x0 - 0.025, (y0 + y1) / 2, 0.01, 0.05, y1 - y0 + 0.1, 0.06, wood, 3.3);
+    b.box((x0 + x1) / 2, y1 + 0.025, 0.01, x1 - x0 + 0.1, 0.05, 0.06, wood, 2.3);
+    b.box((x0 + x1) / 2, y0 - 0.012, 0.012, x1 - x0 + 0.1, 0.024, 0.05, wood, 2.3);
+    // glazing bars: the window is four panes, so the bars cross in front of the rain
+    const barX = lerp(0.4, 0.17, narrow);
+    const barY = lerp(0.175, 0.27, narrow);
+    const putty = wood.map((v) => v * 0.82);
+    b.box(barX, (y0 + y1) / 2, 0.016, 0.026, y1 - y0, 0.03, wood, 3.35);
+    b.box(barX, (y0 + y1) / 2, 0.034, 0.016, y1 - y0, 0.008, wood, 3.3);
+    for (const sd of [-1, 1]) b.box(barX + sd * 0.016, (y0 + y1) / 2, 0.004, 0.007, y1 - y0, 0.008, putty, 3.1);
+    b.box((x0 + x1) / 2, barY, 0.016, x1 - x0, 0.026, 0.03, wood, 2.35);
+    b.box((x0 + x1) / 2, barY, 0.034, x1 - x0, 0.016, 0.008, wood, 2.3);
+    for (const sd of [-1, 1]) b.box((x0 + x1) / 2, barY + sd * 0.016, 0.004, x1 - x0, 0.007, 0.008, putty, 2.1);
+    // an old brass catch where the bars cross
+    const brass = lin('#b08a3a');
+    b.box(barX, barY, 0.0395, 0.03, 0.022, 0.003, brass, 1.2);
+    b.at(barX + 0.008, barY, 0.041, 0, Math.PI / 2);
+    b.lathe(0, 0, 0, [[0, 0], [0.004, 0], [0.004, 0.012], [0.0065, 0.016], [0, 0.019]], 10, brass, 1.4);
+    b.home();
     b.box(x1 + 0.05 + 0.005, (y0 + y1) / 2, 0.09, 0.01, y1 - y0 + 0.2, 0.18, wall, 0);
     b.box(x1 + 0.05 + 0.5, (y0 + y1) / 2 + 0.2, 0.18, 1.0, 2.0, 0.02, wall, 0);
     // the sill: a deep painted board reaching into the room
-    b.box((x0 + x1) / 2, y0 - 0.035, 0.12, x1 - x0 + 0.5, 0.025, 0.26, wood, 0.35);
-    b.box((x0 + x1) / 2, y0 - 0.075, 0.24, x1 - x0 + 0.5, 0.06, 0.02, wood, 0.2);
+    b.box((x0 + x1) / 2, y0 - 0.035, 0.12, x1 - x0 + 0.5, 0.025, 0.26, wood, 2.35);
+    b.box((x0 + x1) / 2, y0 - 0.075, 0.24, x1 - x0 + 0.5, 0.06, 0.02, wood, 2.2);
     b.box((x0 + x1) / 2, y0 - 0.6, 0.27, x1 - x0 + 1.5, 1.1, 0.02, wall.map((v) => v * 0.35), 0);
     const sillTop = y0 - 0.0225;
 
@@ -597,13 +638,30 @@ export default {
     const mugX = lerp(0.26, 0.1, narrow);
     const mugZ = 0.075;
     const mugCol = lin(P.mug);
-    b.lathe(mugX, sillTop, mugZ, [[0, 0], [0.036, 0], [0.039, 0.004], [0.041, 0.09], [0.043, 0.095], [0.039, 0.095], [0.036, 0.09], [0.035, 0.012], [0, 0.012]], 28, mugCol, 0.8);
-    b.lathe(mugX, sillTop, mugZ, [[0, 0.07], [0.035, 0.07]], 20, lin(mood === 'dawn' ? '#6a3a1a' : '#2a160c'), 0.9);
+    // the mug stands on a closed book
+    {
+      const W = 0.15;
+      const D = 0.205;
+      const T = 0.026;
+      b.at(mugX - 0.012, sillTop, mugZ + 0.01, small.range(0.12, 0.3) * (small.next() < 0.5 ? -1 : 1));
+      const cover = lin(P.book);
+      b.box(0, 0.0015, 0, W, 0.003, D, cover, 0.25);
+      b.box(0, T - 0.0015, 0, W, 0.003, D, cover, 0.25);
+      b.box(-W / 2 + 0.002, T / 2, 0, 0.004, T, D, cover, 0.2);
+      b.box(0.002, T / 2, 0, W - 0.008, T - 0.005, D - 0.008, lin('#e4d8bc', 0.9), 0);
+      // a ribbon marker hanging out of the pages
+      b.box(0.02, T * 0.45, D / 2 + 0.006, 0.006, 0.0008, 0.016, lin('#a82a2a'), 0);
+      b.box(0.02, T * 0.45 - 0.008, D / 2 + 0.0135, 0.006, 0.016, 0.0008, lin('#a82a2a'), 0);
+      b.home();
+    }
+    const mugBase = sillTop + 0.026;
+    b.lathe(mugX, mugBase, mugZ, [[0, 0], [0.036, 0], [0.039, 0.004], [0.041, 0.09], [0.043, 0.095], [0.039, 0.095], [0.036, 0.09], [0.035, 0.012], [0, 0.012]], 28, mugCol, 0.8);
+    b.lathe(mugX, mugBase, mugZ, [[0, 0.07], [0.035, 0.07]], 20, lin(mood === 'dawn' ? '#6a3a1a' : '#2a160c'), 0.9);
     b.home();
     const handle = [];
     for (let i = 0; i <= 10; i++) {
       const a = -Math.PI / 2 + (i / 10) * Math.PI;
-      handle.push([mugX - 0.04 - Math.cos(a) * 0.022, sillTop + 0.05 + Math.sin(a) * 0.026, mugZ + 0.0]);
+      handle.push([mugX - 0.04 - Math.cos(a) * 0.022, mugBase + 0.05 + Math.sin(a) * 0.026, mugZ + 0.0]);
     }
     b.rod(handle, 0.0055, mugCol, 0.8, 0, 6);
 
@@ -630,7 +688,7 @@ export default {
       const pos = new Float32Array(n * 3);
       const seed = new Float32Array(n);
       for (let i = 0; i < n; i++) {
-        pos.set([mugX, sillTop + 0.1, mugZ], i * 3);
+        pos.set([mugX, mugBase + 0.1, mugZ], i * 3);
         seed[i] = i / n;
       }
       const g = new THREE.BufferGeometry();
