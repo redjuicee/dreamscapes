@@ -722,7 +722,6 @@ export default {
     };
 
     // behind the dial
-    const s = 1;
     const a0 = wheel({ x: -2.95, y: 3.15, z: 1.75, m: 0.1, n: 44, speed: 0.052, style: 'curve', color: BRASS, cast: FAR, w: 0.2 });
     const a1 = wheel({ n: 15, dir: 6, style: 'plate', arms: 5, color: COPPER, w: 0.24 }, a0);
     const a2 = wheel({ n: 33, dir: -9, style: 'crook', color: GOLD, w: 0.2 }, a1);
