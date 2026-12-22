@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { Reflector } from 'three/addons/objects/Reflector.js';
 import { NOISE_GLSL, ATMO_GLSL } from '../atmosphere.js';
+import { addRockDetail } from '../rock.js';
 import { buildTerrain } from '../terrain.js';
 import { createParticles } from '../particles.js';
 import { DEG, fbm2, heading, lin, mix3, ridged2, smoothstep, sunDirection } from '../util.js';
@@ -233,18 +235,22 @@ function crystalMaterial(atmo, { glow, ambient }) {
 
 // The salt crust: a crackle of raised polygon ridges drawn per pixel over the baked terrain
 // colour, plus the coloured light that the crystals throw onto the ground around them.
-function addSaltCrust(material, { glowMap, glowArea, glowGain }) {
+// `mirror` is a Reflector that never draws itself: it only keeps the upside-down view of the crystals
+// and the sky that the brine shows.
+function addSaltCrust(material, { glowMap, glowArea, glowGain, mirror }) {
   const base = material.onBeforeCompile;
   material.onBeforeCompile = (shader) => {
     base(shader);
     shader.uniforms.uGlowMap = { value: glowMap };
     shader.uniforms.uGlowArea = { value: new THREE.Vector4(...glowArea) };
     shader.uniforms.uGlowGain = { value: glowGain };
+    shader.uniforms.uMirror = mirror.material.uniforms.tDiffuse;
+    shader.uniforms.uMirrorMatrix = mirror.material.uniforms.textureMatrix;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <fog_pars_vertex>', '#include <fog_pars_vertex>\nvarying vec3 vSalt;')
-      .replace('#include <fog_vertex>', '#include <fog_vertex>\nvSalt = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <fog_pars_vertex>', '#include <fog_pars_vertex>\nvarying vec3 vSalt;\nvarying vec4 vMirror;\nuniform mat4 uMirrorMatrix;')
+      .replace('#include <fog_vertex>', '#include <fog_vertex>\nvSalt = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvMirror = uMirrorMatrix * vec4(vSalt.x, -vSalt.z, 0.0, 1.0);');
     shader.fragmentShader = shader.fragmentShader
-      .replace('varying vec3 vAtmoView;', 'varying vec3 vAtmoView;\nvarying vec3 vSalt;\nuniform sampler2D uGlowMap;\nuniform vec4 uGlowArea;\nuniform float uGlowGain;')
+      .replace('varying vec3 vAtmoView;', 'varying vec3 vAtmoView;\nvarying vec3 vSalt;\nvarying vec4 vMirror;\nuniform sampler2D uMirror;\nuniform sampler2D uGlowMap;\nuniform vec4 uGlowArea;\nuniform float uGlowGain;')
       .replace(
         'gl_FragColor.rgb = atmoFog(',
         /* glsl */ `{
@@ -275,19 +281,26 @@ function addSaltCrust(material, { glowMap, glowArea, glowGain }) {
           float fade = 1.0 - smoothstep(0.08, 0.5, px / 2.6);
           float pan = smoothstep(3.0, 0.5, vSalt.y);
           gl_FragColor.rgb *= 1.0 + (ridge * 0.3 - 0.06 - curl * 0.5 + (dsNoise(w * 0.9) - 0.5) * 0.16 + (dsNoise(w * 5.0) - 0.5) * 0.14) * fade * pan;
-          // a thin film of brine in places, mirroring the sky
+          // a thin film of brine in places, mirroring the crystals and the sky; it floods the low
+          // middles of the plates first and leaves their curled edges dry
           vec3 V = normalize(cameraPosition - vSalt);
-          float film = smoothstep(0.45, 0.75, dsNoise(w * 0.012 + 3.0) * 0.7 + dsNoise(w * 0.05) * 0.3);
-          float fres = 0.03 + 0.97 * pow(1.0 - max(V.y, 0.0), 5.0);
+          float wet = dsNoise(w * 0.012 + 3.0) * 0.62 + dsNoise(w * 0.05) * 0.26 + dsNoise(w * 0.33) * 0.12;
+          float film = smoothstep(0.44, 0.56, wet + (smoothstep(0.0, 0.3, gap) - 0.75) * 0.1 * fade);
+          float fres = 0.05 + 0.95 * pow(1.0 - max(V.y, 0.0), 4.0);
           vec3 sky = atmoBase(normalize(vec3(-V.x, V.y, -V.z)));
-          gl_FragColor.rgb = mix(gl_FragColor.rgb, sky, pan * fres * mix(0.25, 0.85, film) * (1.0 - ridge * fade * 0.5));
+          if (film * pan > 0.0 && vMirror.w > 0.0) {
+            vec2 rip = (vec2(dsNoise(w * 0.6 + uTime * 0.12), dsNoise(w * 0.6 + 9.0 - uTime * 0.1)) - 0.5) * 0.008;
+            sky = mix(sky, min(max(texture2D(uMirror, vMirror.xy / vMirror.w + rip).rgb, 0.0), 6.0), film);
+          }
+          gl_FragColor.rgb *= 1.0 - 0.35 * film * pan; // wet salt is darker
+          gl_FragColor.rgb = mix(gl_FragColor.rgb, sky, pan * fres * mix(0.22, 0.95, film) * (1.0 - ridge * fade * 0.6));
           // grains of salt that happen to face the right way flash as we pass
           vec2 gi = floor(w * 9.0);
           float gh = dsHash12(gi);
           vec2 gf = fract(w * 9.0) - 0.5;
           float flash = smoothstep(0.93, 1.0, sin(gh * 400.0 + dot(cameraPosition.xz, vec2(0.7, 0.9)) * (0.5 + gh)));
           float near = 1.0 - smoothstep(0.02, 0.09, px);
-          gl_FragColor.rgb += uSunColor * step(0.86, gh) * flash * exp(-dot(gf, gf) * 26.0) * near * pan * 1.4;
+          gl_FragColor.rgb += uSunColor * step(0.86, gh) * flash * exp(-dot(gf, gf) * 26.0) * near * pan * (1.0 - film) * 1.4;
           vec2 guv = (w - uGlowArea.xy) / uGlowArea.zw + 0.5;
           if (guv.x > 0.0 && guv.y > 0.0 && guv.x < 1.0 && guv.y < 1.0) {
             vec4 gm = texture2D(uGlowMap, guv);
@@ -298,7 +311,7 @@ function addSaltCrust(material, { glowMap, glowArea, glowGain }) {
         gl_FragColor.rgb = atmoFog(`,
       );
   };
-  material.customProgramCacheKey = () => 'salt-crust';
+  material.customProgramCacheKey = () => 'salt-crust-mirror';
 }
 
 export default {
@@ -308,7 +321,7 @@ export default {
   swatch: ['#c08cff', '#ffb08a'],
   seed: 8,
 
-  build({ scene, atmo, rng, noise, addUpdater }) {
+  build({ scene, atmo, rng, noise, renderer, addUpdater }) {
     const P = rng.pick(PALETTES);
     const sunAz = rng.range(-20, 20);
     const sunDir = sunDirection(sunAz, rng.range(P.sunEl[0], P.sunEl[1]));
@@ -509,10 +522,30 @@ export default {
     glowMap.magFilter = THREE.LinearFilter;
     glowMap.minFilter = THREE.LinearFilter;
     glowMap.needsUpdate = true;
-    addSaltCrust(terrain.mesh.material, { glowMap, glowArea: area, glowGain: P.sunEl[1] < 3 ? 0.5 : 0.32 });
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+    const mirror = new Reflector(new THREE.PlaneGeometry(1, 1), {
+      textureWidth: Math.max(256, Math.floor(size.x * 0.5)),
+      textureHeight: Math.max(256, Math.floor(size.y * 0.5)),
+      clipBias: 0.002,
+      multisample: 0,
+    });
+    mirror.rotation.x = -Math.PI / 2;
+    mirror.updateMatrixWorld();
+    addRockDetail(terrain.mesh.material, { scale: 0.04, strength: 0.8 }); // strata on the mesas
+    addSaltCrust(terrain.mesh.material, { glowMap, glowArea: area, glowGain: P.sunEl[1] < 3 ? 0.5 : 0.32, mirror });
+    // just before the salt is drawn, take its mirror image of everything that stands on it
+    terrain.mesh.onBeforeRender = (r, s, camera) => {
+      terrain.mesh.visible = false;
+      motes.object.visible = false;
+      mirror.onBeforeRender(r, s, camera);
+      terrain.mesh.visible = true;
+      motes.object.visible = true;
+    };
     const disposeMap = terrain.mesh.material.dispose.bind(terrain.mesh.material);
     terrain.mesh.material.dispose = () => {
       glowMap.dispose();
+      mirror.dispose();
+      mirror.geometry.dispose();
       disposeMap();
     };
 
