@@ -273,26 +273,53 @@ function toGeometry(m, first) {
 
 // ------------------------------------------------------------------------------- light, at load
 
-// The plan written out as shader code: the nearest thing a ray meets. Walls count as thin sheets at
-// whichever face the ray reaches.
-function planGlsl() {
-  const hole = (h) => `arched(a - ${f(h.c)}, p.y, ${f(h.half)}, ${f(h.spring)}, ${f(h.sill)})`;
-  const wall = (w, zed) => {
-    const [n, s] = zed ? ['z', 'x'] : ['x', 'z'];
-    const top = Math.max(...HALLS.filter((H) => (zed ? H.z0 === w.at || H.z1 === w.at : H.x0 === w.at || H.x1 === w.at)).map((H) => H.h));
-    return `t = (sheet(ro.${n}, rd.${n}, ${f(w.at)}) - ro.${n}) / rd.${n};
-  if (t > 1e-3 && t < gT) { vec3 p = ro + rd * t; float a = p.${s}; if (a > ${f(w.from)} && a < ${f(w.to)} && p.y < ${f(top)}${w.holes.map((h) => ` && !${hole(h)}`).join('')}) { gT = t; gN = vec3(0.0); gN.${n} = -sign(rd.${n}); gK = 1; } }`;
+// The plan as lists of numbers for the shader to walk through: the nearest thing a ray meets. Walls count
+// as thin sheets at whichever face the ray reaches. (Written out as code, one line per wall, the same
+// thing took some graphics drivers ten seconds to compile.)
+const PLAN = (() => {
+  const walls = [], arches = [], blocks = [], posts = [], roofs = [], lights = [];
+  const v4 = (x, y, z, w) => new THREE.Vector4(x, y, z, w);
+  const wall = (w, across) => {
+    const top = Math.max(...HALLS.filter((H) => (across ? [H.z0, H.z1] : [H.x0, H.x1]).includes(w.at)).map((H) => H.h));
+    walls.push(v4(across ? 1 : 0, w.at, w.from, w.to), v4(top, arches.length, arches.length + w.holes.length, 0));
+    for (const h of w.holes) arches.push(v4(h.c, h.half, h.spring, h.sill));
   };
-  return /* glsl */ `
+  for (const w of ACROSS) wall(w, true);
+  for (const w of ALONG) wall(w, false);
+  for (const b of BLOCKS) blocks.push(v4(b[0], -2, b[2], 0), v4(b[1], b[4], b[3], 0));
+  for (const [x, z, r, h] of SQUARES) blocks.push(v4(x - r, -2, z - r, 0), v4(x + r, h, z + r, 0));
+  for (const [x, z, r, h] of [...PILLARS, [ISLAND.x, ISLAND.z, ISLAND.r, ISLAND.y]]) posts.push(v4(x, z, r, h));
+  for (const H of HALLS) {
+    roofs.push(v4(H.x0, H.x1, H.z0, H.z1), v4(H.h, lights.length, lights.length + H.sky.length, 0));
+    for (const c of H.sky) lights.push(v4(c[0], c[1], c[2], 0));
+  }
+  return { walls, arches, blocks, posts, roofs, lights };
+})();
+
+const TRACE_GLSL = /* glsl */ `
+uniform vec4 uWalls[${PLAN.walls.length}];    // pairs: across the view or along it, where, from, to; then top, first arch, last arch
+uniform vec4 uArches[${PLAN.arches.length}];  // centre, half width, spring, sill
+uniform vec4 uBlocks[${PLAN.blocks.length}];  // pairs: low corner, high corner
+uniform vec4 uPosts[${PLAN.posts.length}];    // x, z, radius, height
+uniform vec4 uRoofs[${PLAN.roofs.length}];    // pairs: x0, x1, z0, z1; then height, first and last skylight
+uniform vec4 uLights[${PLAN.lights.length}];  // x, z, radius
+uniform ivec4 uCount;       // walls, blocks, posts, roofs: not constants, so that no driver unrolls the loops
 float gT; vec3 gN; int gK;     // how far, facing which way; 0 sky, 1 tile, 2 water, 3 turf
-float sheet(float o, float d, float at) {
-  float s = abs(o - at) < ${f(T)} ? sign(d) : sign(o - at);
-  return at + s * ${f(T)};
+bool within(vec2 p, vec4 r) { return p.x > r.x && p.x < r.y && p.y > r.z && p.y < r.w; }
+void wallHit(vec3 ro, vec3 rd, vec4 w, vec4 e) {
+  vec2 o = w.x > 0.5 ? ro.zx : ro.xz; // square to the wall, then along it
+  vec2 d = w.x > 0.5 ? rd.zx : rd.xz;
+  float s = abs(o.x - w.y) < ${f(T)} ? sign(d.x) : sign(o.x - w.y);
+  float t = (w.y + s * ${f(T)} - o.x) / d.x;
+  float a = o.y + d.y * t, y = ro.y + rd.y * t;
+  if (t <= 1e-3 || t >= gT || a <= w.z || a >= w.w || y >= e.x) return;
+  for (int i = int(e.y); i < int(e.z); i++) {
+    vec4 h = uArches[i];
+    if (abs(a - h.x) < h.y && y > h.w && (y < h.z || length(vec2(a - h.x, y - h.z)) < h.y)) return;
+  }
+  gT = t; gK = 1;
+  gN = w.x > 0.5 ? vec3(0.0, 0.0, -sign(d.x)) : vec3(-sign(d.x), 0.0, 0.0);
 }
-bool arched(float a, float y, float w, float spring, float sill) {
-  return abs(a) < w && y > sill && (y < spring || length(vec2(a, y - spring)) < w);
-}
-bool indoors(vec3 p) { return ${HALLS.map((H) => `(p.x > ${f(H.x0)} && p.x < ${f(H.x1)} && p.z > ${f(H.z0)} && p.z < ${f(H.z1)})`).join(' || ')}; }
 void blockHit(vec3 ro, vec3 rd, vec3 lo, vec3 hi) {
   vec3 a = (lo - ro) / rd, b = (hi - ro) / rd;
   vec3 n = min(a, b), x = max(a, b);
@@ -310,35 +337,42 @@ void postHit(vec3 ro, vec3 rd, vec2 c, float r, float h) {
 void trace(vec3 ro, vec3 rd) {
   gT = 200.0; gN = vec3(0.0, 1.0, 0.0); gK = 0;
   rd += vec3(1.3e-5, 1.7e-5, 1.1e-5) * (step(vec3(0.0), rd) * 2.0 - 1.0); // never exactly along a wall
+  for (int i = 0; i < uCount.x; i++) wallHit(ro, rd, uWalls[i * 2], uWalls[i * 2 + 1]);
   float t;
-  ${ACROSS.map((w) => wall(w, true)).join('\n  ')}
-  ${ALONG.map((w) => wall(w, false)).join('\n  ')}
+  const vec4 basin = vec4(${f(BASIN.x0)}, ${f(BASIN.x1)}, ${f(BASIN.z0)}, ${f(BASIN.z1)});
   if (rd.y > 0.0) {
-    ${HALLS.map((H) => `t = max((${f(H.h)} - ro.y) / rd.y, 0.0);
-    if (t < gT && ro.y < ${f(H.h + 0.01)}) { vec3 p = ro + rd * t; if (p.x > ${f(H.x0)} && p.x < ${f(H.x1)} && p.z > ${f(H.z0)} && p.z < ${f(H.z1)}${H.sky.map((c) => ` && length(p.xz - vec2(${f(c[0])}, ${f(c[1])})) > ${f(c[2])}`).join('')}) { gT = t; gN = vec3(0.0, -1.0, 0.0); gK = 1; } }`).join('\n    ')}
+    for (int i = 0; i < uCount.w; i++) {
+      vec4 e = uRoofs[i * 2 + 1];
+      t = max((e.x - ro.y) / rd.y, 0.0);
+      vec2 p = ro.xz + rd.xz * t;
+      if (t >= gT || ro.y >= e.x + 0.01 || !within(p, uRoofs[i * 2])) continue;
+      bool open = false;
+      for (int j = int(e.y); j < int(e.z); j++) if (length(p - uLights[j].xy) <= uLights[j].z) open = true;
+      if (!open) { gT = t; gN = vec3(0.0, -1.0, 0.0); gK = 1; }
+    }
   } else if (ro.y >= 0.0) {
     t = -ro.y / rd.y;
-    if (t < gT && indoors(ro + rd * t)) { gT = max(t, 0.0); gN = vec3(0.0, 1.0, 0.0); gK = 2; }
+    vec2 p = ro.xz + rd.xz * t;
+    if (t < gT) for (int i = 0; i < uCount.w; i++) if (within(p, uRoofs[i * 2])) { gT = max(t, 0.0); gN = vec3(0.0, 1.0, 0.0); gK = 2; }
   } else {
-    vec3 p = ro + rd * (${f(POOL)} - ro.y) / rd.y;
-    bool deep = p.x > ${f(BASIN.x0)} && p.x < ${f(BASIN.x1)} && p.z > ${f(BASIN.z0)} && p.z < ${f(BASIN.z1)};
-    t = max(((ro.y < ${f(POOL - 0.01)} || deep ? ${f(BASIN.y)} : ${f(POOL)}) - ro.y) / rd.y, 0.0);
+    vec2 p = ro.xz + rd.xz * (${f(POOL)} - ro.y) / rd.y;
+    t = max(((ro.y < ${f(POOL - 0.01)} || within(p, basin) ? ${f(BASIN.y)} : ${f(POOL)}) - ro.y) / rd.y, 0.0);
     if (t < gT) { gT = t; gN = vec3(0.0, 1.0, 0.0); gK = 1; }
   }
   if (ro.y < ${f(POOL - 0.01)}) { // the walls of the basin, from inside it
-    ${[['x', BASIN.x0], ['x', BASIN.x1], ['z', BASIN.z0], ['z', BASIN.z1]].map(([a, v]) => `t = (${f(v)} - ro.${a}) / rd.${a}; if (t > 1e-3 && t < gT && ro.y + rd.y * t < ${f(POOL)}) { gT = t; gN = vec3(0.0); gN.${a} = -sign(rd.${a}); gK = 1; }`).join('\n    ')}
+    vec4 k = (basin - ro.xxzz) / rd.xxzz;
+    for (int i = 0; i < 4; i++) {
+      if (k[i] > 1e-3 && k[i] < gT && ro.y + rd.y * k[i] < ${f(POOL)}) { gT = k[i]; gN = i < 2 ? vec3(-sign(rd.x), 0.0, 0.0) : vec3(0.0, 0.0, -sign(rd.z)); gK = 1; }
+    }
   }
-  ${BLOCKS.map((b) => `blockHit(ro, rd, vec3(${f(b[0])}, -2.0, ${f(b[2])}), vec3(${f(b[1])}, ${f(b[4])}, ${f(b[3])}));`).join('\n  ')}
-  ${SQUARES.map(([x, z, r, h]) => `blockHit(ro, rd, vec3(${f(x - r)}, -2.0, ${f(z - r)}), vec3(${f(x + r)}, ${f(h)}, ${f(z + r)}));`).join('\n  ')}
-  ${PILLARS.map(([x, z, r, h]) => `postHit(ro, rd, vec2(${f(x)}, ${f(z)}), ${f(r)}, ${f(h)});`).join('\n  ')}
-  postHit(ro, rd, vec2(${f(ISLAND.x)}, ${f(ISLAND.z)}), ${f(ISLAND.r)}, ${f(ISLAND.y)});
+  for (int i = 0; i < uCount.y; i++) blockHit(ro, rd, uBlocks[i * 2].xyz, uBlocks[i * 2 + 1].xyz);
+  for (int i = 0; i < uCount.z; i++) postHit(ro, rd, uPosts[i].xy, uPosts[i].z, uPosts[i].w);
   if (rd.y < 0.0) {
     t = (${f(ISLAND.y)} - ro.y) / rd.y;
     if (t > 0.0 && t < gT && length((ro + rd * t).xz - vec2(${f(ISLAND.x)}, ${f(ISLAND.z)})) < ${f(ISLAND.r)}) { gT = t; gN = vec3(0.0, 1.0, 0.0); gK = 3; }
   }
 }
 `;
-}
 
 // The probes: a coarse grid of points through the building, each holding the light that reaches it
 // averaged over every direction.
@@ -351,7 +385,7 @@ uniform highp sampler2DShadow uShadow;
 uniform mat4 uShadowM;
 uniform vec4 uBall;         // the thing afloat: where, and how big
 uniform vec3 uBallGlow;     // at night it is a lantern
-float sunTap(vec3 s, vec2 o) { return texture(uShadow, vec3(s.xy + o, s.z)); }
+float sunTap(vec3 s, vec2 o) { return textureLod(uShadow, vec3(s.xy + o, s.z), 0.0); }
 float sunAt(vec3 p) {
   vec3 s = (uShadowM * vec4(p, 1.0)).xyz * 0.5 + 0.5;
   s.z -= 0.0007;
@@ -365,8 +399,9 @@ float sunAt(vec3 p) {
 }
 `;
 
-const BAKE_GLSL = LIGHT_GLSL + planGlsl() + /* glsl */ `
+const BAKE_GLSL = LIGHT_GLSL + TRACE_GLSL + /* glsl */ `
 uniform sampler2D uProbes;
+uniform int uRays;
 uniform float uBounced;     // 0 on the first round, when there is nothing to bounce yet
 uniform vec3 uFillLow;
 uniform vec3 uFillHigh;
@@ -378,7 +413,7 @@ vec3 probes(vec3 p) {
   float y = min(floor(q.y), ${PROBE.ny - 2}.0);
   vec2 k = 1.0 / vec2(${PROBE.nx * PROBE.ny}.0, ${PROBE.nz}.0);
   vec2 a = vec2(q.x + 0.5 + y * ${PROBE.nx}.0, q.z + 0.5) * k;
-  return mix(texture2D(uProbes, a).rgb, texture2D(uProbes, a + vec2(${PROBE.nx}.0 * k.x, 0.0)).rgb, clamp(q.y - y, 0.0, 1.0));
+  return mix(textureLod(uProbes, a, 0.0).rgb, textureLod(uProbes, a + vec2(${PROBE.nx}.0 * k.x, 0.0), 0.0).rgb, clamp(q.y - y, 0.0, 1.0));
 }
 // Light arriving along a ray; a holds how much of it came up off sunlit water.
 vec4 arriving(vec3 ro, vec3 rd) {
@@ -407,16 +442,15 @@ void main() {
   float lx = mod(q.x, ${PROBE.nx}.0);
   vec3 p = vec3(${f(PROBE.x0)}, ${f(PROBE.y0)}, ${f(PROBE.z0)}) + vec3(lx, floor(q.x / ${PROBE.nx}.0), q.y) * vec3(${f(PROBE.sx)}, ${f(PROBE.sy)}, ${f(PROBE.sz)});
   vec3 sum = vec3(0.0);
-  for (int i = 0; i < 40; i++) {
-    vec2 s = spiral(i, 40.0);
+  for (int i = 0; i < uRays; i++) {
+    vec2 s = spiral(i, float(uRays));
     float y = 1.0 - 2.0 * s.x;
     float r = sqrt(max(1.0 - y * y, 0.0));
     sum += arriving(p, vec3(cos(s.y) * r, y, sin(s.y) * r)).rgb;
   }
-  gl_FragColor = vec4(sum / 40.0, 1.0);
+  gl_FragColor = vec4(sum / float(uRays), 1.0);
 }`;
 
-const BAKE_RAYS = 96;
 const VERTEX_FS = BAKE_GLSL + /* glsl */ `
 uniform sampler2D uPos;
 uniform sampler2D uNor;
@@ -429,13 +463,13 @@ void main() {
   vec3 a = abs(n.y) < 0.9 ? normalize(cross(n, vec3(0.0, 1.0, 0.0))) : vec3(1.0, 0.0, 0.0);
   vec3 b = cross(n, a);
   vec4 sum = vec4(0.0);
-  for (int i = 0; i < ${BAKE_RAYS}; i++) {
-    vec2 s = spiral(i, ${BAKE_RAYS}.0);
+  for (int i = 0; i < uRays; i++) {
+    vec2 s = spiral(i, float(uRays));
     float r = sqrt(s.x);
     vec3 d = a * (cos(s.y) * r) + b * (sin(s.y) * r) + n * sqrt(1.0 - s.x);
     sum += arriving(p, d);
   }
-  gl_FragColor = sum / ${BAKE_RAYS}.0;
+  gl_FragColor = sum / float(uRays);
 }`;
 
 const QUAD_VS = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
@@ -466,7 +500,9 @@ function bakeLight(renderer, meshes, uniforms) {
   const opts = { type: THREE.HalfFloatType, depthBuffer: false };
   const pw = PROBE.nx * PROBE.ny;
   const ping = [0, 1].map(() => new THREE.WebGLRenderTarget(pw, PROBE.nz, opts));
-  const u = { ...uniforms, uProbes: { value: null }, uBounced: { value: 0 }, uPos: { value: pos }, uNor: { value: nor } };
+  const u = { ...uniforms, uProbes: { value: null }, uBounced: { value: 0 }, uPos: { value: pos }, uNor: { value: nor }, uRays: { value: 40 },
+    uWalls: { value: PLAN.walls }, uArches: { value: PLAN.arches }, uBlocks: { value: PLAN.blocks }, uPosts: { value: PLAN.posts }, uRoofs: { value: PLAN.roofs }, uLights: { value: PLAN.lights },
+    uCount: { value: new THREE.Vector4(PLAN.walls.length / 2, PLAN.blocks.length / 2, PLAN.posts.length, PLAN.roofs.length / 2) } };
   const make = (fragmentShader) => new THREE.ShaderMaterial({ uniforms: u, vertexShader: QUAD_VS, fragmentShader, depthTest: false, depthWrite: false, blending: THREE.NoBlending });
   const probe = make(PROBE_FS);
   for (let i = 0; i < 3; i++) {
@@ -477,6 +513,7 @@ function bakeLight(renderer, meshes, uniforms) {
   const out = new THREE.WebGLRenderTarget(W, H, { ...opts, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
   u.uProbes.value = ping[0].texture;
   u.uBounced.value = 1;
+  u.uRays.value = 96;
   const last = make(VERTEX_FS);
   draw(renderer, out, last);
   for (const x of [pos, nor, ...ping, probe, last]) x.dispose();
