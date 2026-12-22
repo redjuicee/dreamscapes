@@ -9,12 +9,12 @@ const PALETTES = [
     // spring morning
     sky: ['#fff6cf', '#ffe9b4', '#ffd9bd', '#ffe8dc', '#d9f3e6', '#aee6d8'],
     sun: ['#ff8f6e', '#ffc45c'], mountains: ['#9bd8d2', '#f9b9a4'], cap: '#fffaf0',
-    hills: ['#d8efb0', '#b4e2a0', '#8ed5a0', '#62c59c', '#3fb096', '#2a978a'], lift: '#f4f7c4',
+    hills: ['#d8efb0', '#b4e2a0', '#8ed5a0', '#6fcca4', '#53bd9f', '#38a996'], lift: '#f4f7c4',
     river: ['#d4f1f4', '#a5e0ee', '#74cbe6', '#48b1da'], foam: '#ffffff',
     trees: ['#58b98c', '#8fd08a', '#f59a86', '#f7c667', '#2f9f8c', '#ffd7c9'], trunk: '#b98a62',
     walls: ['#fffaf0', '#fff0d2', '#ffe3d6'], roofs: ['#f47c62', '#f6b14c', '#3fa9a0'], window: '#ffd766',
     accent: ['#f2654f', '#ffc857', '#2f9f9a'], cloud: '#ffffff', bird: ['#ffffff', '#ff9d86', '#ffd36b'], flower: ['#ff8f7c', '#ffd15c', '#ffffff'],
-    key: ['#fff0d8', 0.72], fill: ['#dfeaf2', 0.37], lamp: ['#ffe2a0', 0.25], glow: 0, lit: 0.95,
+    key: ['#fff2de', 0.62], fill: ['#e6ecf2', 0.5], lamp: ['#ffe2a0', 0.25], glow: 0, lit: 0.95,
   },
   {
     // deep sea-blue and white, one spot of gold
@@ -25,7 +25,7 @@ const PALETTES = [
     trees: ['#ffffff', '#cfe5f3', '#6fabd6', '#2f74b0', '#e9f4fb', '#1b5590'], trunk: '#e4eef5',
     walls: ['#ffffff', '#eef6fb', '#dcebf6'], roofs: ['#1f5f9d', '#3c86c2', '#154a82'], window: '#ffcf57',
     accent: ['#e9523f', '#ffc94f', '#ffffff'], cloud: '#ffffff', bird: ['#ffffff', '#ffffff', '#ffd05a'], flower: ['#ffffff', '#bfe0f3', '#ffd05a'],
-    key: ['#fff3e2', 0.74], fill: ['#d5e6f7', 0.36], lamp: ['#fff0c8', 0.18], glow: 0, lit: 0.95,
+    key: ['#fff3e2', 0.64], fill: ['#d8e8f8', 0.48], lamp: ['#fff0c8', 0.18], glow: 0, lit: 0.95,
   },
   {
     // autumn in craft paper, orange and teal
@@ -36,7 +36,7 @@ const PALETTES = [
     trees: ['#f08a2f', '#d9572b', '#f6b84a', '#2f8f8c', '#b5442a', '#f3d27e'], trunk: '#7d5236',
     walls: ['#fff2da', '#f4dcb4', '#e9c795'], roofs: ['#1f7f84', '#c14f2c', '#8a4a30'], window: '#ffd769',
     accent: ['#1f8a8c', '#f2a03a', '#d8502b'], cloud: '#fff8ea', bird: ['#fff8ea', '#2f9b98', '#f2a03a'], flower: ['#f6b84a', '#fff2da', '#e4632f'],
-    key: ['#ffe8c6', 0.76], fill: ['#e4e2dc', 0.34], lamp: ['#ffd896', 0.25], glow: 0, lit: 0.95,
+    key: ['#ffecd0', 0.67], fill: ['#ebe6de', 0.45], lamp: ['#ffd896', 0.25], glow: 0, lit: 0.95,
   },
   {
     // the same box after dark: the room lamp is off and small lights hide behind every sheet
@@ -63,6 +63,7 @@ const mixed = (a, b, t) => a.map((v, i) => lerp(v, b[i], t));
 const FACE = 0;
 const EDGE = 1; // the cut through the card, where its pale core shows
 const LIT = 2; // tissue with a light behind it
+const THREAD = 3; // too fine to throw a shadow
 
 function createKit(core) {
   const pos = [];
@@ -224,6 +225,7 @@ function createKit(core) {
 // y - ky z, so the map is a plain sheared view from the front, and what it stores is z.
 
 const LAMP = [-0.5, 0.78];
+const MAP = 1536;
 const BACK = -46; // nothing stands behind this
 
 const MOVE_GLSL = /* glsl */ `
@@ -247,9 +249,9 @@ function createLamp(renderer, halfWidth, size) {
     type: THREE.HalfFloatType,
     format: THREE.RedFormat,
     generateMipmaps: true,
-    minFilter: THREE.LinearMipmapLinearFilter,
+    minFilter: THREE.LinearMipmapNearestFilter,
   });
-  const box = { value: new THREE.Vector4(-LAMP[0] * -18, 5 - LAMP[1] * -18, halfWidth, 34) };
+  const box = { value: new THREE.Vector4(-0.34 * halfWidth, 30, halfWidth, 41) };
   const casters = new THREE.Scene();
   const materials = [];
   const camera = new THREE.Camera();
@@ -265,13 +267,14 @@ function createLamp(renderer, halfWidth, size) {
         uniforms: { uTime: u.uTime, uFlap: u.uFlap, uBox: box },
         vertexShader: MOVE_GLSL + /* glsl */ `
           uniform vec4 uBox;
+          attribute vec4 aTex;
           varying float vZ;
           void main() {
             vec3 n = vec3(0.0, 0.0, 1.0);
             vec3 p = (modelMatrix * vec4(moved(position, n), 1.0)).xyz;
             vZ = p.z;
             vec2 q = (p.xy - vec2(${LAMP.map((k) => k.toFixed(3)).join(', ')}) * p.z - uBox.xy) / uBox.zw;
-            gl_Position = vec4(q, -(p.z + 18.0) / 40.0, 1.0);
+            gl_Position = vec4(q, aTex.w > 2.5 ? 9.0 : -(p.z + 18.0) / 40.0, 1.0);
           }`,
         fragmentShader: /* glsl */ `
           varying float vZ;
@@ -363,7 +366,6 @@ function createCard(rng) {
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.generateMipmaps = true;
-  tex.anisotropy = 4;
   tex.needsUpdate = true;
   return tex;
 }
@@ -415,13 +417,11 @@ const PAPER_FS = UNTONE_GLSL + /* glsl */ `
   varying vec4 vTex;
   const vec2 LAMP = vec2(${LAMP.map((k) => k.toFixed(3)).join(', ')});
 
-  vec2 spot(float i, float n) { // evenly spread over a disc
-    float a = i * 2.399963;
-    return sqrt((i + 0.5) / n) * vec2(cos(a), sin(a));
-  }
-  float standing(vec2 q, float r) { // how far forward the nearest sheet stands, averaged over r
-    return textureLod(uMap, q / (2.0 * uBox.zw) + 0.5, max(log2(r / uTexel), 0.0)).r;
-  }
+  // six places spread over a disc; the first four are spread too
+  const vec2 SPOT[6] = vec2[6](vec2(0.27, 0.0), vec2(-0.34, 0.31), vec2(0.05, -0.6), vec2(0.43, 0.56), vec2(-0.79, -0.14), vec2(0.75, -0.48));
+  // how far forward the nearest sheet stands, averaged over a patch: lodOf(patch size) picks the level
+  float standing(vec2 at, float lod) { return textureLod(uMap, at, lod).r; }
+  float lodOf(float r) { return max(log2(r / uTexel) + 0.3, 0.0); }
 
   void main() {
     vec3 n = normalize(vN);
@@ -434,12 +434,16 @@ const PAPER_FS = UNTONE_GLSL + /* glsl */ `
     n = normalize(n);
 
     // --- shadows: look for what stands in front, then blur by how far in front it stands
-    vec2 q = vWorld.xy - LAMP * vWorld.z - uBox.xy;
+    vec2 units = 0.5 / uBox.zw;
+    vec2 q = (vWorld.xy - LAMP * vWorld.z - uBox.xy) * units + 0.5;
     float z = vWorld.z + 0.1;
     float gap = 0.0;
     float hits = 0.0;
-    for (int i = 0; i < 6; i++) {
-      float s = standing(q + spot(float(i), 6.0) * 0.75, 0.3) - z;
+    // nothing but this same flat sheet for some way round: no shadow to look for
+    bool open = abs(standing(q, lodOf(2.4)) + 0.1 - z) < 0.025;
+    float lod = lodOf(0.4);
+    for (int i = 0; i < 4 && !open; i++) {
+      float s = standing(q + SPOT[i] * 0.7 * units, lod) - z;
       float w = step(0.06, s);
       gap += s * w;
       hits += w;
@@ -447,23 +451,23 @@ const PAPER_FS = UNTONE_GLSL + /* glsl */ `
     float shade = 0.0;
     if (hits > 0.0) {
       gap = max(gap / hits, 0.12);
-      float r = clamp(gap * 0.13, uTexel * 1.2, 0.9);
-      for (int i = 0; i < 10; i++) shade += clamp((standing(q + spot(float(i), 10.0) * r, r * 0.42) - z) / gap, 0.0, 1.0);
-      shade = smoothstep(0.02, 0.98, shade * 0.1);
+      float r = clamp(gap * 0.17, uTexel * 1.2, 1.1);
+      lod = lodOf(r * 0.55);
+      for (int i = 0; i < 6; i++) shade += clamp((standing(q + SPOT[i] * r * units, lod) - z) / gap, 0.0, 1.0);
+      shade = smoothstep(0.02, 0.98, shade / 6.0);
     }
     // --- a sheet close in front also shuts out the light of the room
     float near = 0.0;
-    vec2 straight = vWorld.xy - LAMP * vWorld.z - uBox.xy + LAMP * 0.35;
-    for (int i = 0; i < 4; i++) near += clamp((standing(straight + spot(float(i), 4.0) * 0.9, 1.1) - z) * 0.55, 0.0, 1.0);
-    near *= 0.25;
+    if (!open) near = clamp((standing(q + LAMP * 0.35 * units, lodOf(2.0)) - z) * 0.5, 0.0, 1.0);
 
     vec3 L = normalize(vec3(LAMP, 1.0));
     float face = clamp(dot(n, L) / L.z, 0.0, 1.35);
     vec3 paper = vCol * (1.0 + (card.r - 0.5) * (0.1 + 0.12 * fine) + (broad.a - 0.5) * 0.1);
     vec3 light = uKey * face * (1.0 - shade) + uFill * (1.0 - 0.55 * near) * (0.82 + 0.18 * n.y);
+    if (kind > 0.5) light = max(light, vec3(0.58) * uFill / max(max(uFill.r, uFill.g), uFill.b) * min(uFill.g * 3.0, 1.0)); // the core is white all through
     vec3 col = paper * light;
     // light bounces between coloured sheets, so their shadows are richer, not greyer
-    col = mix(col, col * (0.45 + 0.75 * paper / max(max(paper.r, paper.g), max(paper.b, 0.05))), 0.55 * shade);
+    col = mix(col, col * (0.5 + 0.72 * paper / max(max(paper.r, paper.g), max(paper.b, 0.05))), 0.8 * shade);
 
     if (kind < 0.5) {
       // the lip of the cut catches the light
@@ -474,7 +478,7 @@ const PAPER_FS = UNTONE_GLSL + /* glsl */ `
       col += paper * uLamp * through * (0.75 + 0.5 * card.r);
       // after dark: strips of light hidden behind the sheet in front wash up this one
       col += paper * uGlow * (0.1 + 1.15 * near * near + 0.35 * exp(-max(vTex.z, 0.0) * 0.6) * 0.25) * (0.8 + 0.4 * card.r);
-    } else if (kind > 1.5) {
+    } else if (kind > 1.5 && kind < 2.5) {
       col = mix(col, vCol * (0.8 + 0.4 * card.r), uLit);
     }
     gl_FragColor = vec4(untone(max(col, 0.0)), 1.0);
@@ -605,14 +609,14 @@ export default {
     const n0 = rng.range(0, 900);
     const side = rng.sign();
     const uTime = atmo.uniforms.uTime;
-    const lamp = createLamp(renderer, narrow > 0.5 ? 36 : 56, 2048);
+    const lamp = createLamp(renderer, 54 * clamp(camera.aspect / 1.78, 0.62, 1.4), MAP);
     const sunAt = [side * -6.5 * sx, 15.5 + 1.5 * narrow];
     const shared = {
       uTime,
       uMap: { value: lamp.target.texture },
       uCard: { value: createCard(rng) },
       uBox: lamp.box,
-      uTexel: { value: (2 * lamp.box.value.z) / 2048 },
+      uTexel: { value: (2 * lamp.box.value.z) / MAP },
       uKey: { value: new THREE.Color(P.key[0]).multiplyScalar(P.key[1]) },
       uFill: { value: new THREE.Color(P.fill[0]).multiplyScalar(P.fill[1]) },
       uLamp: { value: new THREE.Color(P.lamp[0]).multiplyScalar(P.lamp[1]) },
@@ -660,7 +664,7 @@ export default {
       const cap = colour(P.cap);
       for (let i = 0; i < count; i++) {
         const x = (lerp(-34, 34, (i + 0.5) / count) + rng.range(-3, 3)) * lerp(1, 0.8, narrow);
-        const h = rng.range(8.5, 12.5) * (row ? 0.72 : 1) * (Math.abs(x - sunAt[0]) < 7 ? 0.72 : 1);
+        const h = rng.range(9.5, 14.5) * (row ? 0.78 : 1) * (Math.abs(x - sunAt[0]) < 7 ? 0.72 : 1);
         const w = h * rng.range(0.62, 0.8);
         const lean = rng.range(-0.25, 0.25) * w;
         kit.at(x, 0, z, 0, 0, 1, rng);
@@ -673,7 +677,7 @@ export default {
         const [l1, m1, r1] = [to(top, pl, t), to(top, foot, t * 1.25), to(top, pr, t)];
         const [l2, r2] = [to(to(top, pl, t * 1.35), to(top, foot, t * 1.35), 0.5), to(to(top, pr, t * 0.8), to(top, foot, t * 0.8), 0.5)];
         const up = (p) => [p[0], p[1], p[2] + 0.07];
-        kit.quad(pl, foot, foot, top, base);
+        kit.tri(pl, foot, top, base);
         kit.tri(foot, pr, top, base);
         kit.tri(...[l1, l2, top].map(up), cap);
         kit.tri(...[l2, m1, top].map(up), cap);
@@ -701,7 +705,7 @@ export default {
           return ground(z) - 0.7 + (high + 0.7) * rise + (0.75 * fbm2(noise, x * 0.13 + n0, z * 3 + s, 3) + 0.16 * Math.sin(x * 1.1 + z)) * smoothstep(0, 3, d);
         };
         const a = colour(P.hills[Math.min(k, 5)]);
-        const lighter = mixed(a, colour(P.lift), 0.42);
+        const lighter = mixed(colour(P.hills[Math.max(Math.min(k, 5) - 2, 0)]), colour(P.lift), k < 2 ? 0.6 : 0.12);
         const plies = [];
         for (let p = 0; p < 3; p++) {
           const off = p * rng.range(0.7, 0.95);
@@ -804,7 +808,7 @@ export default {
       kit.cut(circle(0, 0, r * 0.2, 20), 0.34, 0.08, colour(P.window));
     };
     for (const s of [-1, 1]) {
-      const cx = s * lerp(14.2, 6.0, narrow);
+      const cx = s * lerp(12.6, 5.0, narrow);
       const greens = [P.hills[4], P.hills[5], P.trees[4], P.hills[3]];
       for (let i = 0; i < 9; i++) leaf(cx + s * rng.range(-2.2, 2.6), -4.2, 4 + rng.range(-0.6, 1.4), rng.range(3.4, 6.2), -s * rng.range(-0.55, 0.75), colour(rng.pick(greens)));
       for (let i = 0; i < 4; i++) {
@@ -847,7 +851,7 @@ export default {
       const hang = 26 - y;
       c.at(0, -hang, 0, 0, 0, 1, rng).cut(cloudShape(rng, w), 0, 0.12, mixed(colour(P.cloud), colour(P.sky[3]), 0.16));
       c.at(w * 0.06, -hang - 0.02 * w, 0, 0, 0, 1, rng).cut(cloudShape(rng, w * 0.7), 0.4, 0.12, colour(P.cloud));
-      for (const q of [-0.28, 0.3]) c.at(0, 0, 0).cut([[q * w - 0.014, -hang + 0.1 * w], [q * w + 0.014, -hang + 0.1 * w], [q * w + 0.014, 8], [q * w - 0.014, 8]], 0.06, 0, colour(P.trunk));
+      for (const q of [-0.28, 0.3]) c.at(0, 0, 0).cut([[q * w - 0.014, -hang + 0.1 * w], [q * w + 0.014, -hang + 0.1 * w], [q * w + 0.014, 8], [q * w - 0.014, 8]], 0.06, 0, colour(P.trunk), { kind: THREAD });
       const mesh = add(c.geometry());
       const seen = (24 - z) * 0.79 * lerp(1, 0.3, narrow);
       mesh.position.set(u * side * seen, 26, z);
