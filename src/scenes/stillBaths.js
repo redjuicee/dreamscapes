@@ -704,6 +704,26 @@ void main() {
   if (kind < 3.5) c = tiles(q, px, band, tilt);
   else if (kind > 4.5 && kind < 5.5) c = tiles(q, px, 1.0, tilt);
   else if (kind > 5.5 && kind < 6.5) c = vec4(mix(vec3(0.07, 0.13, 0.025), vec3(0.16, 0.24, 0.05), dsFbm(p.xz * 5.0)), 0.0);
+  #ifndef UNDER
+  if (kind > 3.5 && kind < 4.5 && n.y < -0.9) {
+    // the ceiling is cast in broad panels with a groove between them, trowelled by hand
+    vec2 g = (0.5 - abs(fract(p.xz / vec2(2.3, 1.95) + vec2(0.5, 0.2)) - 0.5)) * vec2(2.3, 1.95);
+    vec2 gk = (1.0 - smoothstep(vec2(0.012), vec2(0.022) + px, g)) * (1.0 - smoothstep(vec2(0.02), vec2(0.09), px));
+    c.rgb *= (1.0 - 0.34 * max(gk.x, gk.y)) * (0.95 + 0.1 * dsNoise(p.xz * 1.7) * dsNoise(p.xz * vec2(5.0, 9.0)) * 2.0);
+    // and every round opening wears a collar of coloured tile
+    float edge = 9.0;
+    vec2 to = vec2(1.0, 0.0);
+    float R = 1.0;
+    ${HALLS.flatMap((H) => H.sky).map((o) => `{ vec2 o = p.xz - vec2(${f(o[0])}, ${f(o[1])}); float e = length(o) - ${f(o[2])}; if (e < edge) { edge = e; to = o; R = ${f(o[2])}; } }`).join('\n    ')}
+    if (edge < 0.375) {
+      float turns = floor(R * 6.28319 / ${f(TILE)} + 0.5) / 6.28319;
+      vec2 ring = vec2(atan(to.y, to.x + 1e-5) * turns * ${f(TILE)}, edge);
+      vec2 unused;
+      float mid = edge > 0.125 && edge < 0.25 ? 0.0 : 1.0;
+      c = tiles(ring, px, mid, unused);
+    }
+  }
+  #endif
   vec3 nn = normalize(n + tu * tilt.x + tv * tilt.y);
   vec3 alb = c.rgb;
 
