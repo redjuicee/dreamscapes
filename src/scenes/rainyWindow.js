@@ -612,7 +612,7 @@ export default {
     b.box((x0 + x1) / 2, y0 - 0.012, 0.012, x1 - x0 + 0.1, 0.024, 0.05, wood, 2.3);
     // glazing bars: the window is four panes, so the bars cross in front of the rain
     const barX = lerp(0.4, 0.17, narrow);
-    const barY = lerp(0.205, 0.27, narrow);
+    const barY = lerp(0.175, 0.27, narrow);
     const putty = wood.map((v) => v * 0.82);
     b.box(barX, (y0 + y1) / 2, 0.016, 0.026, y1 - y0, 0.03, wood, 3.35);
     b.box(barX, (y0 + y1) / 2, 0.034, 0.016, y1 - y0, 0.008, wood, 3.3);
