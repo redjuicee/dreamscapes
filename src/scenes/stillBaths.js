@@ -24,36 +24,40 @@ const LITE = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coa
 const PALETTES = [
   {
     // white and aqua, a little after noon
-    sun: ['#fff3e0', 5.2], el: 50, az: -58, sky: [['#bfe2f7', 1.5], ['#4f9fe0', 1.25]], cloud: ['#ffffff', 1.7],
-    tile: '#eef1ee', grout: '#a9b4b4', band: '#2c9fb0', plaster: '#f4f2ec', water: [0.42, 0.055, 0.035], tint: ['#1f9fb4', 0.4],
-    exposure: 1.0, grade: { contrast: 1.06, saturation: 1.12, lift: '#02090c' },
+    sun: ['#fff0d8', 2.2], el: 50, az: -58, fill: 2.5, sky: [['#b4dcf4', 1.0], ['#3f92dc', 0.85]], cloud: ['#ffffff', 1.25],
+    tile: '#f3f4f0', grout: '#c3cfcf', band: '#2fa6b8', plaster: '#f8f5ee', water: [0.44, 0.05, 0.035], tint: ['#25b4c8', 0.42],
+    foliage: { leaf: ['#4a8a34', '#6aa83c', '#357a3a', '#86b84a'], size: 1, fruit: '#ff8a1c' }, ball: ['#e8261c', 0.8], ring: ['#ffb81c', 0.9],
+    grade: { contrast: 1.08, saturation: 1.14, lift: '#02090c' },
   },
   {
     // blush tiles, evening
-    sun: ['#ffb070', 6.0], el: 27, az: -62, sky: [['#ffd0a8', 1.7], ['#a8a4e0', 1.1]], cloud: ['#ffd0b8', 1.9],
-    tile: '#f0c0b6', grout: '#c08c88', band: '#c8505c', plaster: '#f6d8cc', water: [0.3, 0.075, 0.05], tint: ['#3a9ca8', 0.32],
-    exposure: 1.0, grade: { contrast: 1.06, saturation: 1.1, lift: '#0c0508' },
+    sun: ['#ffb27c', 3.0], el: 27, az: -62, fill: 2.3, sky: [['#ffc8a4', 1.0], ['#9c98dc', 0.8]], cloud: ['#ffd4c0', 1.15],
+    tile: '#f5d3cb', grout: '#dcaea8', band: '#d0646c', plaster: '#fae4da', water: [0.4, 0.05, 0.04], tint: ['#48bcc4', 0.42], poolTile: '#f6efe6',
+    foliage: { leaf: ['#ffd0dc', '#ffb0c8', '#fff0f0', '#ff98b8'], size: 0.9 }, ball: ['#f4f0e8', 0.9], ring: ['#e8504c', 0.8],
+    grade: { contrast: 1.08, saturation: 1.12, lift: '#0c0508' },
   },
   {
     // pale green, and plants
-    sun: ['#fff2d0', 5.4], el: 46, az: -52, sky: [['#d0ecdc', 1.5], ['#74b8c8', 1.15]], cloud: ['#fffdf0', 1.7],
-    tile: '#c2dccb', grout: '#86a898', band: '#1f7a5c', plaster: '#eef2e4', water: [0.46, 0.05, 0.075], tint: ['#1fa088', 0.36], plants: true,
-    exposure: 1.0, grade: { contrast: 1.06, saturation: 1.1, lift: '#040a06' },
+    sun: ['#fff0c8', 2.4], el: 46, az: -52, fill: 2.4, sky: [['#c4e8d8', 1.0], ['#5cacc4', 0.85]], cloud: ['#fffdf0', 1.2],
+    tile: '#d3e8da', grout: '#a3c4b2', band: '#23876a', plaster: '#f3f5e9', water: [0.46, 0.045, 0.075], tint: ['#25b498', 0.36], plants: true,
+    foliage: { leaf: ['#3f8a3c', '#64a844', '#2c7038', '#8cc058'], size: 1.15 }, ball: ['#ffc21c', 0.9], ring: ['#ff6a3c', 0.8],
+    grade: { contrast: 1.08, saturation: 1.12, lift: '#040a06' },
   },
   {
     // night, the pools lit from below
     night: true,
-    sun: ['#a8c0ff', 0.7], el: 48, az: -50, sky: [['#1a2f6c', 0.5], ['#060d2c', 0.5]], cloud: ['#4a64a8', 0.4],
-    tile: '#d4deee', grout: '#7c8cac', band: '#2850c8', plaster: '#dfe6f4', water: [0.5, 0.09, 0.025], tint: ['#0c50d8', 0.5], pool: ['#2a8cff', 1.5],
-    exposure: 1.0, grade: { contrast: 1.08, saturation: 1.1, lift: '#02040e' },
+    sun: ['#a8c0ff', 0.45], el: 48, az: -50, fill: 0.62, sky: [['#1a2f6c', 0.5], ['#060d2c', 0.5]], cloud: ['#4a64a8', 0.4],
+    tile: '#d8e2f0', grout: '#8c9cbc', band: '#3058d0', plaster: '#dfe6f4', water: [0.5, 0.09, 0.025], tint: ['#0c50d8', 0.5], pool: ['#2f9cff', 0.95],
+    foliage: { leaf: ['#e8f0ff', '#c8dcff', '#a8c4ff', '#ffffff'], size: 0.9 }, ball: '#ffffff', ring: '#ffffff',
+    grade: { contrast: 1.08, saturation: 1.08, lift: '#02040e' },
   },
 ];
 
 // ------------------------------------------------------------------------------------------- plan
 
 const HALLS = [
-  { x0: -7, x1: 7, z0: -8, z1: 12, h: 6, sky: [[0.9, -2.6, 2.1], [-2.2, 5.6, 1.3]] },
-  { x0: -9, x1: 9, z0: -25, z1: -8, h: 9.5, sky: [[0, -16.5, 3.3]] },
+  { x0: -7, x1: 7, z0: -8, z1: 12, h: 6, sky: [[-3.1, -1.0, 2.0], [-1.6, 6.6, 1.25]] },
+  { x0: -9, x1: 9, z0: -25, z1: -8, h: 9.5, sky: [[-4.9, -19.2, 2.9]] },
   { x0: -5, x1: 5, z0: -39, z1: -25, h: 5.6, sky: [[0, -29.5, 1.25], [0, -35, 1.25]] },
   { x0: -4, x1: 4, z0: -51, z1: -39, h: 5, sky: [[0, -44, 1.1]] },
   { x0: 7, x1: 17, z0: -8, z1: 12, h: 5.2, sky: [[12, 0.3, 1.9]] },
@@ -82,7 +86,7 @@ const ALONG = [
 ];
 const PILLARS = [ // x, z, radius, height
   [-4.4, -5.2, 0.36, 6], [-4.4, 3.4, 0.36, 6], [4.6, -5.2, 0.36, 6], [4.6, -0.6, 0.36, 6], [4.6, 5.2, 0.36, 6],
-  [-6.3, -12, 0.42, 9.5], [6.3, -12, 0.42, 9.5], [-6.3, -21, 0.42, 9.5], [6.3, -21, 0.42, 9.5],
+  [-6.3, -11.6, 0.42, 9.5], [6.3, -11.6, 0.42, 9.5], [6.3, -21.4, 0.42, 9.5],
 ];
 const ISLAND = { x: 0, z: -16.5, r: 2.7, y: 0.4 };
 const BASIN = { x0: -3.3, x1: 3.3, z0: -4.4, z1: 5.2, y: -2.0 };
@@ -95,6 +99,8 @@ const BLOCKS = [
   ...[0.3, 0.1, -0.12, -0.34].map((y, i) => [-3.75, 3.75, -50.75 + (i ? 0.7 + i * 0.36 : 0), -50.75 + 1.06 + i * 0.36, y, 'z']),
 ];
 const SQUARES = [[12, -4.6, 0.32, 5.2], [12, 5.2, 0.32, 5.2], [-3.1, -32.2, 0.3, 5.6], [3.1, -32.2, 0.3, 5.6]];
+
+const PALMS = [[-6.15, 0.3, -7.0, 1.5], [-6.15, 0.3, 2.75, 1.25], [6.05, -0.1, -7.1, 1.9], [-6.15, 0.3, 7.8, 1.4], [7.8, -0.1, -23.6, 2.6], [-7.8, -0.1, -9.2, 2.4]]; // x, foot, z, size
 
 const f = (x) => Number(x).toFixed(4);
 
@@ -115,7 +121,7 @@ function roundPath(c, half, y0, spring, n = 20) {
 
 // Kinds of surface: 0 tiles laid flat, 1 tiles round a pillar, 2 and 3 tiles inside an arch, 4 plaster,
 // 5 coloured edging, 6 turf, 7 steel.
-function building() {
+function building(pots) {
   const over = mesher(); // above the water
   const under = mesher(); // below it
   const flat = (v) => () => v;
@@ -246,6 +252,11 @@ function building() {
   };
   rail(DECK.x1, -1.45, 1, 0);
   rail(DECK.x1, 1.25, 1, 0);
+  // glazed pots for the palms
+  for (const [x, y, z] of pots) {
+    over.post(x, z, round(0.2), 24, [[y, 0], [y + 0.02, 0.03], [y + 0.3, 0.1], [y + 0.42, 0.09], [y + 0.44, 0.13], [y + 0.5, 0.13], [y + 0.5, 0.08], [y + 0.42, 0.06]], 4);
+    over.post(x, z, round(0.25), 16, [[y + 0.42, 0.02], [y + 0.45, -0.24]], 6);
+  }
   return { over, under };
 }
 
@@ -339,6 +350,7 @@ uniform vec3 uSun;
 uniform highp sampler2DShadow uShadow;
 uniform mat4 uShadowM;
 uniform vec4 uBall;         // the thing afloat: where, and how big
+uniform vec3 uBallGlow;     // at night it is a lantern
 float sunTap(vec3 s, vec2 o) { return texture(uShadow, vec3(s.xy + o, s.z)); }
 float sunAt(vec3 p) {
   vec3 s = (uShadowM * vec4(p, 1.0)).xyz * 0.5 + 0.5;
@@ -358,7 +370,7 @@ uniform sampler2D uProbes;
 uniform float uBounced;     // 0 on the first round, when there is nothing to bounce yet
 uniform vec3 uSkyLow;
 uniform vec3 uSkyHigh;
-uniform vec3 uTile;
+uniform vec3 uTileAlb;
 uniform vec3 uWaterAlb;
 uniform vec3 uPool;
 vec3 probes(vec3 p) {
@@ -378,7 +390,7 @@ vec4 arriving(vec3 ro, vec3 rd) {
   vec3 s = d > 0.0 ? uSun * d * sunAt(p + gN * 0.03) : vec3(0.0);
   if (gK == 2) return vec4(uWaterAlb * (s + e) + uPool, dot(s, vec3(0.3333)));
   if (gK == 3) return vec4(vec3(0.1, 0.17, 0.05) * (s + e), 0.0);
-  return vec4(uTile * (s + e), 0.0);
+  return vec4(uTileAlb * (s + e), 0.0);
 }
 vec2 spiral(int i, float n) { return vec2((float(i) + 0.5) / n, float(i) * 2.39996323); }
 `;
@@ -515,6 +527,7 @@ uniform float uFlip;
 uniform sampler2D uSlope;
 uniform sampler2D uCaustic;
 uniform vec3 uTile;
+uniform vec3 uPoolTile;
 uniform vec3 uGrout;
 uniform vec3 uBand;
 uniform vec3 uPlaster;
@@ -538,6 +551,12 @@ float caustic(vec2 q, float lod) {
 }
 vec2 slopeAt(vec2 q, float lod) {
   return textureLod(uSlope, q / ${f(WAVES)}, lod).rg * 0.7 + (mat2(0.8, -0.6, 0.6, 0.8) * textureLod(uSlope, mat2(0.8, 0.6, -0.6, 0.8) * q / ${f(WAVES * 1.37)} + 0.21, lod).rg) * 0.5;
+}
+
+vec3 lantern(vec3 p, vec3 n) {
+  vec3 d = uBall.xyz + vec3(0.0, 0.2, 0.0) - p;
+  float d2 = dot(d, d);
+  return uBallGlow * (0.35 + 0.65 * max(dot(n, d) / sqrt(max(d2, 1e-3)), 0.0)) / (0.35 + d2);
 }
 
 // How far a line of sight runs through the slanting columns of sun under the roof lights.
@@ -581,9 +600,15 @@ vec4 tiles(vec2 q, vec2 px, float band, inout vec2 tilt) {
   float line = max(k.x * near.x, k.y * near.y);
   float far = 1.0 - near.x * near.y;
   float h = dsHash12(id + 3.0);
+  #ifdef UNDER
+  vec3 c = mix(uPoolTile, uBand * (0.75 + 0.5 * h), band);
+  vec3 grout = mix(uGrout, uPoolTile, 0.25);
+  #else
+  vec3 grout = uGrout;
   vec3 c = mix(uTile, uBand * (0.75 + 0.5 * h), band);
+  #endif
   c *= 1.0 + (h - 0.5) * 0.09 * (1.0 - far);
-  c = mix(c, uGrout, max(line, far * 0.09));
+  c = mix(c, grout, max(line, far * 0.09));
   // pillow edges and small differences in setting catch the light
   vec2 s = (fract(b) - 0.5) * 2.0;
   tilt = ((vec2(h, dsHash12(id + 11.0)) - 0.5) * 0.035 + s * s * s * s * s * 0.16) * (1.0 - far);
@@ -595,6 +620,7 @@ const HALL_VS = /* glsl */ `
 attribute vec2 aInfo;
 attribute float aId;
 uniform sampler2D uBaked;
+uniform float uFill;
 uniform float uFlip;
 varying vec3 vP;
 varying vec3 vN;
@@ -628,7 +654,7 @@ void main() {
   vN = normal;
   vI = aInfo;
   int id = int(aId + 0.5);
-  vE = texelFetch(uBaked, ivec2(id % 256, id / 256), 0);
+  vE = texelFetch(uBaked, ivec2(id % 256, id / 256), 0) * uFill;
   vec3 p = position;
   #ifdef UNDER
   p = refracted(position, cameraPosition * vec3(uFlip, 1.0, 1.0));
@@ -694,11 +720,12 @@ void main() {
   float w = max(px.x, px.y) * ${LITE ? '256.0' : '512.0'} / ${f(WAVES)};
   float cl = max(log2(max(w, 1.0)), deep * 0.5);
   float ca = caustic(up.xz, cl);
-  sun = uSun * dn * lit * (0.42 + 0.62 * ca) * 0.95;
+  sun = uSun * dn * lit * (0.3 + 0.75 * ca) * 0.95;
   // what lies in shade still gets a little of the dance
   soft *= 0.86 + 0.14 * ca;
   vec3 col = alb * (sun + soft);
   #ifdef POOLS
+  col += alb * lantern(p, n);
   for (int i = 0; i < 8; i++) {
     vec3 o = uLamps[i] - p;
     float o2 = dot(o, o);
@@ -713,6 +740,9 @@ void main() {
   #else
   if (d > 0.0) sun = uSun * d * sunAt(p + n * 0.02);
   vec3 col = alb * (sun + soft);
+  #ifdef POOLS
+  col += alb * lantern(p, n);
+  #endif
   // light thrown up off sunlit water: look back down the reflected ray to where it left the surface
   vec3 R = vec3(uSunDir.x, -uSunDir.y, uSunDir.z);
   float rn = dot(n, R);
@@ -742,6 +772,69 @@ void main() {
   }
   #endif
   gl_FragColor = vec4(roomAir(col, p), 1.0);
+}`;
+
+// Leaves, petals and grass: small cupped blades placed one by one. Light falls through them.
+const LEAF_VS = LIGHT_GLSL + /* glsl */ `
+uniform float uTime;
+uniform float uFlip;
+uniform vec3 uAmb;
+uniform vec3 uPool;
+attribute vec4 aTint;       // colour, how much it stirs
+varying vec3 vP;
+varying vec3 vC;
+void main() {
+  vec4 q = instanceMatrix * vec4(position, 1.0);
+  float a = uTime * 0.8 + q.x * 1.7 + q.z * 1.3;
+  q.xyz += vec3(sin(a), 0.4 * sin(a * 1.3 + 1.0), cos(a * 0.8)) * 0.025 * aTint.a;
+  vP = q.xyz;
+  vec3 n = mat3(instanceMatrix) * normal;
+  n /= max(length(n), 1e-4);
+  float d = dot(n, uSunDir);
+  vec3 l = uAmb * (0.8 + 0.3 * n.y) + uPool * 0.35 * max(0.5 - 0.5 * n.y, 0.0);
+  l += uSun * sunAt(vP) * (max(d, 0.0) + max(-d, 0.0) * 0.6 + 0.1);
+  vC = aTint.rgb * l;
+  gl_Position = projectionMatrix * viewMatrix * vec4(vP * vec3(uFlip, 1.0, 1.0), 1.0);
+}`;
+const LEAF_FS = SHADE_GLSL.replace('varying vec3 vN;\nvarying vec2 vI;\nvarying vec4 vE;', 'varying vec3 vC;') + /* glsl */ `
+void main() { gl_FragColor = vec4(roomAir(vC, vP), 1.0); }`;
+
+// Bark, and the thing afloat.
+const PROP_VS = /* glsl */ `
+uniform float uFlip;
+varying vec3 vP;
+varying vec3 vN;
+varying vec3 vO;
+void main() {
+  vP = (modelMatrix * vec4(position, 1.0)).xyz;
+  vN = mat3(modelMatrix) * normal;
+  vO = position;
+  gl_Position = projectionMatrix * viewMatrix * vec4(vP * vec3(uFlip, 1.0, 1.0), 1.0);
+}`;
+const PROP_FS = SHADE_GLSL.replace('varying vec2 vI;\nvarying vec4 vE;', 'varying vec3 vO;') + /* glsl */ `
+uniform vec3 uAmb;
+uniform vec3 uColor;
+uniform float uWhat;        // 0 bark, 1 ball, 2 ring, 3 lantern
+void main() {
+  vec3 n = vN / max(length(vN), 1e-4);
+  vec3 v = normalize(cameraPosition * vec3(uFlip, 1.0, 1.0) - vP);
+  vec3 alb = uColor;
+  if (uWhat < 0.5) alb *= 0.6 + 0.8 * dsNoise(vec2(vP.x * 9.0 + vP.z * 7.0, vP.y * 3.0));
+  if (uWhat > 1.5 && uWhat < 2.5) alb = mix(alb, vec3(0.92), step(0.5, fract(atan(vO.y, vO.x + 1e-5) * 1.2732395 + 0.25)));
+  float lit = dot(n, uSunDir) > 0.0 && uWhat < 0.5 ? sunAt(vP + n * 0.05) : 1.0;
+  if (uWhat > 0.5) lit = sunAt(uBall.xyz + uSunDir * (uBall.w * 1.6));
+  vec3 up = uAmb * (0.62 + 0.42 * n.y) + (uTint * 0.5 + uSun * 0.05 * lit) * max(-n.y, 0.0) + uPool * 0.6 * max(0.4 - 0.6 * n.y, 0.0);
+  // the water's glitter plays on its underside
+  up += uSun * lit * 0.22 * max(0.3 - n.y, 0.0) * caustic(vP.xz * 0.7 + vP.y, 1.5);
+  vec3 col = alb * (uSun * max(dot(n, uSunDir), 0.0) * lit + up);
+  if (uWhat > 0.5) {
+    vec3 r = reflect(-v, n);
+    float fr = 0.04 + 0.96 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+    col += uAmb * fr * (0.5 + 0.6 * smoothstep(0.0, 0.8, r.y)) + uSun * lit * pow(max(dot(r, uSunDir), 0.0), 220.0) * 1.5;
+  }
+  if (uWhat > 2.5) col = uBallGlow * (0.75 + 1.1 * pow(max(dot(n, v), 0.0), 2.0));
+  if (vP.y < 0.0) col = col * exp(uAbsorb * vP.y * 3.0) * 0.85 + uTint * 0.2 * (1.0 - exp(vP.y * 3.0));
+  gl_FragColor = vec4(roomAir(col, vP), 1.0);
 }`;
 
 const WATER = {
@@ -799,7 +892,7 @@ void main() {
   vec3 col = mix(uSkyLow, uSkyHigh, smoothstep(0.0, 0.75, sqrt(y)));
   vec2 q = rd.xz / (y + 0.22) * 1.3 + vec2(uTime * 0.006, 0.0);
   float n = dsFbm(q + dsFbm(q * 2.0) * 0.4);
-  float c = smoothstep(0.42, 0.72, n);
+  float c = smoothstep(0.5, 0.8, n);
   float lit = clamp(0.55 + (n - dsFbm(q + uSunDir.xz * 0.12)) * 4.0, 0.0, 1.0);
   col = mix(col, uCloud * mix(0.62, 1.0, lit), c * 0.9);
   if (rd.y < 0.0) col = mix(col, uSkyLow * vec3(0.6, 0.82, 0.88), 0.45 * smoothstep(0.0, -0.05, rd.y));
@@ -812,6 +905,52 @@ void main() {
   gl_FragColor = vec4(col, 1.0);
 }`;
 
+// A small tree: a trunk that forks and forks again. Returns the wood, and the tips where leaves go.
+function growTree(rng, base, tall) {
+  const m = mesher();
+  const tips = [];
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const limb = (a, dir, len, r0, r1, bend) => {
+    const pts = [];
+    const n = 7;
+    const d = dir.clone().normalize();
+    const p = a.clone();
+    for (let i = 0; i <= n; i++) {
+      pts.push(p.clone());
+      d.addScaledVector(bend, 1 / n).add(V(rng.range(-0.07, 0.07), 0, rng.range(-0.07, 0.07))).normalize();
+      p.addScaledVector(d, len / n);
+    }
+    const X = V(0, 0, 0), Y = V(0, 0, 0), D = V(0, 0, 0);
+    m.grid(n, 8, (u, v) => {
+      const i = Math.round(u * n);
+      D.subVectors(pts[Math.min(i + 1, n)], pts[Math.max(i - 1, 0)]).normalize();
+      X.set(0.31, 0.12, 0.94).cross(D).normalize();
+      Y.crossVectors(D, X);
+      const c = Math.cos(v * 6.28319), s = Math.sin(v * 6.28319);
+      const q = X.clone().multiplyScalar(c).addScaledVector(Y, s);
+      const r = lerp(r0, r1, u);
+      return [pts[i].x + q.x * r, pts[i].y + q.y * r, pts[i].z + q.z * r, q.x, q.y, q.z];
+    }, 0);
+    return { end: pts[n], dir: d.clone(), pts };
+  };
+  const trunk = limb(base, V(0.12, 1, 0.05), tall * 0.42, 0.17, 0.11, V(-0.1, 0.1, 0));
+  const forks = 5;
+  for (let i = 0; i < forks; i++) {
+    const a = (i / forks) * 6.28 + rng.range(-0.4, 0.4);
+    const from = trunk.pts[i < 2 ? 5 : 7];
+    const b = limb(from, V(Math.cos(a) * 0.9, rng.range(0.7, 1.2), Math.sin(a) * 0.9), tall * rng.range(0.26, 0.36), 0.075, 0.04, V(0, 0.35, 0));
+    tips.push(b.pts[5]);
+    for (let j = 0; j < 3; j++) {
+      const c = a + (j - 1) * 0.8 + rng.range(-0.3, 0.3);
+      const t = limb(b.pts[4 + j], V(Math.cos(c), rng.range(0.3, 1.1), Math.sin(c)), tall * rng.range(0.14, 0.24), 0.035, 0.012, V(0, 0.1, 0));
+      tips.push(t.end, t.pts[4]);
+    }
+  }
+  const top = limb(trunk.end, V(0.05, 1, 0.1), tall * 0.4, 0.08, 0.02, V(0, 0, 0));
+  tips.push(top.end, top.pts[5], top.pts[3]);
+  return { wood: m, tips };
+}
+
 export default {
   id: 'still-baths',
   title: 'Still Baths',
@@ -822,11 +961,13 @@ export default {
   build({ scene, atmo, rng, renderer, camera, addUpdater }) {
     const P = rng.pick(PALETTES);
     const flip = rng.sign();
+    const facing = flip > 0 ? THREE.FrontSide : THREE.BackSide; // mirroring turns every triangle over
     const sunDir = sunDirection(P.az, P.el);
+    const grey = (c, k) => c.lerp(new THREE.Color().setScalar(c.r * 0.3 + c.g * 0.55 + c.b * 0.15), k);
     const color = (c) => new THREE.Color(...lin(...(Array.isArray(c) ? c : [c])));
 
     // --- the building
-    const { over, under } = building();
+    const { over, under } = building(P.plants ? PALMS : []);
     const overGeo = toGeometry(over, 0);
     const underGeo = toGeometry(under, over.pos.length / 3);
 
@@ -856,19 +997,28 @@ export default {
       uShadow: { value: shadow.depthTexture },
       uShadowM: { value: shadowM },
       uBall: { value: new THREE.Vector4(0, -50, 0, 0.1) },
+      uBallGlow: { value: P.night ? new THREE.Color(1.5, 0.66, 0.22) : new THREE.Color(0, 0, 0) },
+      uAmb: { value: color(P.sky[0]).lerp(color(P.plaster), 0.5).multiplyScalar(P.fill * 0.36) },
       uSkyLow: { value: color(P.sky[0]) },
       uSkyHigh: { value: color(P.sky[1]) },
       uCloud: { value: color(P.cloud) },
       uStars: { value: P.night ? 1.5 : 0 },
+      uBaked: { value: null },
+      uSlope: { value: null },
+      uCaustic: { value: null },
       uTile: { value: color(P.tile) },
+      uPoolTile: { value: color(P.poolTile ?? P.tile) },
       uGrout: { value: color(P.grout) },
       uBand: { value: color(P.band) },
       uPlaster: { value: color(P.plaster) },
       uAbsorb: { value: new THREE.Vector3(...P.water) },
       uTint: { value: color(P.tint) },
       uPool: { value: P.pool ? color(P.pool) : new THREE.Color(0, 0, 0) },
-      uWaterAlb: { value: new THREE.Color(P.tile).multiply(new THREE.Color(...P.water.map((a) => Math.exp(-a * 2.2)))).multiplyScalar(0.8) },
-      uHaze: { value: new THREE.Vector4(...color(P.sky[0]).multiplyScalar(0.8), P.night ? 0.004 : 0.006) },
+      // colour builds up with every bounce, so the bounced light sees greyer tiles than the eye does
+      uTileAlb: { value: grey(new THREE.Color(P.tile), 0.7).multiplyScalar(0.92) },
+      uWaterAlb: { value: grey(new THREE.Color(P.poolTile ?? P.tile).multiply(new THREE.Color(...P.water.map((a) => Math.exp(-a * 2)))), 0.35).multiplyScalar(0.85) },
+      uFill: { value: P.fill },
+      uHaze: { value: new THREE.Vector4(...color(P.sky[0]).multiplyScalar(0.8), P.night ? 0.003 : 0.0035) },
       uBeam: { value: color(P.sun).multiplyScalar(0.0045) },
       uLamps: { value: [[-3.1, -1.1, -2], [3.1, -1.1, -2], [-3.1, -1.1, 3], [3.1, -1.1, 3], [-6, -0.3, -13], [6, -0.3, -13], [-6, -0.3, -20], [6, -0.3, -20]].map((p) => new THREE.Vector3(...p)) },
     };
@@ -892,6 +1042,114 @@ export default {
       casters.add(mesh);
     };
     cast(new THREE.Mesh(overGeo, caster));
+
+    // --- the tree on its island, and anything else that grows
+    const leaves = [];
+    {
+      const o = new THREE.Object3D();
+      const pick = (list, k = 0.25) => {
+        const c = lin(rng.pick(list));
+        const q = 1 + rng.range(-k, k);
+        return c.map((v) => v * q);
+      };
+      const leaf = (x, y, z, rx, ry, rz, w, l, c, stir = 1) => {
+        o.position.set(x, y, z);
+        o.rotation.set(rx, ry, rz, 'YXZ');
+        o.scale.set(w, l, l);
+        o.updateMatrix();
+        leaves.push([o.matrix.clone(), c, stir]);
+      };
+      const tree = growTree(rng, new THREE.Vector3(ISLAND.x, ISLAND.y + 0.3, ISLAND.z), P.plants ? 6.2 : 5.8);
+      const F = P.foliage;
+      for (const t of tree.tips) {
+        const puff = rng.range(0.55, 0.85);
+        for (let i = 0; i < 105; i++) {
+          const a = rng.range(0, 6.28), e = Math.asin(rng.range(-0.75, 1)), r = puff * Math.cbrt(rng.range(0.25, 1));
+          const [dx, dy, dz] = [Math.cos(a) * Math.cos(e), Math.sin(e) * 0.75, Math.sin(a) * Math.cos(e)];
+          const size = rng.range(0.1, 0.19) * F.size;
+          // darker towards the heart of each puff
+          const c = pick(F.leaf).map((v) => v * (0.45 + 0.55 * (r / puff) ** 2) * (0.8 + 0.25 * dy));
+          leaf(t.x + dx * r, t.y + dy * r, t.z + dz * r, rng.range(0.3, 1.7) + e, Math.atan2(dx, dz) + rng.range(-0.6, 0.6), rng.range(-0.8, 0.8), size * 0.8, size, c);
+        }
+        if (F.fruit && rng.next() < 0.6) for (let k = 0; k < 2; k++) {
+          const a = rng.range(0, 6.28);
+          const [x, y, z] = [t.x + Math.cos(a) * puff * 0.75, t.y - rng.range(0, 0.4), t.z + Math.sin(a) * puff * 0.75];
+          for (let j = 0; j < 5; j++) leaf(x, y - 0.07, z, 0, j * 1.2566, 0, 0.13, 0.15, lin(F.fruit), 0.4); // a few blades back to back make a round fruit
+        }
+      }
+      // tufts round its foot
+      for (let i = 0; i < 260; i++) {
+        const a = rng.range(0, 6.28), r = 1.85 * Math.sqrt(rng.next());
+        leaf(ISLAND.x + Math.cos(a) * r, ISLAND.y + 0.05 + 0.3 * (1 - (r / 1.9) ** 2), ISLAND.z + Math.sin(a) * r, rng.range(-0.5, 0.5), rng.range(0, 6), rng.range(-0.4, 0.4), 0.05, rng.range(0.14, 0.34), pick(['#4c7a28', '#6a9a38', '#3c6a2c']));
+      }
+      // what the tree has let fall
+      for (let i = 0; i < 70; i++) {
+        const near = i < 45;
+        const a = rng.range(0, 6.28), r = near ? 2.9 + 3.6 * rng.next() ** 1.5 : 0;
+        const [x, z] = near ? [ISLAND.x + Math.cos(a) * r, ISLAND.z + Math.sin(a) * r] : [rng.range(-3, 4), rng.range(-7, 6)];
+        if (Math.abs(z + 8) < 0.5) continue;
+        leaf(x, 0.006, z, -Math.PI / 2 + rng.range(-0.08, 0.08), rng.range(0, 6), 0, 0.075 * F.size, 0.09 * F.size, pick(F.leaf), 1.5);
+      }
+      if (P.plants) {
+        const greens = ['#2f7a3c', '#4c9a44', '#68b04c', '#1f6238'];
+        // palms in the corners: long arching ribs with leaflets on both sides
+        for (const [x, y0, z, h] of PALMS) {
+          const y = y0 + 0.45;
+          for (let i = 0; i < 11; i++) {
+            const a = i * 2.4 + rng.range(-0.2, 0.2);
+            const lift = rng.range(0.5, 1.25);
+            const reach = h * rng.range(0.75, 1.1);
+            for (let j = 2; j < 17; j++) {
+              const t = j / 16;
+              const out = Math.sin(t * 1.35) * reach * Math.cos(lift * 0.6);
+              const up = (t * 1.5 * lift - t * t * 1.15) * reach;
+              const c = pick(greens, 0.15);
+              for (const s of [-1, 1]) leaf(x + Math.cos(a) * out, y + up, z + Math.sin(a) * out, 1.15 + t * 0.7, -a + Math.PI / 2 - s * (1.05 - t * 0.6), 0, 0.05 + 0.05 * Math.sin(t * 3.1), h * 0.3 * Math.sin(0.35 + t * 2.4), c, t);
+            }
+          }
+        }
+        // creepers hanging from the rims of the roof lights and over the arches
+        const strand = (x, y, z, n) => {
+          let [px, pz] = [x, z];
+          for (let i = 0; i < n; i++) {
+            const c = pick(greens);
+            for (let k = 0; k < 2; k++) leaf(px, y - i * 0.075, pz, rng.range(2.2, 3), rng.range(0, 6.28), rng.range(-0.5, 0.5), 0.1, 0.13, c, 0.4 + i * 0.05);
+            px += rng.range(-0.02, 0.02);
+            pz += rng.range(-0.02, 0.02);
+          }
+        };
+        for (const [hall, k] of [[0, 0], [1, 0], [0, 1]]) {
+          const [x, z, r] = HALLS[hall].sky[k];
+          const from = rng.range(0, 6);
+          for (let i = 0; i < 26; i++) {
+            const a = from + rng.range(-1, 1) * rng.next() * 2.4;
+            strand(x + Math.cos(a) * (r - 0.03), HALLS[hall].h + 0.5, z + Math.sin(a) * (r - 0.03), Math.round(rng.range(8, 26) * (hall ? 1.6 : 1)));
+          }
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0.5, 0.42, 0.1, 0, 0.5, 0, 0.5, 0.42, 0.1, 0, 1, 0.12, 0, 0.5, 0, 0, 1, 0.12, -0.5, 0.42, 0.1, 0, 0.5, 0, -0.5, 0.42, 0.1, 0, 0, 0, 0, 0.5, 0], 3));
+      g.computeVertexNormals();
+      const tint = new Float32Array(leaves.length * 4);
+      leaves.forEach(([, c, stir], i) => tint.set([...c, stir], i * 4));
+      g.setAttribute('aTint', new THREE.InstancedBufferAttribute(tint, 4));
+      const plant = (material) => {
+        const mesh = new THREE.InstancedMesh(g, material, leaves.length);
+        leaves.forEach(([m], i) => mesh.setMatrixAt(i, m));
+        mesh.frustumCulled = false;
+        return mesh;
+      };
+      cast(plant(caster));
+      scene.add(plant(shader('BathLeaves', LEAF_VS, LEAF_FS, {}, {}, { side: THREE.DoubleSide })));
+      const wood = new THREE.BufferGeometry();
+      wood.setAttribute('position', new THREE.Float32BufferAttribute(tree.wood.pos, 3));
+      wood.setAttribute('normal', new THREE.Float32BufferAttribute(tree.wood.nor, 3));
+      wood.setIndex(tree.wood.idx);
+      cast(new THREE.Mesh(wood, caster));
+      const bark = new THREE.Mesh(wood, shader('BathBark', PROP_VS, PROP_FS, {}, { uColor: { value: new THREE.Color('#8a7460') }, uWhat: { value: 0 } }, { side: THREE.DoubleSide }));
+      bark.frustumCulled = false;
+      scene.add(bark);
+    }
     const before = renderer.getRenderTarget();
     renderer.setRenderTarget(shadow);
     renderer.clear();
@@ -921,10 +1179,11 @@ export default {
     sheet.frustumCulled = false;
     causticScene.add(sheet);
 
-    Object.assign(uniforms, { uBaked: { value: baked.texture }, uSlope: { value: slope.texture }, uCaustic: { value: caustics.texture } });
+    uniforms.uBaked.value = baked.texture;
+    uniforms.uSlope.value = slope.texture;
+    uniforms.uCaustic.value = caustics.texture;
 
     // --- the halls
-    const facing = flip > 0 ? THREE.FrontSide : THREE.BackSide;
     const pools = P.pool ? { POOLS: 1 } : {};
     const add = (geometry, material, order = 0) => {
       const mesh = new THREE.Mesh(geometry, material);
@@ -933,7 +1192,7 @@ export default {
       scene.add(mesh);
       return mesh;
     };
-    const hall = add(overGeo, shader('Halls', HALL_VS, HALL_FS, {}, {}, { side: facing }), -2);
+    const hall = add(overGeo, shader('Halls', HALL_VS, HALL_FS, pools, {}, { side: facing }), -2);
     const floor = add(underGeo, shader('Pools', HALL_VS, HALL_FS, { UNDER: 1, ...pools }, {}, { side: facing }), -1);
     hall.onBeforeRender = (r, _, cam) => {
       if (cam !== camera) return; // the mirror image can use the same waves
@@ -964,6 +1223,26 @@ export default {
       sky.updateMatrixWorld();
     });
 
+    // --- the one thing that is out of place: a ball or a swimming ring, adrift; at night, a lantern
+    {
+      const what = P.night ? 3 : rng.pick([1, 1, 2]);
+      const r = what === 2 ? 0.42 : what === 3 ? 0.24 : 0.3;
+      const g = what === 2 ? new THREE.TorusGeometry(r, 0.13, 18, 48) : new THREE.SphereGeometry(r, 40, 28);
+      const thing = new THREE.Mesh(g, shader('Adrift', PROP_VS, PROP_FS, {}, { uColor: { value: color(what === 2 ? P.ring : P.ball) }, uWhat: { value: what } }, { side: facing }));
+      thing.frustumCulled = false;
+      scene.add(thing);
+      const a = rng.range(0, 6);
+      addUpdater((t) => {
+        const narrow = clamp((1 - camera.aspect) / 0.5, 0, 1);
+        const x = 0.9 * (1 - narrow) + Math.sin(t * 0.031 + a) * (1.7 - narrow * 0.9);
+        const z = 1.6 + Math.sin(t * 0.023 + a * 2) * 2.4;
+        const y = (what === 2 ? 0.03 : r * 0.42) + Math.sin(t * 0.9) * 0.012;
+        thing.position.set(x, y, z);
+        thing.rotation.set((what === 2 ? Math.PI / 2 : 0) + Math.sin(t * 0.8) * 0.05, what === 2 ? Math.sin(t * 0.7 + 1) * 0.05 : t * 0.04, what === 2 ? t * 0.05 : Math.sin(t * 0.6) * 0.06);
+        uniforms.uBall.value.set(x, y, z, r);
+      });
+    }
+
     // --- the surface of the water: only its reflections, laid over what is already drawn below
     const size = new THREE.Vector2();
     renderer.getDrawingBufferSize(size);
@@ -983,7 +1262,7 @@ export default {
 
     const ph = rng.range(0, 6);
     return {
-      post: { exposure: P.exposure, bloom: [0.28, 0.7, 1.0], vignette: 0.22, grade: P.grade },
+      post: { exposure: 1.0, bloom: [0.2, 0.6, 1.1], vignette: 0.22, grade: P.grade },
       cameraAt(t, pos, target) {
         const narrow = clamp((1 - camera.aspect) / 0.5, 0, 1);
         const x = Math.sin(t * 0.019 + ph) * 1.3 * (1 - narrow * 0.5) + 0.3;
