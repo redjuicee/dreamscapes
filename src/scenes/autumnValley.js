@@ -650,7 +650,7 @@ export default {
     const leaves = (k) => foliageMaterial(atmo, { shape: 'leaf', cells: 3, glow: lin(P.sun, 0.9), base: sway(k) });
     const crown = { rng, light, bark, translucency: 0.6, crown: { y: 0.57, r: 0.36, h: 0.4 }, fork: 0.24, reach: 0.62, up: 0.05, droop: 0.5 };
     const maple = (a, b, tip) => ({
-      near: leafyTree({ ...crown, dark: deep(a), leaf: b, tip, cards: 350, cardSize: 0.17, puffs: 14, puffSize: [0.1, 0.17], density: 5, sides: 4 }),
+      near: leafyTree({ ...crown, dark: deep(a), leaf: b, tip, cards: 300, cardSize: 0.182, puffs: 14, puffSize: [0.1, 0.17], density: 5, sides: 4 }),
       far: leafyTree({ ...crown, dark: deep(a), leaf: b, tip, cards: 46, cardSize: 0.32, limbs: 3, puffs: 7, puffSize: [0.13, 0.19], sides: 3, density: 5 }),
       leafy: true,
       weight: 0.3,
@@ -704,7 +704,7 @@ export default {
         scatterInstances({
           geometry: k.near,
           material: k.leafy ? leaves(`n${i}`) : sway(`n${i}`),
-          count: Math.round(210 * k.weight),
+          count: Math.round(180 * k.weight),
           rng,
           area: box(bx0, bz0, bx1, bz1),
           heightAt: groundAt,
@@ -833,7 +833,7 @@ export default {
       const green = lin('#74803a', 0.9);
       const straw = lin('#c09a50', 0.9);
       const blades = [];
-      for (let tries = 0; tries < 60000 && blades.length < 11000; tries++) {
+      for (let tries = 0; tries < 60000 && blades.length < 7500; tries++) {
         const a = rng.range(0, Math.PI * 2);
         const d = Math.pow(rng.next(), 1.25) * 24;
         const [x, z] = toWorld(camSide * (riverW(0) * 0.5 + 1.2) + Math.cos(a) * d, -12 + Math.sin(a) * d);
@@ -841,7 +841,7 @@ export default {
         const dry = smoothstep(-0.5, 0.5, noise.noise(x / 9 - ox, z / 9) + rng.range(-0.25, 0.25));
         const lum = tuftLight(x, z) * rng.range(0.8, 1.15);
         const an = rng.range(0, 6.283);
-        blades.push({ x, y: groundAt(x, z) - 0.02, z, seed: rng.next(), lx: Math.cos(an) * 0.34, lz: Math.sin(an) * 0.34, h: rng.range(0.08, 0.22), w: 0.008 + 0.0011 * d, c: mix3(green, straw, dry).map((c) => c * lum) });
+        blades.push({ x, y: groundAt(x, z) - 0.02, z, seed: rng.next(), lx: Math.cos(an) * 0.34, lz: Math.sin(an) * 0.34, h: rng.range(0.08, 0.22), w: 0.010 + 0.0013 * d, c: mix3(green, straw, dry).map((c) => c * lum) });
       }
       const turf = createStalks({ atmo, spots: blades, kind: 'grass', foot: lin('#5a5a2a', 0.8), sun: lin(P.sun, 1.8), sky: lin(P.fill, 1.0), segments: 2, gust: [side.x, side.z, 0.14, 0.8], glow: 1.1, facing: 0.6 });
       scene.add(turf.object);
