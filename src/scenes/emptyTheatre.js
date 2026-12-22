@@ -39,7 +39,7 @@ const MOODS = {
     post: { exposure: 1.0, bloom: [0.45, 0.6, 0.88], vignette: 0.45, grade: { contrast: 1.06, saturation: 1.1, lift: '#060302', gain: '#fff8ee' } },
   },
   ghost: {
-    house: 0.0, chand: 0.0, spot: 0, ghost: 5.0, washes: [], ambient: ['#24386c', 0.2], haze: ['#141c30', 0.01], dust: 0.6,
+    house: 0.0, chand: 0.0, spot: 0, ghost: 5.0, washes: [], ambient: ['#24386c', 0.28], haze: ['#141c30', 0.01], dust: 0.6,
     curtain: 'closed',
     post: { exposure: 1.3, bloom: [0.6, 0.7, 0.8], vignette: 0.55, grade: { contrast: 1.08, saturation: 1.0, lift: '#020410', gain: '#fffaf0' } },
   },
@@ -430,22 +430,29 @@ function curtain(G, P) {
   const top = 9.7;
   if (P.curtain === 'closed') {
     for (const s of [-1, 1]) {
-      G.grid(70, 10, (u, v) => {
+      const zc = (x, y) => -0.4 + fold(x, y) * (1.5 + 0.4 * (1 - (y - STAGE) / (top - STAGE)));
+      G.grid(90, 10, (u, v) => {
         const x = s * lerp(0.05, OPEN + 0.3, u);
         const y = lerp(STAGE, top, v);
-        return [x, y, -0.4 + fold(x, y) * (1.5 + 0.4 * (1 - v)), 0, 0, 1, x, y];
+        const e = 0.01;
+        return [x, y, zc(x, y), -(zc(x + e, y) - zc(x - e, y)) / (2 * e), -(zc(x, y + e) - zc(x, y - e)) / (2 * e), 1, x, y];
       });
     }
   } else {
     for (const s of [-1, 1]) {
       G.pen({ kind: CURTAIN, color: [0.7, 0.07, 0.09] });
-      G.grid(26, 18, (u, v) => {
-        const y = lerp(STAGE, top, v);
-        // gathered to a narrow waist at the tie, flaring below and above
-        const tie = 3.4;
+      // gathered to a narrow waist at the tie, flaring below and above
+      const tie = 3.4;
+      const drape = (u, y) => {
         const w = y < tie ? lerp(1.45, 0.55, smoothstep(STAGE, tie, y)) : lerp(0.55, 2.0, smoothstep(tie, top, y) ** 0.7);
-        const x = s * (OPEN + 0.25 - u * w);
-        return [x, y, -0.4 + fold(u * 6.5, y) * (y < tie ? 1.1 : 0.8) * (0.6 + 0.4 * w), 0, 0, 1, u * 6.5, y];
+        return [s * (OPEN + 0.25 - u * w), -0.4 + fold(u * 6.5, y) * (y < tie ? 1.1 : 0.8) * (0.6 + 0.4 * w)];
+      };
+      G.grid(40, 18, (u, v) => {
+        const y = lerp(STAGE, top, v);
+        const [x, z] = drape(u, y);
+        const [xa, za] = drape(u + 0.005, y), [xb, zb] = drape(u - 0.005, y);
+        const tx = xa - xb, tz = za - zb;
+        return [x, y, z, -tz, 0, tx, u * 6.5, y];
       });
       G.pen({ kind: GOLD, color: GILT });
       G.tube(Array.from({ length: 9 }, (_, i) => {
@@ -621,7 +628,7 @@ void main() {
       // gilding: carved relief catches the light in small bright points
       float relief = dsNoise3(vP * 13.0);
       float bead = sin(uv.x * 40.0) * sin(uv.y * 47.0);
-      base = vec3(0.95, 0.66, 0.28) * (0.82 + 0.18 * relief + 0.08 * bead);
+      base = vec3(0.95, 0.66, 0.28) * (0.88 + 0.12 * relief + 0.06 * bead);
       metal = 1.0;
       rough = 0.3 + 0.15 * relief;
       n = normalize(n + (vec3(dsNoise3(vP * 21.0), dsNoise3(vP * 21.0 + 4.0), dsNoise3(vP * 21.0 + 9.0)) - 0.5) * 0.12);
@@ -793,6 +800,30 @@ void main() {
   gl_FragColor = vec4(sum * dt * uDust * 0.004 * (1.0 + 1.5 * back * back * back * back), far / 100.0);
 }`;
 
+// Dust motes, seen only where a beam catches them.
+const MOTE_VS = /* glsl */ `
+attribute vec4 aSeed;
+uniform float uScale;
+varying vec3 vCol;
+void main() {
+  float h = aSeed.w;
+  vec3 p = vec3(-7.0, ${f(STAGE)}, -7.0) + aSeed.xyz * vec3(14.0, 11.0, 24.0);
+  p += vec3(sin(uTime * 0.05 + h * 40.0), 0.5 * sin(uTime * 0.03 + h * 17.0), cos(uTime * 0.04 + h * 23.0)) * 0.6;
+  p.y = ${f(STAGE)} + mod(p.y - ${f(STAGE)} - uTime * 0.015, 11.0);
+  float tw = 0.6 + 0.4 * sin(uTime * (0.7 + h) + h * 60.0);
+  vCol = beams(p, 0.0) * 0.05 * tw;
+  vec4 mv = viewMatrix * vec4(p, 1.0);
+  gl_Position = projectionMatrix * mv;
+  gl_PointSize = clamp(uScale * 0.012 / -mv.z, 1.0, 3.0);
+}`;
+const MOTE_FS = /* glsl */ `
+varying vec3 vCol;
+void main() {
+  float a = 1.0 - smoothstep(0.1, 0.5, length(gl_PointCoord - 0.5));
+  if (a < 0.01 || dot(vCol, vCol) < 1e-7) discard;
+  gl_FragColor = vec4(vCol * a, 1.0);
+}`;
+
 // ------------------------------------------------------------------------------------- the scene
 
 export default {
@@ -907,6 +938,23 @@ export default {
     hall.dispose = () => {
       for (const x of [air, airMat, hull]) x.dispose();
     };
+
+    if (P.spot > 0 || P.washes.length > 2) {
+      const count = LITE ? 1200 : 3000;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(count * 3), 3));
+      g.setAttribute('aSeed', new THREE.Float32BufferAttribute(Float32Array.from({ length: count * 4 }, () => rng.next()), 4));
+      const scale = { value: 600 };
+      const m = new THREE.ShaderMaterial({
+        name: 'TheatreMotes', uniforms: { ...uniforms, uScale: scale }, vertexShader: NOISE_GLSL + LIGHT_GLSL + MOTE_VS, fragmentShader: MOTE_FS,
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      });
+      const pts = new THREE.Points(g, m);
+      pts.frustumCulled = false;
+      pts.renderOrder = 6;
+      scene.add(pts);
+      addUpdater((t, cam, h) => (scale.value = h / (2 * Math.tan((cam.fov * DEG) / 2))));
+    }
 
     // the ghost light hums; the follow-spot wanders a little, as if someone were holding it
     const at = new THREE.Vector3();
