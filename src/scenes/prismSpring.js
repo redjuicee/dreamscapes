@@ -45,7 +45,7 @@ const PALETTES = [
     zenith: '#7c8ea2', horizon: '#dbe2e6', ground: '#5c6468', sun: '#f2f4f4', sunI: 0.75, az: [-18, 18], el: [32, 38],
     sky: ['#c4d2de', 0.95], bounce: ['#5c5a58', 0.35], glow: [0.55, 5, 0, 0.8], horizonGlow: 0.35, skyCurve: 0.9,
     clouds: { cover: 0.72, lit: ['#eef2f4', 1.0], shade: '#8896a4', scale: 0.55 }, cloudShade: 0.25, glitter: 0.0, shine: 1.9,
-    fog: 0.00036, fogTint: ['#c4ced6', 0.7],
+    fog: 0.00042, fogTint: ['#c4ced6', 0.7],
     crust: '#8c8278', crust2: '#4e4844', turf: '#4c5434', steam: 0.8, steamLit: 0.35, deep: '#0a4296', wind: 1.2, snow: 0, wet: 1, exposure: 0.92,
     grade: { contrast: 1.14, saturation: 1.2, lift: '#02060c', gain: '#fafcff' },
   },

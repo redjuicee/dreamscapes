@@ -268,7 +268,7 @@ function createFlock(atmo, P, rng, camera, { count, span, near = false, folds = 
         // and the top of the cloud flattens and spreads before it leaves the picture
         float roof = 1.75 + uRoof * length(world.xz - vec2(0.0, 1.5));
         float room = roof - world.y;
-        world.y = roof - 0.5 * (room + sqrt(room * room + 90.0));
+        world.y = roof - 0.5 * (room + sqrt(room * room + 220.0));
         vec3 toCam = cameraPosition - world;
         float dist = max(length(toCam), 1.0);
         toCam /= dist;
