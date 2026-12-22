@@ -21,21 +21,21 @@ const MOODS = [
   {
     // heather
     high: lin('#cdb8ea', 0.6), low: lin('#ffc9bd', 0.8), tree: lin('#7c6aa0', 0.42), far: lin('#ea86a8', 0.5), near: lin('#8f4a86', 0.42), bloom: lin('#ff6fa8', 0.62), deep: lin('#30503a', 0.4),
-    sun: lin('#ffd2b4', 1.0), sunAt: [0.26, 0.2], blade: lin('#7da04c', 0.85), dry: lin('#dba58e', 0.9), thread: lin('#fff0f2', 1.0),
+    sun: lin('#ffd2b4', 0.85), sunAt: [0.26, 0.2], blade: lin('#7da04c', 0.85), dry: lin('#dba58e', 0.9), thread: lin('#fff0f2', 1.0),
     discs: [['#ff9cc4', 1.05], ['#ffd6de', 1.3], ['#d49af0', 0.9], ['#ffc9a6', 1.15], ['#b6d088', 0.8], ['#ffffff', 1.1]], ice: 0,
     post: { exposure: 1.0, bloom: [0.42, 0.7, 0.9], vignette: 0.28, grade: { contrast: 1.06, saturation: 1.12, lift: '#080409', gain: '#fffcfc' } },
   },
   {
     // blue frost
     high: lin('#9cc4f0', 0.6), low: lin('#ffe8cf', 0.78), tree: lin('#4f7cab', 0.42), far: lin('#a9cbe8', 0.52), near: lin('#437ab4', 0.44), bloom: lin('#f2bfcc', 0.6), deep: lin('#1f4672', 0.42),
-    sun: lin('#ffe6c4', 0.95), sunAt: [0.28, 0.15], blade: lin('#7fae9e', 0.8), dry: lin('#cdbfa8', 0.85), thread: lin('#f2f8ff', 1.25),
+    sun: lin('#ffe0b8', 0.68), sunAt: [0.28, 0.15], blade: lin('#7fae9e', 0.8), dry: lin('#cdbfa8', 0.85), thread: lin('#f2f8ff', 1.25),
     discs: [['#d9ecff', 1.2], ['#ffffff', 1.3], ['#9cc6f0', 0.85], ['#ffe2c0', 1.15], ['#b9e2ea', 0.9], ['#f3cfdc', 0.85]], ice: 1,
     post: { exposure: 1.0, bloom: [0.4, 0.7, 0.92], vignette: 0.28, grade: { contrast: 1.07, saturation: 1.12, lift: '#03060c', gain: '#fcfeff' } },
   },
   {
     // after rain: silver light on red leaves
     high: lin('#dbe4ea', 0.66), low: lin('#fff0dc', 0.85), tree: lin('#c4582c', 0.44), far: lin('#ee8a34', 0.52), near: lin('#b0321c', 0.42), bloom: lin('#ffb93e', 0.62), deep: lin('#4a1a16', 0.42),
-    sun: lin('#fff2dc', 1.0), sunAt: [0.27, 0.24], blade: lin('#93a03a', 0.85), dry: lin('#d8954a', 0.9), thread: lin('#ffffff', 1.05),
+    sun: lin('#ffeccc', 0.72), sunAt: [0.27, 0.24], blade: lin('#93a03a', 0.85), dry: lin('#d8954a', 0.9), thread: lin('#ffffff', 1.05),
     discs: [['#ffb45e', 1.1], ['#fff2dc', 1.3], ['#f0683c', 0.95], ['#ffd98a', 1.15], ['#c7452c', 0.8], ['#dfeaf0', 1.05]], ice: 0,
     post: { exposure: 1.0, bloom: [0.4, 0.7, 0.92], vignette: 0.3, grade: { contrast: 1.07, saturation: 1.1, lift: '#070404', gain: '#fffefc' } },
   },
@@ -90,8 +90,13 @@ vec3 meadow(vec2 p) {
   float sd = length(ds);
   vec3 sky = mix(uLow, uHigh, smoothstep(0.0, 0.75, p.y + 0.08));
   sky *= 0.93 + 0.2 * dsNoise(p * 2.3 + 4.0);
+  if (k > 0.0) {
+    vec3 clear_ = mix(uHigh, uHigh * vec3(0.55, 0.8, 1.35), 0.75);
+    sky = mix(mix(uLow, clear_, smoothstep(0.1, 0.7, p.y)), uLow * 1.35, smoothstep(0.5, 0.75, dsFbm(p * vec2(1.6, 3.4) + 3.0)) * 0.8);
+  }
   // trees along the far edge of the field
   float top = 0.2 + 0.26 * dsNoise(vec2(p.x * 2.1 + 3.0, 1.0)) + 0.08 * dsNoise(vec2(p.x * 6.0, 4.0)) + k * 0.06 * dsNoise(vec2(p.x * 24.0, 9.0)) + k * 0.03 * dsNoise(p * 60.0);
+  top += k * (0.16 * sqrt(abs(sin(p.x * 5.3 + 0.7))) * abs(sin(p.x * 2.1 + 2.0)) - 0.12);
   top -= 0.12 * exp(-ds.x * ds.x * 16.0);
   float soft = mix(0.13, 0.008, k);
   vec3 tree = uTree * (0.45 + 1.0 * dsNoise(p * vec2(4.0, 5.0)) * dsNoise(p * vec2(7.0, 9.0) + 5.0) * 2.0) + uLow * 0.05;
@@ -108,8 +113,9 @@ vec3 meadow(vec2 p) {
   field = mix(field, uBloom, smoothstep(0.5, 0.78, patchy) * 0.6 * exp(-v * 1.4));
   field *= 0.8 + 0.5 * dsNoise(p * vec2(3.1, 2.2) + 11.0);
   if (k > 0.0) {
-    float blades = dsNoise(vec2(p.x * 90.0 + p.y * 14.0, p.y * 9.0)) * dsNoise(vec2(p.x * 47.0 - p.y * 9.0, p.y * 5.0 + 3.0));
-    field *= 0.6 + 1.5 * blades;
+    // tufts and shadows in perspective, greener than the blur makes them look
+    float tufts = dsNoise(g * vec2(15.0, 5.0)) * 0.6 + dsNoise(g * vec2(34.0, 9.0) + 5.0) * 0.4;
+    field = mix(field, uNear, 0.35 * smoothstep(0.0, 0.2, v)) * (0.25 + 1.5 * tufts);
     vec2 q = g * vec2(5.0, 4.0);
     float dotty = 1.0 - smoothstep(0.1, 0.32, length(fract(q) - 0.5));
     field = mix(field, uBloom * 1.4, dotty * step(0.55, dsHash12(floor(q))) * smoothstep(0.02, 0.1, v) * 0.8);
@@ -328,9 +334,8 @@ function drops(uniforms, list, spare, order) {
             float u = clamp((s.y - 0.25) / 1.5, 0.0, 1.0);
             float half_ = mix(0.968, 0.3, smoothstep(0.0, 1.0, u));
             slope = 0.62 * sin(3.14159 * u);
-            s = vec2(s.x / half_ , 0.25 * (1.0 - u) + slope * 0.6);
-            float r0 = min(abs(s.x), 0.999);
-            s.y *= sqrt(1.0 - r0 * r0);
+            float x = s.x / half_ * 0.968;
+            s = vec2(x, mix(0.25 * (1.0 - u) + slope * 0.6, 0.25, min(x * x / 0.937, 1.0))); // meets the ball below without a seam
           }
           float r = length(s);
           float b = max(vHow.x, 1e-3);
@@ -381,7 +386,7 @@ function drops(uniforms, list, spare, order) {
             // frozen: clouded inside, with needles across the face
             float needles = abs(sin(atan(s.y, s.x + 1e-4) * (5.0 + floor(seed * 4.0)) + seed * 20.0 + dsNoise(s * 4.0 + seed * 9.0) * 2.0));
             vec3 milk = mix(vec3(0.62, 0.78, 0.96), vec3(1.0), needles * 0.7) * (0.55 + 0.35 * n.y + 0.75 * near);
-            c = mix(c, milk, 0.42 + 0.25 * needles * q);
+            c = mix(c, milk * mix(1.0, 0.8, big), (0.42 + 0.25 * needles * q) * mix(1.0, 0.6, big));
           }
 
           // now and then one of them finds the sun
@@ -417,7 +422,7 @@ export default {
     const P = MOODS[Math.floor(rng.next() * MOODS.length) % MOODS.length];
     const narrow = 1 - clamp(camera.aspect / 1.4, 0.35, 1);
     const V = (c) => ({ value: new THREE.Vector3(...c) });
-    const stand = 10 + 7.5 * narrow;
+    const stand = 10 + 8.6 * narrow;
 
     const uniforms = {
       uTime: atmo.uniforms.uTime,
@@ -719,7 +724,7 @@ export default {
     const low = curve([-2.2, -10, -0.2], [-1.6, -5.2, -0.1], [2.4, -4.85, 0.6], 18);
     held.add(low, taper(0.2), mixc(leaf, P.near, 0.3), 0);
     // the arching blade with the great drops
-    const arch = curve([9.6, 1.0, 1.4], [6.7, 5.9, 0.9], TIP, 34);
+    const arch = curve([9.6, 0.6, 1.4], [6.7, 5.5, 0.9], TIP, 34);
     held.add(arch, (u) => 0.36 * Math.max(1 - u ** 2.6, 0.02) + 0.03, leaf, 0);
     for (let i = 3; i < 33; i++) {
       // fine dew along both of its edges
@@ -852,7 +857,7 @@ export default {
       }
     };
 
-    const cx = 0.25 + 0.75 * narrow;
+    const cx = 0.25 + 1.4 * narrow;
     return {
       post: P.post,
       cameraAt(t, pos, target) {

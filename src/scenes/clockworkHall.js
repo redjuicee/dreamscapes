@@ -661,7 +661,7 @@ export default {
   title: 'Clockwork Hall',
   subtitle: 'Daylight through a tower clock, turning with the wheels',
   swatch: ['#f4dfb0', '#8a5a22'],
-  seed: 1,
+  seed: 8,
   build({ scene, atmo, rng, renderer, camera, addUpdater }) {
     const P = MOODS[Math.floor(rng.next() * MOODS.length) % MOODS.length];
     const narrow = 1 - clamp(camera.aspect / 1.4, 0.35, 1);
@@ -1024,7 +1024,7 @@ export default {
     stand(3.4, 2.2, 1.1, 1.1);
 
     // the rail in front of us, and the cat
-    const cx = 1.35 - 0.7 * narrow, ry = 3.34, rz = 12;
+    const cx = 1.35 - 0.7 * narrow, ry = 3.42, rz = 12;
     k.pen({ kind: WOOD, color: [0.55, 0.42, 0.31], cast: NONE }).at(0, 0, 0);
     k.box(0, ry - 0.09, rz, HALF * 2, 0.18, 0.26, 0.6);
     k.box(0, ry - 1.0, rz, HALF * 2, 0.12, 0.1, 0.63);
