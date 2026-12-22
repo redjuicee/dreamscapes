@@ -187,11 +187,24 @@ function groundMaterial(atmo, shared) {
           alb *= 1.0 - 0.15 * pat * step(abs(fract(p.y / 23.0) - 0.5), 0.3) * step(0.4, fract(p.x / 4.3));
           // tar snakes: the black, glossy seal over the cracks
           float cr = abs(dsNoise(p * vec2(1.1, 0.16) + dsNoise(p * 1.7) * 0.5) - 0.5);
-          float cr2 = abs(dsNoise(p * vec2(0.25, 1.4) + dsNoise(p * 2.3) * 0.4 + 9.0) - 0.5) + 0.6 * smoothstep(0.38, 0.6, dsNoise(p * 0.05));
-          cr += 0.4 * smoothstep(0.6, 0.75, dsNoise(p * 0.04 + 3.0));
+          float cr2 = abs(dsNoise(p * vec2(0.25, 1.4) + dsNoise(p * 2.3) * 0.4 + 9.0) - 0.5) + 0.12 * smoothstep(0.45, 0.65, dsNoise(p * 0.05));
+          // the joints, sealed all the way: one wandering beside the centre line and one down each
+          // lane's outer wheel track, and a crack sealed straight across every few car lengths
+          float j1 = abs(p.x - 0.28 - 0.1 * sin(p.y * 0.05) - 0.05 * (dsNoise(vec2(1.0, p.y * 0.4)) - 0.5));
+          float j2 = abs(ax - 2.85 - 0.18 * (dsNoise(vec2(p.y * 0.03, sign(p.x) * 5.0)) - 0.5) - 0.1 * (dsNoise(vec2(p.y * 0.35, 2.0)) - 0.5) - 0.03 * (dsNoise(vec2(p.y * 1.9, 4.0)) - 0.5)) + 0.08 * step(0.78, dsNoise(vec2(p.y * 0.02, sign(p.x) + 9.0)));
+          float seg = floor(p.y / 9.0);
+          float yy = p.y - (seg + 0.2 + 0.6 * dsHash12(vec2(seg, sign(p.x)))) * 9.0 + 0.45 * (dsNoise(vec2(p.x * 1.6, seg)) - 0.5) + 0.12 * p.x * (dsHash12(vec2(seg, 4.0)) - 0.5);
+          float hs = dsHash12(vec2(seg, sign(p.x) + 2.0));
+          float tr = abs(yy) + 9.0 * step(hs, 0.55) + 9.0 * step(0.5 + 0.9 * hs, abs(ax - 0.6 - 2.4 * fract(hs * 7.3)));
+
+          cr += 0.03 * smoothstep(0.7, 0.85, dsNoise(p * 0.04 + 3.0));
           float wa = fwidth(cr) * 1.2 + 0.002;
           float wb = fwidth(cr2) * 1.2 + 0.002;
           float snake = max(1.0 - smoothstep(wa * 0.5, wa, cr), 1.0 - smoothstep(wb * 0.5, wb, cr2)) * (1.0 - smoothstep(60.0, 300.0, dist));
+          float jf = 1.0 - smoothstep(60.0, 240.0, dist);
+          float joint = max(1.0 - smoothstep(0.022, 0.03 + fwidth(j1) * 2.0, j1), 1.0 - smoothstep(0.02, 0.028 + fwidth(j2) * 2.0, j2));
+          joint = max(joint * 0.9, (1.0 - smoothstep(0.016, 0.024 + fwidth(tr) * 1.5, tr)) * 0.8 * (1.0 - smoothstep(20.0, 70.0, dist)));
+          snake = max(snake, joint * jf);
           alb = mix(alb, vec3(0.02), snake * 0.7);
           gloss = 0.45 + snake * 0.5;
           // the paint: a dashed yellow centre line and white edges, both worn thin
@@ -230,7 +243,7 @@ function groundMaterial(atmo, shared) {
         // the mirage: at grazing angles the hot air bends the sky down onto the road
         if (uHeat > 0.0) {
           float graze = -rd.y;
-          float m = uHeat * 1.4 * smoothstep(45.0, 200.0, dist) * (1.0 - smoothstep(0.005, 0.022, graze));
+          float m = uHeat * 1.9 * smoothstep(30.0, 150.0, dist) * (1.0 - smoothstep(0.008, 0.034, graze));
           float wob = dsNoise(vec2(rd.x * 260.0, graze * 2600.0 - uTime * 1.3)) * 0.6 + dsNoise(vec2(rd.x * 900.0 + uTime * 0.7, graze * 9000.0 - uTime * 3.1)) * 0.4;
           m *= (0.35 + 0.65 * smoothstep(0.2, 0.65, wob)) * (ax < 6.0 ? 1.0 : 0.6);
           vec3 sky = atmoBase(normalize(vec3(rd.x, graze + 0.001, rd.z)));
@@ -409,6 +422,17 @@ function stormWall(atmo, P) {
       varying vec3 vViewPos;
       uniform float uC;
       uniform float uSunX;
+      // cauliflower billows: ridged noise, summed
+      float lumps(vec2 p) {
+        float v = 0.0;
+        float a = 0.55;
+        for (int i = 0; i < 3; i++) {
+          v += a * (1.0 - abs(dsNoise(p) * 2.0 - 1.0));
+          p = mat2(1.7, 1.1, -1.1, 1.7) * p + 5.3;
+          a *= 0.5;
+        }
+        return v;
+      }
       void main() {
         float ang = atan(vP.x, -vP.z);       // 0 straight ahead
         float y = (vP.y + 40.0) / 3400.0;     // 0 at the ground, 1 at the top
@@ -431,6 +455,19 @@ function stormWall(atmo, P) {
         lit *= 0.8 + 0.4 * smoothstep(-0.1, 0.25, bumps);
         lit *= 0.75 + 0.35 * smoothstep(0.3, -0.15, x * sign(uSunX));
         lit *= 1.0 - 0.55 * smoothstep(0.6, 0.66, y) * (1.0 - smoothstep(0.68, 0.74, y)) * smoothstep(0.25, 0.5, abs(x));
+        // round billows on the towers, lit from above and from the sun's side, dark in their folds
+        vec2 bq = vec2(x * 9.0, y * 7.5 - t * 2.0);
+        float L0 = lumps(bq);
+        vec2 gr = vec2(lumps(bq + vec2(0.05, 0.0)) - L0, lumps(bq + vec2(0.0, 0.05)) - L0) / 0.05;
+        vec3 bn = normalize(vec3(-gr * 0.42, 1.0));
+        vec3 ld = normalize(vec3(-sign(uSunX) * 0.45, 0.75, 0.5));
+        float bill = clamp(dot(bn, ld), 0.0, 1.0);
+        float onTower = smoothstep(0.23, 0.3, y) * (1.0 - smoothstep(0.66, 0.72, y));
+        lit *= mix(1.0, 0.3 + 1.0 * bill, onTower);
+        lit *= mix(1.0, 0.5 + 0.6 * bill, smoothstep(0.66, 0.74, y));
+        // the column turns away from us at its sides, and is darker low down where it is thickest
+        lit *= 1.0 - 0.35 * smoothstep(edge - 0.06, edge, abs(x)) * onTower;
+        lit *= mix(0.6, 1.0, smoothstep(0.22, 0.5, y));
         vec3 cc = mix(uDark, uLit, clamp(lit, 0.0, 1.0)) * (0.85 + 0.3 * n2);
         // rain: grey veils hanging under the base, combed by the wind
         float veil = (1.0 - smoothstep(0.19, 0.23, y)) * (1.0 - smoothstep(0.4, 0.75, abs(x)));
@@ -763,21 +800,43 @@ export default {
     {
       const b = builder();
       const sage = lin(P.scrub);
-      const cards = light ? 14 : 20;
-      for (let i = 0; i < cards; i++) {
-        const a = rng.range(0, 6.283);
-        const h = rng.range(0.05, 1);
-        const r = Math.sqrt(1 - h * h) * rng.range(0.45, 0.8);
-        const p = [Math.cos(a) * r, h * 0.55 + 0.05, Math.sin(a) * r];
-        const s = rng.range(0.26, 0.42);
-        const t = rng.range(0, 6.283);
-        const c = sage.map((v) => v * rng.range(0.7, 1.25) * (0.75 + 0.35 * h));
-        const tx = [Math.cos(t) * s, 0, Math.sin(t) * s];
-        b.quad([p[0] - tx[0], p[1] - s * 0.4, p[2] - tx[2]], [p[0] + tx[0], p[1] - s * 0.4, p[2] + tx[2]], [p[0] + tx[0] * 0.6, p[1] + s * 0.6, p[2] + tx[2] * 0.6], [p[0] - tx[0] * 0.6, p[1] + s * 0.6, p[2] - tx[2] * 0.6], c, 2);
-      }
-      for (let i = 0; i < 3; i++) {
-        const a = rng.range(0, 6.283);
-        b.rod([[0, 0, 0], [Math.cos(a) * 0.35, 0.35, Math.sin(a) * 0.35]], 0.02, lin('#5a4a38'), 0, 0, 3);
+      // a twiggy sage: grey stems fanning out from the root, each with narrow silvery leaves along its
+      // outer half and a tuft at its tip
+      const twig = lin('#6a6052');
+      const silver = sage.map((v, k) => lerp(v, lin('#a8b494')[k], 0.55));
+      const leafy = sage.map((v, k) => lerp(v, lin('#6e7c58')[k], 0.35));
+      const nT = light ? 6 : 8;
+      for (let i = 0; i < nT; i++) {
+        const a = (i / nT) * 6.283 + rng.range(-0.35, 0.35);
+        const out = rng.range(0.28, 0.6);
+        const tip = [Math.cos(a) * out, rng.range(0.42, 0.78), Math.sin(a) * out];
+        {
+          // the stem: one thin card standing on edge, tapering to the tip
+          const sx = -Math.sin(a);
+          const sz = Math.cos(a);
+          b.quad([Math.cos(a) * 0.04 - sx * 0.022, 0, Math.sin(a) * 0.04 - sz * 0.022], [Math.cos(a) * 0.04 + sx * 0.022, 0, Math.sin(a) * 0.04 + sz * 0.022], [tip[0] + sx * 0.007, tip[1], tip[2] + sz * 0.007], [tip[0] - sx * 0.007, tip[1], tip[2] - sz * 0.007], twig, 0);
+        }
+        const L = Math.hypot(...tip);
+        const d = tip.map((v) => v / L);
+        const side = [-d[2], 0, d[0]];
+        const sl = Math.hypot(...side) || 1;
+        for (const t of light ? [0.6, 0.85, 1.0] : [0.5, 0.68, 0.84, 1.0]) {
+          const p = tip.map((v) => v * t);
+          const sd = rng.sign();
+          for (let j = 0; j < (t === 1.0 ? 2 : 1); j++) {
+            // a leaf blade leaning out and up from the stem
+            const ang = sd * rng.range(0.5, 1.1) * (j ? -1 : 1);
+            const dir = [0, 1, 2].map((k) => d[k] * Math.cos(ang) + (side[k] / sl) * Math.sin(ang) + (k === 1 ? 0.35 : 0));
+            const dl = Math.hypot(...dir);
+            const len = rng.range(0.2, 0.32) * (t === 1.0 ? 1.15 : 1);
+            const e = dir.map((v) => (v / dl) * len);
+            const w = rng.range(0.05, 0.075);
+            const n = [-e[2], 0, e[0]].map((v) => (v / (Math.hypot(e[0], e[2]) || 1)) * w);
+            const base = leafy.map((v) => v * rng.range(0.72, 0.95));
+            const hi = silver.map((v) => v * rng.range(0.95, 1.2));
+            b.quad([p[0] - n[0], p[1], p[2] - n[2]], [p[0] + n[0], p[1], p[2] + n[2]], [p[0] + e[0] + n[0] * 0.4, p[1] + e[1], p[2] + e[2] + n[2] * 0.4], [p[0] + e[0] - n[0] * 0.4, p[1] + e[1], p[2] + e[2] - n[2] * 0.4], base, 2, 0, [base, base, hi, hi]);
+          }
+        }
       }
       const nx = light ? 28 : 36;
       const nz = light ? 48 : 62;
