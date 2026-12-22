@@ -20,11 +20,11 @@ const HIGH = 9;
 const PALETTES = [
   {
     // late gold sun, green shadows
-    sun: ['#ffc070', 5.2], air: 0.0002, skyLow: ['#ffdca4', 1.7], skyHigh: ['#8fb4d8', 1.2], cloud: ['#fff0d8', 2.0],
+    sun: ['#ffc070', 5.2], air: 0.0010, skyLow: ['#ffdca4', 1.7], skyHigh: ['#8fb4d8', 1.2], cloud: ['#fff0d8', 2.0],
     ambient: ['#5a6a70', 0.2], lamp: ['#ff9a42', 1.5], haze: ['#a88454', 0.24], deep: ['#5c3416', 0.42],
     wood: '#5a3420', stone: '#8c7458', brass: '#c8923c', glow: '#ffd890', spark: '#ffcf7a',
     books: ['#7a2018', '#234a3c', '#1f3454', '#8a5a24', '#4c2a4a'],
-    grade: { contrast: 1.08, saturation: 1.08, lift: '#0c0a08' },
+    pane: 0.32, bloom: [0.3, 0.6, 1.0], grade: { contrast: 1.08, saturation: 1.08, lift: '#0c0a08' },
   },
   {
     // full moon outside, candles inside
@@ -36,11 +36,11 @@ const PALETTES = [
   },
   {
     // rose dawn on pale stone
-    sun: ['#ffac88', 4.2], air: 0.0011, skyLow: ['#ffc0a8', 2.3], skyHigh: ['#9c8cd0', 1.4], cloud: ['#ffd8d0', 2.6],
+    sun: ['#ffac88', 4.2], air: 0.0014, skyLow: ['#ffc0a8', 2.3], skyHigh: ['#9c8cd0', 1.4], cloud: ['#ffd8d0', 2.6],
     ambient: ['#6c6ca8', 0.26], lamp: ['#ffa458', 1.35], haze: ['#8c6c98', 0.24], deep: ['#3c2450', 0.34],
     wood: '#5c3830', stone: '#a08890', brass: '#d09a60', glow: '#ffd0c0', spark: '#ffc4b0',
     books: ['#84283c', '#3c3468', '#245060', '#946438', '#6c3058'],
-    grade: { contrast: 1.07, saturation: 1.06, lift: '#0e0812' },
+    pane: 0.34, bloom: [0.3, 0.6, 1.0], grade: { contrast: 1.07, saturation: 1.06, lift: '#0e0812' },
   },
   {
     // green lamps on a rainy afternoon
@@ -48,7 +48,7 @@ const PALETTES = [
     ambient: ['#4c7470', 0.22], lamp: ['#ffb450', 1.45], haze: ['#3c7468', 0.22], deep: ['#143c3c', 0.42],
     wood: '#3c2c20', stone: '#6c7c70', brass: '#b89c4c', glow: '#c0ffd8', spark: '#b8ffcc',
     books: ['#5c2820', '#1c4c40', '#1c3c4c', '#806028', '#304c28'],
-    grade: { contrast: 1.09, saturation: 1.04, lift: '#050e0c' },
+    pane: 0.24, bloom: [0.32, 0.6, 0.95], grade: { contrast: 1.09, saturation: 1.04, lift: '#050e0c' },
   },
 ];
 
@@ -102,6 +102,7 @@ uniform float uWinA[${windows}];
 uniform vec3 uSkyLow;
 uniform vec3 uSkyHigh;
 uniform vec3 uCloud;
+uniform float uPane;
 uniform vec3 uWood;
 uniform vec3 uStone;
 uniform vec3 uBrass;
@@ -191,6 +192,8 @@ void main() {
     sky += uBeamCol[0] * (pow(look, 24.0) * 0.5 + pow(look, 400.0) * 3.0);
     // old uneven panes
     sky *= 0.82 + 0.3 * dsHash12(floor(vec2(wq.x / (w * 0.34) + 20.0, wq.y / 3.4 + 0.5)));
+    // hold the brightest panes back: a whole window far past white blooms into a veil over the books
+    sky /= 1.0 + max(sky.r, max(sky.g, sky.b)) * uPane;
     glow = sky * (1.0 - stone);
     alb = uStone * 0.3 * stone;
   } else if (win < 1.5) {
@@ -461,6 +464,7 @@ void main() {
 }`;
 
 const FLOCK_FS = /* glsl */ `
+uniform vec3 uSkyLow;
 uniform vec3 uBooks[5];
 uniform vec3 uBrass;
 varying vec3 vP;
@@ -471,7 +475,7 @@ varying vec2 vUvP;
 void main() {
   vec3 n = vN / max(length(vN), 1e-4);
   int k = int(min(floor(vSeed.y * 5.0), 4.0));
-  vec3 cover = (k == 0 ? uBooks[0] : k == 1 ? uBooks[1] : k == 2 ? uBooks[2] : k == 3 ? uBooks[3] : uBooks[4]) * 1.3;
+  vec3 cover = (k == 0 ? uBooks[0] : k == 1 ? uBooks[1] : k == 2 ? uBooks[2] : k == 3 ? uBooks[3] : uBooks[4]) * 1.7;
   vec2 e = vec2(1.07, 0.74) - abs(vUvP);
   cover = mix(cover, uBrass, step(0.08, min(e.x, e.y)) * step(min(e.x, e.y), 0.13) * 0.7);
   vec3 paper = vec3(0.86, 0.76, 0.58);
@@ -482,6 +486,10 @@ void main() {
   vec3 l = roomLight(vP, n);
   // thin paper lets some of the light behind it through
   l += beamLight(vP, -n, 0.0) * 0.35 * vPage;
+  // lamps on every side of the shaft: no book is ever only a silhouette, and its edges catch them
+  l += uLamp * (0.13 + 0.07 * n.y) + uAmbient * 0.35;
+  float rim = 1.0 - abs(dot(n, normalize(cameraPosition - vP)));
+  l += (uLamp * 0.3 + uSkyLow * 0.22) * rim * rim * rim;
   gl_FragColor = vec4(roomAir(alb * l, vP), 1.0);
 }`;
 
@@ -695,11 +703,20 @@ function lightPoints(list, uniforms) {
         } else if (vK.x < 1.5) {
           v = halo * halo * halo * 0.35 + 2.4 * smoothstep(0.17, 0.1, r);
         } else {
-          // an invented letter: a few strokes on a 3 by 4 grid, the same back to front as people are
-          vec2 cell = floor(vec2(abs(q.x) * 2.6, (q.y + 1.0) * 2.6));
-          float on = step(0.45, h2(cell + floor(vK.y * 9999.0)));
-          vec2 e = abs(fract(vec2(abs(q.x) * 2.6, (q.y + 1.0) * 2.6)) - 0.5);
-          v = on * step(cell.x, 1.5) * step(max(e.x, e.y), 0.38) * step(max(abs(q.x), abs(q.y)), 0.76) * 1.5 + halo * halo * 0.12;
+          // an invented letter: three pen strokes, the same back to front as people are
+          vec2 g = vec2(abs(q.x), q.y) * 1.25;
+          float id = floor(vK.y * 9999.0);
+          vec2 from = vec2(step(0.5, h2(vec2(id, 1.0))) * 0.55, -0.75);
+          float d = 9.0;
+          for (int i = 0; i < 3; i++) {
+            float f = float(i);
+            vec2 to = vec2(floor(h2(vec2(id, f + 2.0)) * 3.0) * 0.3, -0.25 + 0.5 * f);
+            vec2 w = to - from;
+            vec2 o = g - from;
+            d = min(d, length(o - w * clamp(dot(o, w) / dot(w, w), 0.0, 1.0)));
+            from = to;
+          }
+          v = smoothstep(0.2, 0.07, d) * 1.7 + halo * halo * 0.14;
         }
         gl_FragColor = vec4(c * v, 1.0);
       }`,
@@ -752,6 +769,7 @@ export default {
       uSkyLow: { value: new THREE.Color(...lin(...P.skyLow)) },
       uSkyHigh: { value: new THREE.Color(...lin(...P.skyHigh)) },
       uCloud: { value: new THREE.Color(...lin(...P.cloud)) },
+      uPane: { value: P.pane ?? 0 },
       uWood: { value: new THREE.Color(P.wood) },
       uStone: { value: new THREE.Color(P.stone) },
       uBrass: { value: new THREE.Color(P.brass) },
@@ -974,7 +992,7 @@ export default {
 
     const ph = rng.range(0, 6);
     return {
-      post: { exposure: 1.0, bloom: [0.42, 0.65, 0.85], vignette: 0.42, grade: P.grade },
+      post: { exposure: 1.0, bloom: P.bloom ?? [0.42, 0.65, 0.85], vignette: 0.42, grade: P.grade },
       cameraAt(t, pos, target) {
         const a = Math.sin(t * 0.021 + ph) * 0.2;
         const r = 43.5 + Math.sin(t * 0.013) * 1.5;
