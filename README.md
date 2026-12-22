@@ -23,6 +23,8 @@ Pick a scenery and watch it come alive. Every scene is drawn live in your browse
 | | **Crystal Spires** | Giant gem crystals on a salt flat at golden hour, glowing with the low sun behind them |
 | | **Autumn Valley** | A still river winding through maples, birches and spruces at the height of autumn, with morning mist and falling leaves |
 | | **Bamboo Grove** | A path through tall bamboo on a hazy morning, with shafts of sunlight in the mist |
+| | **Wildflower Meadow** | Poppies, daisies and butterflies in a summer meadow below snowy peaks |
+| | **Waterfall Gorge** | A jungle waterfall dropping into a jade pool, with a rainbow in the spray |
 | | **Lantern River** | Hundreds of paper lanterns rising over an old river town, with more afloat on the water |
 | | **Lighthouse Point** | A lighthouse on a sea cliff, its twin beams wheeling through the mist over a restless swell |
 | | **Event Horizon** | A black hole wrapped in a burning disc of gas, bending its light and the stars behind it |
@@ -66,7 +68,7 @@ python3 -m http.server 8000
 - `src/trees.js`, `src/particles.js`, `src/birds.js`: instanced pines and firs, drifting snow or dust, and small flocks of birds.
 - `src/rock.js`: bedding, cracks and turf drawn per pixel on cliffs.
 - `src/post.js`: light shafts, a per-scene colour grade, vignette and film grain, on top of three.js bloom and ACES tone mapping. It also drops broken pixels (NaN), so one bad division in a shader can't blank the frame.
-- `src/natureKit.js`: broadleaf trees, bushes and instanced scattering for the gardens, fields and reef.
+- `src/natureKit.js`, `src/flora.js`: broadleaf trees, bushes, flowers and grasses, and instanced scattering for the gardens, fields and reef.
 - `src/scenes/*.js`: one file per scene. A scene's `build()` gets a seeded random generator and returns its post settings (`exposure`, `bloom`, `godRays`, `vignette` and `grade`) and a camera path. Adding a scene means adding a file and listing it in `src/scenes/index.js`.
 
 ## Credits
