@@ -322,9 +322,10 @@ function fireflies(atmo, rng, list, P) {
   g.setAttribute('aInfo', new THREE.BufferAttribute(info, 4));
   g.setAttribute('aTint', new THREE.BufferAttribute(tint, 3));
   const uniforms = { ...atmo.uniforms, uScale: { value: 700 }, uGain: { value: P.flyGain } };
-  const material = new THREE.ShaderMaterial({
-    name: 'Fireflies',
-    uniforms,
+  const make = (mirrored) => new THREE.ShaderMaterial({
+    name: mirrored ? 'FirefliesInWater' : 'Fireflies',
+    defines: mirrored ? { MIRRORED: 1 } : {},
+    uniforms: mirrored ? { ...uniforms, uGain: { value: P.flyGain * 0.85 } } : uniforms,
     vertexShader: /* glsl */ `
       uniform float uTime;
       uniform float uScale;
@@ -360,14 +361,25 @@ function fireflies(atmo, rng, list, P) {
         float on = max(flash, ember);
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         vViewPos = mv.xyz;
+        gl_Position = projectionMatrix * mv;
+#ifdef MIRRORED
+        // the reflection lies on the water: give it the depth of the place where its ray meets the
+        // surface, so the banks hide the reflections that would be under them
+        vec3 w = (modelMatrix * vec4(p, 1.0)).xyz;
+        float kw = cameraPosition.y / max(cameraPosition.y - w.y, 1e-3);
+        vec4 onWater = projectionMatrix * viewMatrix * vec4(mix(cameraPosition, w, kw), 1.0);
+        gl_Position.z = (onWater.z / onWater.w - 2e-4) * gl_Position.w;
+#endif
         float px = 0.15 * aInfo.w * uScale / max(-mv.z, 0.3);
+#ifdef MIRRORED
+        px *= 1.3; // the faint stir of the water spreads each reflection a little
+#endif
         float minPx = 2.2 * uScale / 700.0;
         float sz = clamp(px, minPx, 30.0 * uScale / 700.0);
         float k = clamp(px / sz, 0.0, 1.0);
         vColor = aTint * on * 7.0 * uGain * mix(0.35, 1.0, k);
         vCore = clamp(px / 6.0, 0.15, 1.0);
         gl_PointSize = sz;
-        gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader:
       NOISE_GLSL +
@@ -391,11 +403,17 @@ function fireflies(atmo, rng, list, P) {
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
-  const points = new THREE.Points(g, material);
+  const points = new THREE.Points(g, make(false));
   points.frustumCulled = false;
   points.renderOrder = 6;
+  // their reflections, drawn sharp on the screen rather than through the soft mirror
+  const below = new THREE.Points(g, make(true));
+  below.scale.y = -1;
+  below.frustumCulled = false;
+  below.renderOrder = 7;
   return {
     object: points,
+    below,
     update(t, camera, height) {
       uniforms.uScale.value = height / (2 * Math.tan((camera.fov * Math.PI) / 360));
     },
@@ -562,6 +580,7 @@ export default {
     const sideOf = (x, z) => Math.abs(x - mid(z)) - half(z);
 
     const unseen = []; // left out of the water's mirror: too small to matter there, and costly
+    const far = []; // the far wood: in the mirror it would only show as a thin dark band
     // -------------------------------------------------------------- trees leaning over the water
     const swayMat = (amount, h, key) => withSway(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, { amount, speed: 0.5, height: h, key });
     const leafLook = { light, bark: lin('#4a4034'), dark: lin('#0a170c'), leaf: lin('#2c4a1e'), tip: lin('#7c9c6c') };
@@ -590,22 +609,26 @@ export default {
         // a tree leans away from its bank, out over the water
         near[(small.next() < 0.5 ? 0 : 2) + (s > 0 ? 0 : 1)].spots.push(o);
       }
-      for (let tries = 0; tries < 30000 && farKinds[0].spots.length + farKinds[1].spots.length < (COARSE ? 90 : 120); tries++) {
+      for (let tries = 0; tries < 30000 && farKinds[0].spots.length + farKinds[1].spots.length < (COARSE ? 50 : 70); tries++) {
         const z = small.range(-120, 105);
         const s = small.sign();
-        const d = small.range(16, 60);
+        const d = small.range(14, 45);
         const x = mid(z) + s * (half(z) + d);
         farKinds[small.next() < 0.5 ? 0 : 1].spots.push({ x, z, k: small.range(12, 19), yaw: small.range(-0.4, 0.4), w: small.range(0.9, 1.2) });
       }
       // a dark wall of wood at the far end of the reach, where the stream bends out of sight
-      for (let i = 0; i < 30; i++) {
+      for (let i = 0; i < 22; i++) {
         const z = small.range(-114, -100);
         farKinds[i % 2].spots.push({ x: mid(z) + small.range(-16, 16), z, k: small.range(13, 18), yaw: small.range(-0.4, 0.4) });
       }
       const leafMat = foliageMaterial(atmo, { shape: 'leaf', cells: 3, base: swayMat(0.01, 1, 'creek-tree') });
       for (const t of near) if (t.spots.length) scene.add(plant(t.geo, leafMat, t.spots, groundAt, { rng: small, sink: 0.01 }));
       const farMat = foliageMaterial(atmo, { shape: 'leaf', cells: 3 });
-      for (const t of farKinds) scene.add(plant(t.geo, farMat, t.spots, groundAt, { rng: small, sink: 0.01 }));
+      for (const t of farKinds) {
+        const mesh = plant(t.geo, farMat, t.spots, groundAt, { rng: small, sink: 0.01 });
+        scene.add(mesh);
+        far.push(mesh);
+      }
     }
 
     // -------------------------------------------------------------- ferns, grass and mossy stones
@@ -691,14 +714,14 @@ export default {
 
       // a heron fishing in the shallows, still as a post
       if (small.next() < 0.7) {
-        const hz = small.range(-34, -14);
+        const hz = small.range(-62, -46); // beyond the end of the camera's glide, so it is never passed close
         const hs = small.sign();
         const heron = new THREE.Mesh(heronGeometry(), withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo));
         const hx = mid(hz) + hs * (half(hz) - 0.8);
         heron.position.set(hx, Math.max(-0.12, groundAt(hx, hz)) - 0.05, hz);
         heron.rotation.y = hs * 1.2 + small.range(-0.3, 0.3);
         heron.scale.setScalar(1.05);
-        heron.material.color.setScalar(lerp(1, 2.2, light.sky[2] * 2));
+        heron.material.color.setScalar(lerp(0.8, 1.6, light.sky[2] * 2));
         scene.add(heron);
       }
     }
@@ -717,7 +740,8 @@ export default {
         list.push([x, y, z]);
       }
       const flies = fireflies(atmo, small, list, P);
-      scene.add(flies.object);
+      scene.add(flies.object, flies.below);
+      unseen.push(flies.object, flies.below);
       addUpdater(flies.update);
     }
 
@@ -736,8 +760,10 @@ export default {
       const mirror = water.onBeforeRender;
       water.onBeforeRender = function (...args) {
         for (const o of unseen) o.visible = false;
+        for (const o of far) o.visible = false;
         mirror.apply(this, args);
         for (const o of unseen) o.visible = true;
+        for (const o of far) o.visible = true;
       };
       for (const key in atmo.uniforms) water.material.uniforms[key] = atmo.uniforms[key];
       water.material.uniforms.color.value = new THREE.Color(...lin(P.water, 0.6));
