@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, ATMO_GLSL } from '../atmosphere.js';
 import { builder } from '../builder.js';
 import { puff } from '../natureKit.js';
+import { createStalks } from '../flora.js';
 import { clamp, lerp, lin, makeRng, sunDirection } from '../util.js';
 
 // A travelling fair pitched in a field for the night. A big wheel turns slowly with its spokes of
@@ -994,6 +995,27 @@ export default {
     setLight(11, [0, 5, -24], 6.5, col(P.festoon[0]), 0.8);
     setLight(12, [-1, 5, -40], 6.5, col(P.festoon[0]), 0.7);
     setLight(13, [carC.x - 1.5, 0.8, carC.z], 7.8, warm, 0.5);
+
+    // -------------------------------------------------------------- tufts of grass in the field near by, off the trodden lane
+    {
+      const blades = [];
+      const green = col(P.grass[1], 1.3);
+      const straw = col('#6a6a3a');
+      for (let tries = 0; tries < 30000 && blades.length < 5200; tries++) {
+        const z = 9 - Math.pow(small.next(), 1.6) * 34;
+        const x = small.range(-22, 22);
+        const laneD = Math.abs(x - lerp(0.5, -1.5, (12 - z) / 72)) - 3.2;
+        if (laneD < 1.2 + small.next() * 2) continue;
+        if (Math.hypot(x - carC.x, z - carC.z) < 9.5) continue;
+        if (Math.abs(z - 6) < 0.4) continue;
+        const an = small.range(0, 6.283);
+        blades.push({ x, y: -0.02, z, seed: small.next(), lx: Math.cos(an) * 0.3, lz: Math.sin(an) * 0.3, h: small.range(0.18, 0.5), w: 0.014, c: green.map((v, k) => lerp(v, straw[k], small.next() * 0.5)) });
+      }
+      const amb = col(P.ambient[0], P.ambient[1] * 0.9);
+      const grass = createStalks({ atmo, spots: blades, kind: 'grass', foot: col(P.grass[0], 0.5), sun: tone(warm, 0.35 * P.pool), sky: amb, segments: 2, gust: [1, 0.3, 0.08, 0.6], glow: 1.5, facing: 0.6 });
+      scene.add(grass.object);
+      addUpdater(grass.update);
+    }
 
     // -------------------------------------------------------------- the field
     if (P.wet) {
