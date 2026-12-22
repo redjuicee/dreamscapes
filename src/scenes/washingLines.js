@@ -196,6 +196,8 @@ function townMaterial(atmo, shared) {
           }
           float nl = dot(N, uSunDir);
           float shade = nl > 0.0 || through > 0.0 ? sunShadow(vWorld, N) : 0.0;
+          // leaves catch light through the gaps the coarse town shadow map cannot see
+          shade = mix(shade, 0.4 + 0.6 * shade, through);
           float dif = mix(max(nl, 0.0), 0.3 + 0.6 * abs(nl), through);
           // the streets between the houses are deep and narrow
           float above = vWorld.y - groundAt(vWorld.z);
@@ -275,7 +277,7 @@ const CLOTH_VERT = /* glsl */ `
 function clothMaterial(atmo, shared, wind) {
   return new THREE.ShaderMaterial({
     name: 'Laundry',
-    defines: { TAPS: 4 },
+    defines: { TAPS: 6 },
     uniforms: { ...atmo.uniforms, ...shared, uWind: wind.uWind, uWindDir: wind.uWindDir },
     vertexShader:
       CLOTH_VERT +
