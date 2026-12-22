@@ -40,9 +40,10 @@ const EYE = 90; // metres above the sea
 
 // ---------------------------------------------------------------------------------------------
 
-function townMaterial(atmo, shared) {
+function townMaterial(atmo, shared, taps) {
   return new THREE.ShaderMaterial({
     name: 'Caldera',
+    defines: { TAPS: taps },
     uniforms: { ...atmo.uniforms, ...shared },
     vertexShader: /* glsl */ `
       attribute vec3 color;
@@ -87,13 +88,13 @@ function townMaterial(atmo, shared) {
         float a = dsHash12(gl_FragCoord.xy) * 6.2832;
         mat2 r = mat2(cos(a), sin(a), -sin(a), cos(a));
         float lit = 0.0;
-        for (int i = 0; i < 9; i++) {
+        for (int i = 0; i < TAPS; i++) {
           float fi = float(i) + 0.5;
           float th = fi * 2.39996;
-          vec2 o = r * vec2(cos(th), sin(th)) * sqrt(fi / 9.0) * uShadowTexel * 1.7;
+          vec2 o = r * vec2(cos(th), sin(th)) * sqrt(fi / float(TAPS)) * uShadowTexel * 1.7;
           lit += step(q.z - bias, texture2D(uShadowMap, q.xy + o).r);
         }
-        return lit / 9.0;
+        return lit / float(TAPS);
       }
 
       void main() {
@@ -119,6 +120,17 @@ function townMaterial(atmo, shared) {
             alb *= mix(vec3(1.0), vec3(0.97, 0.99, 1.03), n);
             if (near > 0.0) {
               vec3 g = vec3(dsNoise3(vWorld * 5.0), dsNoise3(vWorld * 5.0 + 9.0), dsNoise3(vWorld * 5.0 + 21.0)) - 0.5;
+              float close = 1.0 - smoothstep(3.0, 14.0, dist);
+              if (close > 0.0) {
+                // the wall under our hands: trowel sweeps, chips, a few hairline cracks
+                vec2 q = abs(N.y) > 0.6 ? vWorld.xz : vec2(u, vWorld.y);
+                float sweep = dsNoise(q * vec2(3.0, 11.0) + dsNoise(q * 2.3) * 3.0);
+                float grit = dsNoise(q * 46.0);
+                float crack = abs(dsNoise(q * 1.9 + dsNoise(q * 7.0) * 0.35 + 11.0) - 0.5);
+                alb *= mix(1.0, (0.88 + 0.16 * sweep) * (0.94 + 0.1 * grit), close);
+                alb *= 1.0 - 0.16 * close * (1.0 - smoothstep(0.001, 0.005, crack)) * smoothstep(0.45, 0.6, dsNoise(q * 0.8 + 3.0));
+                g.xz += (vec2(sweep, grit) - 0.5) * 1.3 * close;
+              }
               N += g * 0.1 * near;
               N /= max(length(N), 1e-4);
             }
@@ -226,6 +238,8 @@ export default {
   seed: 8,
 
   build({ scene, atmo, rng, noise, renderer, addUpdater }) {
+    // phones and tablets: fewer, larger leaves, a coarser hill, plainer far houses, lighter shadows
+    const light = window.matchMedia('(pointer: coarse)').matches;
     const P = rng.pick(PALETTES);
     const M = rng.sign(); // which side the town falls away to
     const sunDir = sunDirection(M * rng.range(P.sunAz[0], P.sunAz[1]), P.sunEl);
@@ -292,6 +306,10 @@ export default {
     const greens = ['#2f5a2a', '#3f6f34', '#26482a'].map((c) => lin(c));
     const bush = (cx, cy, cz, r, n, flower = 0.7, size = 0.07, squash = 0.8) => {
       const lump = rng.range(0, 6);
+      if (light) {
+        n = Math.ceil(n * 0.42);
+        size *= 1.45;
+      }
       for (let i = 0; i < n; i++) {
         const a = rng.range(0, 6.283);
         const h = rng.range(-1, 1);
@@ -324,18 +342,25 @@ export default {
         b.quad([x, y0 + ys, z], p(a0), p(a1), p(a1), colour, kind, e);
       }
     };
+    let plain = false; // far houses: just the holes in the walls
     const glow = (k) => (P.lamps > 0 && rng.next() < k * P.lamps ? lampCol : null);
     const opening = (x, y0, z, w, h, door, trim, arched) => {
       const lit = glow(door ? 0.35 : 0.5);
-      b.box(x - 0.02, y0 + h / 2, z, 0.16, h + 0.22, w + 0.24, white.map((v) => v * 0.97), K.white);
+      if (!plain) b.box(x - 0.02, y0 + h / 2, z, 0.16, h + 0.22, w + 0.24, white.map((v) => v * 0.97), K.white);
       if (arched) arch(x + 0.07, y0, z, w, h, lit ?? (door ? trim : glass), lit ? 0 : door ? K.paint : K.glass, lit ? 1.5 : 0);
       else if (lit) b.quad([x + 0.07, y0, z + w / 2], [x + 0.07, y0, z - w / 2], [x + 0.07, y0 + h, z - w / 2], [x + 0.07, y0 + h, z + w / 2], lit, 0, 1.5);
       else b.quad([x + 0.07, y0, z + w / 2], [x + 0.07, y0, z - w / 2], [x + 0.07, y0 + h, z - w / 2], [x + 0.07, y0 + h, z + w / 2], door ? trim : glass, door ? K.paint : K.glass);
       if (!door) {
         // open shutters and glazing bars
-        for (const s of [-1, 1]) b.box(x + 0.1, y0 + h / 2, z + s * w * 0.78, 0.06, h, w * 0.5, trim, K.paint);
-        b.box(x + 0.09, y0 + h / 2, z, 0.04, h, 0.05, trim, K.paint);
-        b.box(x + 0.09, y0 + h * 0.55, z, 0.04, 0.05, w, trim, K.paint);
+        for (const s of [-1, 1]) {
+          const c = z + s * w * 0.78;
+          if (plain) b.quad([x + 0.12, y0, c + w * 0.25], [x + 0.12, y0, c - w * 0.25], [x + 0.12, y0 + h, c - w * 0.25], [x + 0.12, y0 + h, c + w * 0.25], trim, K.paint);
+          else b.box(x + 0.1, y0 + h / 2, c, 0.06, h, w * 0.5, trim, K.paint);
+        }
+        if (!plain) {
+          b.box(x + 0.09, y0 + h / 2, z, 0.04, h, 0.05, trim, K.paint);
+          b.box(x + 0.09, y0 + h * 0.55, z, 0.04, 0.05, w, trim, K.paint);
+        }
       } else if (rng.next() < 0.6 && P.lamps > 0) lampAt([x + 0.4, y0 + h + 0.25, z], 0.5);
     };
     const dome = (x, y, z, r, colour, seg = 20, ribs = 0) => {
@@ -572,7 +597,9 @@ export default {
         if (mid < 90 && y + h + 1 > EYE - 1.2 - mid * 0.05 && u > -mid * 0.42 - 5) ok = false;
         if (ok) {
           placeAt(u, y, mid, rng.range(-0.09, 0.09));
-          house(w, rng.range(6, 8), h, mid < 330);
+          plain = mid > (light ? 130 : 260);
+          house(w, rng.range(6, 8), h, mid < (light ? 200 : 330));
+          plain = false;
           count++;
         } else if (mid > 70 && rng.next() < 0.7 && level > 44) {
           {
@@ -648,6 +675,36 @@ export default {
       };
       pot(M * rng.range(1.75, 1.95), -2.5, 1.15, 0.75);
       pot(M * 2.45, -2.5, 0.9, 0.4);
+      // a lantern, a bowl of lemons, and petals the wind has left along the wall
+      {
+        const iron = lin('#2a2c34');
+        const [lx, lz] = [M * 0.93, -2.44];
+        b.at(lx, top, lz, 0.5);
+        b.box(0, 0.012, 0, 0.17, 0.024, 0.17, iron, K.gloss);
+        for (const i of [-1, 1]) for (const j of [-1, 1]) b.box(i * 0.07, 0.13, j * 0.07, 0.012, 0.22, 0.012, iron, K.gloss);
+        b.box(0, 0.245, 0, 0.165, 0.016, 0.165, iron, K.gloss);
+        b.lathe(0, 0.253, 0, [[0.105, 0], [0.03, 0.055], [0.028, 0.075], [0.001, 0.08]], 4, iron, K.gloss, 0, Math.PI * 2, Math.PI / 4);
+        b.rod(Array.from({ length: 9 }, (_, i) => [Math.cos((i / 8) * Math.PI) * 0.045, 0.325 + Math.sin((i / 8) * Math.PI) * 0.05, 0]), 0.005, iron, K.gloss, 0, 5);
+        b.lathe(0, 0.024, 0, [[0.034, 0], [0.034, 0.1], [0.001, 0.102]], 14, lin('#f4e8d0'), P.lamps ? 0 : K.white, P.lamps ? 1.1 : 0);
+        if (P.lamps) b.lathe(0, 0.128, 0, [[0.002, 0], [0.012, 0.014], [0.008, 0.032], [0.001, 0.05]], 9, lampCol, 0, 9);
+        b.at(M * 1.32, top, -2.47);
+        b.lathe(0, 0, 0, [[0.05, 0], [0.06, 0.012], [0.12, 0.05], [0.15, 0.09], [0.143, 0.09], [0.11, 0.055], [0.001, 0.03]], 26, lin('#2c6cb0'), K.gloss);
+        const lemon = lin('#f0c020');
+        for (const [x, h, z, r] of [[-0.05, 0.088, 0.03, 0.2], [0.05, 0.088, 0.035, 1.4], [0.0, 0.088, -0.055, 2.6], [0.005, 0.146, 0.006, 0.9]]) {
+          b.at(M * 1.32 + x, top + h, -2.47 + z, r, 0, 1.3);
+          b.lathe(0, 0, 0, [[0.001, -0.058], [0.011, -0.05], [0.032, -0.033], [0.041, 0], [0.032, 0.033], [0.011, 0.05], [0.001, 0.058]], 12, lemon, K.gloss);
+        }
+        b.home();
+        for (let i = 0; i < 90; i++) {
+          const x = -M * lerp(2.2, -2.2, Math.pow(rng.next(), 1.7));
+          const z = -2.47 - 0.17 * rng.range(-1, 1) - x * 0.0156;
+          const h = top - 0.007 - 0.09 * Math.pow(Math.abs(z + 2.47 + x * 0.0156) / 0.2, 2) + 0.004;
+          const a = rng.range(0, 6.283);
+          const k = rng.range(0.011, 0.019);
+          const [c, s] = [Math.cos(a) * k, Math.sin(a) * k];
+          b.quad([x - c, h + rng.range(0, 0.007), z - s], [x + s * 0.8, h, z - c * 0.8], [x + c, h + rng.range(0, 0.009), z + s], [x - s * 0.8, h, z + c * 0.8], rng.pick(petals).map((q) => q * rng.range(0.8, 1.2)), K.leaf);
+        }
+      }
       // bougainvillea climbing past us on the hill side
       const side = -M;
       const vine = [[2.7, -0.9], [2.0, -0.2], [1.55, 0.35], [1.75, 0.85], [2.2, 1.45], [2.7, 1.9], [1.35, 0.12], [2.5, 0.6], [1.95, 0.55]];
@@ -667,8 +724,8 @@ export default {
 
     // --- the cliffs ----------------------------------------------------------------------------
     const cliff = (() => {
-      const nx = 230;
-      const nz = 330;
+      const nx = light ? 170 : 230;
+      const nz = light ? 250 : 330;
       const [x0, x1, z0, z1] = [-330, 330, 60, -900];
       const pos = new Float32Array((nx + 1) * (nz + 1) * 3);
       const col = new Float32Array(pos.length);
@@ -692,6 +749,7 @@ export default {
       for (let j = 0; j < nz; j++) {
         for (let i = 0; i < nx; i++) {
           const a = j * (nx + 1) + i;
+          if ([a, a + 1, a + nx + 1, a + nx + 2].every((q) => pos[q * 3 + 1] < -5)) continue; // under the sea
           index.push(a, a + 1, a + nx + 1, a + 1, a + nx + 2, a + nx + 1);
         }
       }
@@ -705,8 +763,7 @@ export default {
     })();
 
     // --- shadows: one look from the sun, kept for good -----------------------------------------
-    const coarse = window.matchMedia('(pointer: coarse)').matches;
-    const res = Math.min(coarse ? 2048 : 4096, renderer.capabilities.maxTextureSize);
+        const res = Math.min(light ? 2048 : 4096, renderer.capabilities.maxTextureSize);
     const depth = new THREE.DepthTexture(res, res, THREE.UnsignedIntType);
     const map = new THREE.WebGLRenderTarget(res, res, { depthTexture: depth, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
     const sunCam = new THREE.OrthographicCamera(-300, 300, 150, -150, 1, 1500);
@@ -734,7 +791,7 @@ export default {
       uSkyLight: { value: new THREE.Color(...lin(P.sky[0], P.sky[1])) },
       uBounce: { value: new THREE.Color(...lin(P.bounce[0], P.bounce[1])) },
     };
-    const material = townMaterial(atmo, shared);
+    const material = townMaterial(atmo, shared, light ? 5 : 9);
     const town = new THREE.Mesh(townGeometry, material);
     const land = new THREE.Mesh(cliff, material);
     {
@@ -790,6 +847,7 @@ export default {
         facetLift: 0.2,
         detail: 1.1,
         extent: 9000,
+        segments: light ? 200 : 320,
       }).mesh,
     );
     const island = (az, dist, R, H, seed) => {
@@ -798,7 +856,7 @@ export default {
       const t = buildTerrain({
         atmo,
         size: R * 2.6,
-        segments: 110,
+        segments: light ? 64 : 110,
         center: [cx, cz],
         height: (x, z) => {
           const r = Math.hypot((x - cx) / R, (z - cz) / (R * 0.7)) + fbm2(noise, x / 300 + seed, z / 300, 4) * 0.24;
@@ -810,6 +868,11 @@ export default {
         sky: lin(P.sky[0], P.sky[1]),
         ground: lin(P.ground, 0.4),
       });
+      const y = t.mesh.geometry.attributes.position;
+      const all = t.mesh.geometry.index.array;
+      const kept = [];
+      for (let i = 0; i < all.length; i += 3) if (y.getY(all[i]) > -5 || y.getY(all[i + 1]) > -5 || y.getY(all[i + 2]) > -5) kept.push(all[i], all[i + 1], all[i + 2]);
+      t.mesh.geometry.setIndex(kept);
       scene.add(t.mesh);
     };
     island(M * rng.range(9, 13), rng.range(1900, 2300), 520, 150, ox);

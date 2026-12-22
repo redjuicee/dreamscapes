@@ -179,22 +179,43 @@ vec3 skyMoon(vec3 rd) {
   return uMoonColor * (disc * (1.0 - shadow) + halo);
 }
 
-vec3 skyClouds(vec3 rd, vec3 col) {
+// fine = 1 frays the edges and roughens the lit faces; reflections pass 0 and do without, since
+// ripples would blur it away.
+vec3 skyCloudsAt(vec3 rd, vec3 col, float fine) {
   if (uCloudCover <= 0.0 || rd.y <= 0.0) return col;
   vec2 uv = rd.xz / (rd.y + uCloudHeight) * uCloudScale + uWind * uTime;
   float n = dsFbm(uv);
   float lo = 1.0 - uCloudCover;
   float c = smoothstep(lo, lo + 0.28, n);
   if (c <= 0.001) return col;
+  float wisp = 0.0;
+  if (fine > 0.0) {
+    // how much cloud one pixel covers (about 1/900 of a radian wide): octaves finer than that fade out
+    float px = uCloudScale * (1.0 + uCloudHeight) * 0.0011 / ((rd.y + uCloudHeight) * (rd.y + uCloudHeight));
+    vec2 q = uv + 0.05 * vec2(dsNoise(uv * 9.0), dsNoise(uv * 9.0 + 31.0));
+    float f = 24.0;
+    float a = 0.52;
+    for (int i = 0; i < 3; i++) {
+      wisp += a * (dsNoise(q * f + float(i) * 13.7) - 0.5) * (1.0 - smoothstep(0.25, 0.6, px * f));
+      q = mat2(0.8, 0.6, -0.6, 0.8) * q;
+      f *= 2.1;
+      a *= 0.62;
+    }
+    // thin cloud is torn into shreds, thick cloud is left whole
+    c = smoothstep(lo, lo + 0.26, n + wisp * 0.2 * (1.0 - c * 0.75));
+    if (c <= 0.001) return col;
+  }
   vec2 toSun = normalize(uSunDir.xz + vec2(1e-4));
   float n2 = dsFbm(uv + toSun * 0.06);
-  float lit = clamp(0.5 + (n - n2) * 5.0, 0.0, 1.0);
+  float lit = clamp(0.5 + (n - n2) * 5.0 + wisp * 0.55, 0.0, 1.0);
   float sd = max(dot(rd, uSunDir), 0.0);
   vec3 cc = mix(uCloudShade, uCloudLit, lit);
   cc += uSunColor * (pow(sd, 10.0) * 0.8 + pow(sd, 60.0) * 2.0) * (1.0 - c * 0.7);
   cc = mix(atmoBase(rd), cc, 0.45 + 0.55 * smoothstep(0.0, 0.35, rd.y));
   return mix(col, cc, c * uCloudOpacity * smoothstep(0.0, 0.12, rd.y));
 }
+
+vec3 skyClouds(vec3 rd, vec3 col) { return skyCloudsAt(rd, col, 1.0); }
 
 vec3 atmoSky(vec3 rd, float discs) {
   vec3 col = atmoBase(rd);
@@ -205,7 +226,7 @@ vec3 atmoSky(vec3 rd, float discs) {
     col += uSunColor * uSunGlow.z * smoothstep(uSunGlow.w, uSunGlow.w + 0.00004, sd);
     col += skyMoon(rd);
   }
-  return skyClouds(rd, col);
+  return skyCloudsAt(rd, col, discs);
 }
 `;
 

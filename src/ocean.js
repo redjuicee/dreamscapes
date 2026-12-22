@@ -16,6 +16,7 @@ export function createOcean(atmo, opts) {
     segments = 320,
     facetLift = 0.1, // how far the visible wave faces tilt reflections up into the darker sky
     reflectivity = 1,
+    foam = 0, // how much of the crests breaks into thin lace
   } = opts;
 
   const geometry = new THREE.PlaneGeometry(2, 2, segments, segments);
@@ -23,7 +24,7 @@ export function createOcean(atmo, opts) {
 
   const material = new THREE.ShaderMaterial({
     name: 'Ocean',
-    defines: { WAVE_COUNT: waves.length },
+    defines: { WAVE_COUNT: waves.length, ...(foam > 0 ? { FOAM: 1 } : {}) },
     uniforms: {
       ...atmo.uniforms,
       uWaves: { value: waves.map(([a, steep, len]) => new THREE.Vector4(Math.cos(a), Math.sin(a), steep, len)) },
@@ -37,6 +38,7 @@ export function createOcean(atmo, opts) {
       uDetail: { value: detail },
       uFacetLift: { value: facetLift },
       uReflectivity: { value: reflectivity },
+      uCrestFoam: { value: foam },
     },
     vertexShader: /* glsl */ `
       uniform float uTime;
@@ -93,6 +95,7 @@ export function createOcean(atmo, opts) {
       uniform float uDetail;
       uniform float uFacetLift;
       uniform float uReflectivity;
+      uniform float uCrestFoam;
       varying vec3 vWorld;
       varying vec3 vNormalW;
       varying vec3 vViewPos;
@@ -147,6 +150,19 @@ export function createOcean(atmo, opts) {
         vec3 body = uDeep + uScatter * (0.03 + max(vCrest, 0.0) * 0.18 * (0.3 + back));
 
         vec3 col = mix(body, refl, fres) + uSunColor * spec * uSpecStrength;
+        #ifdef FOAM
+        {
+          // lace torn off the crests, drifting slower than the swell that carries it
+          vec2 fp = vWorld.xz + vec2(cos(uWindAngle), sin(uWindAngle)) * uTime * 0.35;
+          fp += 1.6 * vec2(dsNoise(fp * 0.21), dsNoise(fp * 0.21 + 9.0));
+          float web = min(abs(dsNoise(fp * 0.55) - 0.5), abs(dsNoise(fp * 1.27 + 5.0) - 0.5) * 1.3);
+          float far = max(fw.x, fw.y);
+          float lace = 1.0 - smoothstep(0.012, 0.05 + far * 0.3, web);
+          float where = smoothstep(0.55, 1.35, vCrest + (dsNoise(fp * 0.045) - 0.5) * 1.5);
+          vec3 lit = atmoBase(vec3(0.0, 1.0, 0.0)) * 0.55 + uSunColor * (0.16 + 0.35 * back);
+          col = mix(col, lit, lace * where * uCrestFoam * (1.0 - smoothstep(0.35, 1.6, far)));
+        }
+        #endif
         col = atmoFog(col, vViewPos);
         gl_FragColor = vec4(col, 1.0);
       }`,

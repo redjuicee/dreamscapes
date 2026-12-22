@@ -187,7 +187,9 @@ export class FinishPass extends Pass {
             c = max(mix(vec3(luma), c, uSaturation), 0.0);
             vec2 q = vUv - 0.5;
             q.x *= uRes.x / uRes.y;
-            c *= 1.0 - uVignette * smoothstep(0.3, 1.15, length(q));
+            // the darkening spares the very brightest parts: a sun near the edge must not turn grey
+            float hot = smoothstep(0.8, 1.0, dot(c, vec3(0.2126, 0.7152, 0.0722)));
+            c *= 1.0 - uVignette * smoothstep(0.3, 1.15, length(q)) * (1.0 - 0.85 * hot);
             vec2 g = gl_FragCoord.xy + fract(uTime * 7.31) * 173.0;
             float n = hash12(g) + hash12(g + 41.7) - 1.0;
             c += n * uGrain;

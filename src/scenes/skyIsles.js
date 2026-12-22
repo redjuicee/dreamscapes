@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { NOISE_GLSL, ATMO_GLSL, withAtmosphere } from '../atmosphere.js';
-import { broadleafGeometry } from '../natureKit.js';
+import { creepers, foliageMaterial, plant } from '../flora.js';
+import { broadleafGeometry, withSway } from '../natureKit.js';
 import { createParticles } from '../particles.js';
 import { addRockDetail } from '../rock.js';
 import { firGeometry, scatterTrees } from '../trees.js';
@@ -99,8 +100,21 @@ function createCloudSea(atmo, { lit, shade, height, drift, isles }) {
       varying vec3 vWorld;
       varying vec3 vViewPos;
 
-      float detailField(vec2 p) {
-        return seaField(p) + (dsNoise(p * 0.011 + uDrift * uTime * 4.0) - 0.5) * 0.09;
+      // heaped little domes on top of the broad swells; each size melts away before it gets too fine
+      float detailField(vec2 p, float e) {
+        vec2 q = p + uDrift * uTime * 900.0;
+        float n = dsNoise(q * 0.011);
+        float h = seaField(p) + (n - 0.5) * 0.09;
+        if (e > 60.0) return h;
+        q += 40.0 * vec2(n, 1.0 - n);
+        float b1 = 1.0 - abs(dsNoise(q * 0.0085) * 2.0 - 1.0);
+        h += 0.085 * (sqrt(max(b1, 0.0)) - 0.6) * (1.0 - smoothstep(25.0, 60.0, e));
+        if (e > 28.0) return h;
+        float b2 = 1.0 - abs(dsNoise(q * 0.021 + 3.0) * 2.0 - 1.0);
+        h += 0.04 * (sqrt(max(b2, 0.0)) - 0.6) * (1.0 - smoothstep(12.0, 28.0, e));
+        if (e > 11.0) return h;
+        float b3 = 1.0 - abs(dsNoise(q * 0.055 + 8.0) * 2.0 - 1.0);
+        return h + 0.018 * (sqrt(max(b3, 0.0)) - 0.6) * (1.0 - smoothstep(5.0, 11.0, e));
       }
 
       void main() {
@@ -110,10 +124,10 @@ function createCloudSea(atmo, { lit, shade, height, drift, isles }) {
         float fade = exp(-dist / 9000.0);
 
         // Normal from the noise slope; the step widens with distance so far clouds stay smooth.
-        float e = 5.0 + dist * 0.012;
-        float h0 = detailField(vWorld.xz);
-        float hx = detailField(vWorld.xz + vec2(e, 0.0));
-        float hz = detailField(vWorld.xz + vec2(0.0, e));
+        float e = 3.0 + dist * 0.006;
+        float h0 = detailField(vWorld.xz, e);
+        float hx = detailField(vWorld.xz + vec2(e, 0.0), e);
+        float hz = detailField(vWorld.xz + vec2(0.0, e), e);
         float k = uHeight * 1.8 * fade;
         vec3 N = normalize(vec3(-(hx - h0) / e * k, 1.0, -(hz - h0) / e * k));
 
@@ -202,10 +216,14 @@ function buildIsland({ noise, rng, R, topH, depth, P, light, seed }) {
         // buttresses that run down the rock, broken into ledges; every term wraps round without a seam
         const ledge = Math.sin(t * 26 + 3 * noise.noise(c * 1.7 + seed, s * 1.7)) * 0.035;
         const jag = 1 + (0.2 * noise.noise(c * 2.6 + seed * 3, s * 2.6 + t * 1.8) + 0.09 * noise.noise(c * 6.5 - seed, s * 6.5 + t * 5) + ledge) * (0.35 + 0.65 * smoothstep(0, 0.3, t));
-        const r = re * Math.pow(1 - t, 1.35) * jag * (1 - 0.06 * smoothstep(0, 0.15, t));
+        // full-bodied under the lip, then drawn in, so the root hangs like a torn-out block and not a cone
+        const body = 0.62 * (1 - Math.pow(t, 1.7)) + 0.38 * Math.pow(1 - t, 1.6);
+        const r = re * body * jag * (1 - 0.06 * smoothstep(0, 0.15, t));
         x = c * r;
         z = s * r;
-        y = -lipDrop - depth * Math.pow(t, 0.8) * (1 + 0.18 * noise.noise(c * 1.5 + seed, s * 1.5 - seed) * t);
+        // some sides hang lower than others: a few blunt spurs around the deepest one
+        const hang = 0.86 + 0.3 * noise.noise(c * 1.5 + seed, s * 1.5 - seed) + 0.2 * noise.noise(c * 3.4 - seed, s * 3.4);
+        y = -lipDrop - depth * Math.pow(t, 0.85) * (1 + (hang - 1) * Math.sin(t * Math.PI * 0.8) * 1.1);
         kind[v] = Math.max(t, 0.001);
       }
       pos[v * 3] = x;
@@ -235,6 +253,7 @@ function buildIsland({ noise, rng, R, topH, depth, P, light, seed }) {
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geometry.userData.top = (TOP + 1) * (SEG + 1);
   geometry.setIndex(index);
   geometry.computeVertexNormals();
   // Weld the normals along the seam where the first and last column meet, and point the top up.
@@ -305,6 +324,57 @@ function buildIsland({ noise, rng, R, topH, depth, P, light, seed }) {
     return new THREE.Vector3(x, topY(x, z, 0.985), z);
   };
   return { geometry, heightAt, lipAt, edge };
+}
+
+// A brook winds down the meadow to every waterfall. The geometry only says how far a point lies from
+// the straight line between the island's middle and the lip; the shader bends it and fills it in.
+function addStreams(geometry, streams, R) {
+  const pos = geometry.attributes.position;
+  const a = new Float32Array(pos.count * 4).fill(1e4); // the underside keeps this, so no water runs there
+  streams.slice(0, 2).forEach(([out, width], s) => {
+    for (let i = 0; i < geometry.userData.top; i++) {
+      const x = pos.getX(i);
+      const z = pos.getZ(i);
+      a[i * 4 + s * 2] = (x * -out.z + z * out.x) / width;
+      a[i * 4 + s * 2 + 1] = (x * out.x + z * out.z) / R;
+    }
+  });
+  geometry.setAttribute('aStream', new THREE.BufferAttribute(a, 4));
+}
+
+function addStreamWater(material, P) {
+  const base = material.onBeforeCompile;
+  const uniforms = { uBrook: { value: new THREE.Color(P.water).multiplyScalar(0.55).lerp(new THREE.Color(P.skyAmb), 0.45) }, uBank: { value: new THREE.Color(P.earth).multiplyScalar(0.3) } };
+  material.onBeforeCompile = (shader) => {
+    base(shader);
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 aStream;\nvarying vec4 vStream;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStream = aStream;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('varying vec3 vAtmoView;', 'varying vec3 vAtmoView;\nvarying vec4 vStream;\nuniform vec3 uBrook;\nuniform vec3 uBank;')
+      .replace(
+        'gl_FragColor.rgb = atmoFog(',
+        /* glsl */ `{
+          vec3 bn = cross(dFdx(vRock), dFdy(vRock));
+          float flatTop = smoothstep(0.45, 0.75, abs(bn.y) / max(length(bn), 1e-9));
+          for (int s = 0; s < 2; s++) {
+            vec2 st = s == 0 ? vStream.xy : vStream.zw; // widths across, share of the way to the lip
+            if (st.y < 0.05 || st.y > 1.2 || flatTop <= 0.0) continue;
+            float bend = (sin(st.y * 11.0 + 1.3) * 1.3 + sin(st.y * 23.0) * 0.5) * (1.0 - smoothstep(0.6, 0.95, st.y));
+            float wide = 0.16 + 0.34 * smoothstep(0.1, 1.0, st.y);
+            float d = abs(st.x - bend) / wide;
+            float bank = 1.0 - smoothstep(1.0, 1.7, d);
+            float water = 1.0 - smoothstep(0.75, 1.0, d);
+            float glitter = dsNoise(vec2(st.x * 9.0, st.y * 60.0 - uTime * 1.2));
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, uBank, bank * 0.55 * flatTop);
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, uBrook * (0.6 + 0.7 * glitter), water * flatTop);
+          }
+        }
+        gl_FragColor.rgb = atmoFog(`,
+      );
+  };
+  material.customProgramCacheKey = () => 'dreamscapes-atmosphere-isle';
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -420,8 +490,10 @@ function sprayPoints(atmo, { centers, color, rng, addUpdater }) {
       uniform float uTime;
       uniform float uScale;
       varying float vAlpha;
+      varying float vSeed;
       varying vec3 vViewPos;
       void main() {
+        vSeed = aSeed;
         float life = fract(uTime * 0.03 + aSeed);
         vec3 p = position + vec3(sin(aSeed * 50.0 + uTime * 0.1) * 20.0, life * 70.0, cos(aSeed * 31.0 + uTime * 0.1) * 20.0);
         vec4 mv = viewMatrix * vec4(p, 1.0);
@@ -436,11 +508,14 @@ function sprayPoints(atmo, { centers, color, rng, addUpdater }) {
       /* glsl */ `
       uniform vec3 uColor;
       varying float vAlpha;
+      varying float vSeed;
       varying vec3 vViewPos;
       void main() {
         float d = length(gl_PointCoord - 0.5);
-        float a = exp(-d * d * 18.0) * smoothstep(0.5, 0.35, d); // a soft gaussian puff
-        gl_FragColor = vec4(atmoFog(uColor, vViewPos), a * vAlpha * 0.16);
+        vec2 q = gl_PointCoord * 3.0 + vSeed * 40.0;
+        float torn = smoothstep(0.25, 0.8, dsNoise(q + vec2(0.0, uTime * 0.12)) * 0.65 + dsNoise(q * 2.6 - uTime * 0.1) * 0.35);
+        float a = exp(-d * d * 14.0) * smoothstep(0.5, 0.3, d) * torn;
+        gl_FragColor = vec4(atmoFog(uColor, vViewPos), a * vAlpha * 0.2);
       }`,
     transparent: true,
     depthWrite: false,
@@ -600,7 +675,7 @@ export default {
     // Loose rocks drift at heights that keep them inside the frame, never cut by its bottom edge.
     for (let tries = 0; tries < 300 && isles.length < 14; tries++) {
       const dist = rng.range(450, 2400);
-      place(look + rng.range(-70, 70), dist, rng.range(12, 38), camY + dist * Math.tan(rng.range(-15, 3) * DEG), { rock: true });
+      place(look + rng.range(-70, 70), dist, rng.range(12, 38), camY + dist * Math.tan(rng.range(-15, 3) * DEG), { rock: true, depthK: rng.range(0.85, 1.4) });
     }
 
     const shadowData = Array.from({ length: MAX_ISLES }, () => new THREE.Vector4(0, 0, 0, 0));
@@ -621,6 +696,9 @@ export default {
     const bloom = crownTree(lin(P.blossom[0], 0.5), lin(P.blossom[1], 0.65), 0.5);
 
     const islandMat = addRockDetail(withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo), { scale: 0.2, strength: 0.85 });
+    const vine = creepers({ rng, light: treeLight, dark: lin(P.leaf[0], 0.4), leaf: lin(P.leaf[1], 0.5), strands: 5, wide: 0.5, cards: 9, cardSize: 0.16 });
+    const vineMat = foliageMaterial(atmo, { shape: 'leaf', cells: 3, base: withSway(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, { amount: 0, key: 'isle-vine' }) });
+    addStreamWater(islandMat, P);
     const falls = [];
     const spray = [];
     const bobbers = [];
@@ -631,14 +709,15 @@ export default {
       const built = buildIsland({ noise, rng, R: isle.R, topH: isle.rock ? isle.R * 0.15 : isle.topH, depth: isle.depth, P, light, seed: rng.range(0, 100) });
       group.add(new THREE.Mesh(built.geometry, islandMat));
 
-      if (!isle.rock) {
+      if (isle.rock) addStreams(built.geometry, [], isle.R);
+      else {
         const area = [-isle.R * 1.3, isle.R * 1.3, -isle.R * 1.3, isle.R * 1.3];
         const ok = (x, z, minU = 0, maxU = 0.82) => {
           const { u } = built.heightAt(x, z);
           return u > minU && u < maxU;
         };
         const hAt = (x, z) => built.heightAt(x, z).y;
-        const density = (isle.R * isle.R) / 550;
+        const density = (isle.R * isle.R) / 480;
         const kinds = [
           [pine, 0.45, (x, z) => ok(x, z) && noise.noise(x / 60 + isle.x, z / 60) > 0.05],
           [puff, 0.4, (x, z) => ok(x, z) && noise.noise(x / 60 + isle.x, z / 60) < 0.15],
@@ -664,6 +743,7 @@ export default {
         // Waterfalls on the side we can see.
         const toCam = Math.atan2(-isle.z, -isle.x);
         const nf = isle.R > 120 ? (isle.hero ? 2 : 1 + (rng.next() < 0.4 ? 1 : 0)) : rng.next() < 0.5 ? 1 : 0;
+        const streams = [];
         for (let f = 0; f < nf; f++) {
           const a = toCam + (f === 0 ? rng.range(-0.5, 0.5) : rng.sign() * rng.range(0.7, 1.2));
           const lip = built.lipAt(a);
@@ -673,11 +753,23 @@ export default {
           const geo = waterfallGeometry({ lip, out, width, drop });
           const mesh = new THREE.Mesh(geo, waterfallMaterial(atmo, { lit: [P.water, 1.4], shade: [P.cloudShade, 0.7], length: drop }));
           mesh.renderOrder = 5;
+          streams.push([out, width]);
           group.add(mesh);
           falls.push(mesh);
           const base = lip.clone().addScaledVector(out, Math.sqrt(1) * drop * 0.05);
           spray.push(new THREE.Vector4(isle.x + base.x, 110, isle.z + base.z, width * 1.6));
         }
+        addStreams(built.geometry, streams, isle.R);
+
+        // Creepers trail from the turf over the bare rock, thickest on the sides we see.
+        const vines = [];
+        for (let k = 0; k < (isle.hero ? 80 : Math.round(isle.R / 6)); k++) {
+          const a = toCam + rng.range(-1.7, 1.7);
+          if (streams.some(([o, w]) => Math.abs(Math.atan2(Math.sin(a - Math.atan2(o.z, o.x)), Math.cos(a - Math.atan2(o.z, o.x)))) < (w * 1.3) / isle.R)) continue;
+          const lip = built.lipAt(a);
+          vines.push({ x: lip.x * 0.985, z: lip.z * 0.985, y: lip.y - isle.R * 0.02, k: isle.R * rng.range(0.1, 0.3), w: rng.range(0.6, 1), yaw: Math.PI / 2 - a, tx: 0, tz: 0, tint: rng.range(0.7, 1.15) });
+        }
+        if (vines.length) group.add(plant(vine, vineMat, vines, () => 0, { sink: 0 }));
       }
 
       scene.add(group);

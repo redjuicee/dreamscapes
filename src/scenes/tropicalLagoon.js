@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, ATMO_GLSL, SKY_GLSL, withAtmosphere } from '../atmosphere.js';
+import { addRockDetail } from '../rock.js';
 import { buildTerrain } from '../terrain.js';
 import { bakeLight, paint, puff, scatterInstances, withSway } from '../natureKit.js';
 import { ROCK_DETAIL, boulder, foliageMaterial, leafyShrub, plant, withSurface } from '../flora.js';
@@ -45,12 +46,16 @@ const PALETTES = [
 const CAUSTICS_GLSL = /* glsl */ `
   float lagoonRidge(vec2 q) { return 1.0 - abs(dsNoise(q) * 2.0 - 1.0); }
   float lagoonCaustics(vec2 p) {
+    // two nets of light sliding over each other: bright only where they cross, so the pattern breaks
+    // up into short glints and knots instead of long loops, and it comes and goes in patches
     float t = uTime * 0.45;
-    vec2 q = p * 0.95;
-    q += 0.6 * vec2(dsNoise(q * 0.6 + vec2(t, 0.0)), dsNoise(q * 0.6 + vec2(3.7, -t)));
+    vec2 q = mat2(0.88, 0.47, -0.47, 0.88) * p * 1.35;
+    q += 0.85 * vec2(dsNoise(q * 0.55 + vec2(t, 0.0)), dsNoise(q * 0.55 + vec2(3.7, -t)));
     float a = lagoonRidge(q + vec2(t * 0.6, t * 0.4));
-    float b = lagoonRidge(q * 1.43 + vec2(-t * 0.5, t * 0.7) + 5.1);
-    return pow(max(a, 0.0), 8.0) + pow(max(b, 0.0), 8.0) * 0.8;
+    float b = lagoonRidge(mat2(0.6, 0.8, -0.8, 0.6) * q * 1.31 + vec2(-t * 0.5, t * 0.7) + 5.1);
+    float net = a * a * b * b;
+    float gather = 0.35 + 1.1 * dsNoise(p * 0.21 + vec2(t * 0.3, -t * 0.2));
+    return (net * net * 2.3 + net * 0.42) * gather;
   }
 `;
 
@@ -203,9 +208,11 @@ function createLagoonWater(atmo, { depthTex, rect, P, windAngle, segments, exten
         // sand ripples, washed out a little with depth
         float marks = 0.5 + 0.5 * sin(dot(bp, vec2(0.9, 0.5)) * 1.6 + n1 * 5.0);
         vec3 alb = uSand * (0.82 + 0.12 * n1 + 0.08 * n2 + 0.06 * marks);
-        alb = mix(alb, uWeed * (0.7 + 0.5 * n2), bedB.g * smoothstep(0.6, 2.0, d));
+        // weed grows in ragged beds, with sand showing through
+        float tuftW = dsNoise(bp * 0.62 + 11.0) * 0.6 + n2 * 0.4;
+        alb = mix(alb, uWeed * (0.5 + 0.8 * n2), smoothstep(0.25, 0.75, bedB.g + (tuftW - 0.5) * 1.1) * smoothstep(0.6, 2.0, d) * min(bedB.g * 3.0, 1.0));
         alb = mix(alb, uCoral * (0.6 + 0.6 * n2), bedB.b * 0.6);
-        float caus = lagoonCaustics(bp) * exp(-d * 0.1) * smoothstep(0.0, 0.4, d) * (1.0 - smoothstep(40.0, 160.0, dist));
+        float caus = lagoonCaustics(bp) * exp(-d * 0.1) * smoothstep(0.02, 0.6, d) * (1.0 - smoothstep(40.0, 160.0, dist));
         vec3 E = uSunColor * uSunI * max(uSunDir.y, 0.0) * (0.82 + caus * 1.0) + uAmb;
         vec3 below = alb * E * T + uDeep * (1.0 - T);
         // wet sand right at the water's edge
@@ -820,7 +827,12 @@ export default {
         float keep = 1.0 - smoothstep(0.05, 0.22, fw);
         float grit = dsNoise(p * 22.0) * 0.5 + dsNoise(p * 9.0) * 0.5;
         float tread = dsNoise(p * 0.22) * 0.6 + dsNoise(p * 0.9) * 0.4;
-        diffuseColor.rgb *= (0.88 + 0.2 * tread) * mix(1.0, (0.93 + 0.1 * marks) * (0.93 + 0.13 * grit), keep * dry);
+        // the ripples come and go, each one lit on its sunny side
+        float field = smoothstep(0.3, 0.7, dsNoise(p * 0.13 + 4.0));
+        diffuseColor.rgb *= (0.84 + 0.26 * tread) * mix(1.0, (0.9 + 0.2 * marks * marks * field + 0.05 * (1.0 - field)) * (0.9 + 0.2 * grit), keep * dry);
+        // dimples of old footprints
+        float dent = dsNoise(p * 1.5 + 30.0);
+        diffuseColor.rgb *= 1.0 - 0.16 * smoothstep(0.7, 0.82, dent) * dry * (1.0 - green) + 0.1 * smoothstep(0.6, 0.7, dent) * (1.0 - smoothstep(0.7, 0.76, dent)) * dry * (1.0 - green);
         diffuseColor.rgb *= mix(1.0, 0.7 + 0.6 * dsNoise(p * 2.6), green);
         vec2 id = floor(p * 1.6);
         float h = dsHash12(id);
@@ -865,7 +877,7 @@ export default {
           const ridges = ridged2(noise, x / 380 + ox, z / 380, 5);
           return body * hiH * (0.45 + 0.75 * ridges) + peak * hiH * 0.7 * (0.6 + 0.4 * ridges) - 6;
         },
-        albedo: (x, z, h, nx, ny) => mix3(lin('#2c5c2c'), lin('#4a4c3c'), 1 - smoothstep(0.55, 0.85, ny)),
+        albedo: (x, z, h, nx, ny) => mix3(mix3(lin('#2c5c2c'), lin('#5a7a34'), noise.noise(x / 170, z / 170 + ox) * 0.5 + 0.5), lin('#54503f'), 1 - smoothstep(0.5, 0.8, ny)),
         sunDir,
         sun,
         sky,
@@ -873,6 +885,7 @@ export default {
         shadowSoftness: 6,
         shadowReach: 0.3,
       });
+      addRockDetail(hi.mesh.material, { scale: 0.045, strength: 0.9 });
       scene.add(hi.mesh);
     }
 

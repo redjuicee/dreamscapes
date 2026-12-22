@@ -342,6 +342,14 @@ function addRockDetail(material) {
             // noise over the ground plan alone runs straight down a wall, like rain does
             float runnel = dsNoise(p * 0.075) * 0.5 + dsNoise(p * 0.2 + 5.0) * 0.32 + dsNoise(p * 0.55) * 0.18;
             float wall = mix(0.8, 1.2, beds) * mix(0.6, 1.38, smoothstep(0.25, 0.75, runnel));
+            // close by, the harder beds stand out as thin ledges, each with a line of shadow under it
+            float fine = 1.0 - smoothstep(180.0, 700.0, dist);
+            float ly = y * 0.2 + dsNoise(p * 0.03 + 3.0) * 1.2;
+            float led = fract(ly);
+            float hard = step(0.35, dsHash12(vec2(floor(ly), 4.0)));
+            wall *= 1.0 + fine * hard * (0.22 * smoothstep(0.55, 0.9, led) * (1.0 - smoothstep(0.9, 0.96, led)) - 0.34 * smoothstep(0.0, 0.04, led) * (1.0 - smoothstep(0.04, 0.3, led)));
+            float crack = abs(dsNoise(p * 0.11 + 20.0) - 0.5);
+            wall *= 1.0 - fine * 0.45 * (1.0 - smoothstep(0.0, 0.035, crack)) * smoothstep(0.35, 0.6, dsNoise(vec2(y * 0.05, 9.0) + p * 0.01));
             float grit = dsNoise(p * 0.45) * 0.5 + dsNoise(p * 1.3) * 0.5;
             float tufts = smoothstep(0.62, 0.74, dsNoise(p * 0.33 + 11.0)) * smoothstep(0.35, 0.6, dsNoise(p * 0.035));
             vec3 flatCol = mix(vec3(mix(0.82, 1.16, grit)), vec3(0.5, 0.56, 0.36), tufts * 0.4);
@@ -353,6 +361,92 @@ function addRockDetail(material) {
   };
   material.customProgramCacheKey = () => 'dreamscapes-badlands';
   return material;
+}
+
+// Morning mist lying in the valleys: a few soft sheets one above another. Each corner of a sheet
+// knows how far above the ground it hangs, so the mist thins away where it meets rock.
+function valleyMist(atmo, P, terrain, fwd, right, levels) {
+  const N = 84;
+  const near = 60;
+  const far = 2500;
+  const position = [];
+  const depth = [];
+  const index = [];
+  levels.forEach((y, l) => {
+    const base = l * (N + 1) * (N + 1);
+    for (let i = 0; i <= N; i++) {
+      const d = near + (far - near) * Math.pow(i / N, 1.7);
+      for (let j = 0; j <= N; j++) {
+        const u = (j / N) * 2 - 1;
+        const w = u * (d * 1.15 + 60);
+        const x = fwd.x * d + right.x * w;
+        const z = fwd.z * d + right.z * w;
+        position.push(x, y, z);
+        depth.push(y - terrain.heightAt(x, z), 1 - smoothstep(0.86, 1, Math.max(i / N, Math.abs(u))), l);
+        if (i < N && j < N) {
+          const a = base + i * (N + 1) + j;
+          index.push(a, a + 1, a + N + 1, a + 1, a + N + 2, a + N + 1);
+        }
+      }
+    }
+  });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  g.setAttribute('aDepth', new THREE.Float32BufferAttribute(depth, 3));
+  g.setIndex(index);
+  const material = new THREE.ShaderMaterial({
+    name: 'ValleyMist',
+    uniforms: {
+      ...atmo.uniforms,
+      uMist: { value: new THREE.Color(...mix3(lin(P.cloud), lin(P.haze), 0.35)) },
+      uShadeC: { value: new THREE.Color(...mix3(lin(P.sky), lin(P.haze), 0.4)) },
+    },
+    vertexShader: /* glsl */ `
+      attribute vec3 aDepth;
+      varying vec3 vDepth;
+      varying vec3 vWorld;
+      varying vec3 vViewPos;
+      void main() {
+        vDepth = aDepth;
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        vWorld = w.xyz;
+        vec4 mv = viewMatrix * w;
+        vViewPos = mv.xyz;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader:
+      NOISE_GLSL +
+      ATMO_GLSL +
+      /* glsl */ `
+      uniform vec3 uMist;
+      uniform vec3 uShadeC;
+      varying vec3 vDepth;
+      varying vec3 vWorld;
+      varying vec3 vViewPos;
+      void main() {
+        float deep = vDepth.x;
+        if (deep < 0.0) discard;
+        vec2 p = vWorld.xz + vDepth.z * vec2(170.0, 60.0);
+        p += vec2(uTime * 1.5, uTime * 0.6);
+        float big = dsNoise(p * 0.0042);
+        float curl = dsNoise(p * 0.013 + big * 2.0) * 0.6 + dsNoise(p * 0.034 - uTime * 0.02) * 0.4;
+        float body = smoothstep(0.36, 0.74, big * 0.55 + curl * 0.45);
+        // thick over the deepest ground, feathered up the walls
+        float a = body * smoothstep(0.0, 16.0 + 24.0 * curl, deep + 10.0 * (curl - 0.5) * smoothstep(0.0, 6.0, deep)) * smoothstep(0.0, 6.0, deep) * vDepth.y;
+        a *= smoothstep(120.0, 380.0, length(vViewPos)) * 0.55;
+        vec3 dir = normalize(vWorld - cameraPosition);
+        float toSun = max(dot(dir, uSunDir), 0.0);
+        vec3 col = mix(uShadeC * 0.8, uMist * 1.05, smoothstep(0.25, 0.8, curl)) * (0.8 + 0.7 * toSun * toSun);
+        gl_FragColor = vec4(atmoFog(col, vViewPos), a);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(g, material);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 1;
+  return mesh;
 }
 
 export default {
@@ -493,6 +587,8 @@ export default {
       addRockDetail(material);
     }
     scene.add(terrain.mesh);
+
+    scene.add(valleyMist(atmo, P, terrain, fwd, right, [17, 29, 42]));
 
     // Beyond it, open country and one great snow-capped volcano on the skyline.
     const volcano = new THREE.Vector3().addScaledVector(fwd, 12500).addScaledVector(right, -side * rng.range(700, 3000));

@@ -4,7 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, ATMO_GLSL, withAtmosphere } from '../atmosphere.js';
 import { broadleafGeometry, scatterInstances } from '../natureKit.js';
 import { buildTerrain } from '../terrain.js';
-import { DEG, clamp, fbm2, lerp, lin, mix3, ridged2, smoothstep, sunDirection } from '../util.js';
+import { DEG, clamp, fbm2, lerp, lin, mix3, ridged2, smoothstep, sunDirection, makeRng } from '../util.js';
 
 // A tree as tall as a mountain, standing on an island in a still lake after dark. Its trunk is a
 // rope of living strands: each one starts as a root, winds up around the others and leaves the
@@ -397,6 +397,49 @@ function lotusGeometry(P) {
   return g;
 }
 
+// One leaf afloat, its edges curled up off the water.
+function fallenLeaf() {
+  const rows = [[-1, 0, 0.12], [-0.55, 0.34, 0.1], [0.05, 0.42, 0.12], [0.6, 0.24, 0.16], [1.05, 0, 0.3]];
+  const position = [];
+  const color = [];
+  for (let i = 0; i < rows.length - 1; i++) {
+    const [x0, w0, y0] = rows[i];
+    const [x1, w1, y1] = rows[i + 1];
+    for (const s of [-1, 1]) {
+      const v = [[x0, 0.02, 0, 0.7], [x1, 0.02, 0, 0.7], [x0, y0, s * w0, 1.15], [x1, 0.02, 0, 0.7], [x1, y1, s * w1, 1.15], [x0, y0, s * w0, 1.15]];
+      for (const [x, y, z, c] of v) {
+        position.push(x, y, z);
+        color.push(c, c, c);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+  return g;
+}
+
+function shedMaterial(atmo) {
+  const material = withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), atmo);
+  const prev = material.onBeforeCompile;
+  material.onBeforeCompile = (shader) => {
+    prev(shader);
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace(
+      '#include <begin_vertex>',
+      /* glsl */ `#include <begin_vertex>
+        {
+          float ph = dot(instanceMatrix[3].xz, vec2(0.31, 0.17));
+          float a = 0.35 * sin(uTime * 0.13 + ph * 3.0);
+          transformed.xz = mat2(cos(a), -sin(a), sin(a), cos(a)) * transformed.xz;
+          transformed.xz += vec2(sin(uTime * 0.11 + ph), cos(uTime * 0.09 + ph * 1.7)) * 1.6;
+          transformed.y += 0.05 * sin(uTime * 0.8 + ph * 5.0) * transformed.x;
+        }`,
+    );
+  };
+  material.customProgramCacheKey = () => 'world-tree-shed';
+  return material;
+}
+
 // A little boat with a lantern at its bow, for scale.
 function boatGeometry(P) {
   const parts = [];
@@ -586,10 +629,15 @@ export default {
         const peaks = Math.pow(ridged2(noise, x / 2100 + ox, z / 2100, 5), 1.25) * 620;
         return -14 + smoothstep(shore - 60, shore + 60, d) * (15 + hills * 0.35) + k * (hills + peaks * smoothstep(0.15, 1, k));
       },
-      albedo: (x, z, h, nx, ny) => mix3(lin('#2a3040'), lin(P.grass), smoothstep(0.75, 0.95, ny) * smoothstep(420, 120, h) * 0.8),
-      sunDir: moonDir, sun: moon, sky, ground: bounce, shadowReach: 0.25, aoStrength: 0.006,
+      albedo: (x, z, h, nx, ny) => {
+        const rock = mix3(lin('#3a4256'), lin(P.grass), smoothstep(0.75, 0.95, ny) * smoothstep(420, 120, h) * 0.8);
+        // snow on the high shoulders, caught by the moon, thinning into gullies of bare rock
+        const vein = noise.noise(x / 46 + ox, z / 46) * 0.5 + noise.noise(x / 17, z / 17 + ox) * 0.3;
+        return mix3(rock, [0.78, 0.82, 0.92], smoothstep(130, 330, h + vein * 130) * smoothstep(0.42, 0.72, ny + vein * 0.2) * 0.9);
+      },
+      sunDir: moonDir, sun: moon.map((v) => v * 1.5), sky, ground: bounce, shadowReach: 0.25, aoStrength: 0.006,
     });
-    lightFromTree(far.mesh, 1.4, 700);
+    lightFromTree(far.mesh, 1.5, 1000);
     scene.add(far.mesh);
 
     // --- The island, built finely enough to carry the roots.
@@ -738,6 +786,31 @@ export default {
     }
     lilies.frustumCulled = false;
     scene.add(lilies);
+
+    // Leaves shed by the tree, lying on the water and drifting with it.
+    const shed = new THREE.InstancedMesh(fallenLeaf(), shedMaterial(atmo), 700);
+    {
+      const small = makeRng(Math.floor(ox * 1000));
+      const m = new THREE.Matrix4();
+      const q = new THREE.Quaternion();
+      const up = new THREE.Vector3(0, 1, 0);
+      const c = new THREE.Color();
+      for (let i = 0; i < 700; i++) {
+        const d = 9 + Math.pow(small.next(), 1.8) * 130;
+        // gathered into long loose lines by the breeze
+        const a = small.range(-48, 48) * DEG;
+        const x = Math.sin(a) * d;
+        const z = -Math.cos(a) * d + noise.noise(x / 9 + ox, d / 14) * 5;
+        const s = small.range(0.2, 0.42);
+        m.compose(new THREE.Vector3(x, 0.03, z), q.setFromAxisAngle(up, small.range(0, 6.28)), new THREE.Vector3(s, s, s));
+        shed.setMatrixAt(i, m);
+        const col = mix3(lin(P.leafDeep), lin(P.leaf), small.next());
+        const k = small.range(0.3, 1.1) * (small.next() < 0.08 ? 2.4 : 1);
+        shed.setColorAt(i, c.setRGB(col[0] * k, col[1] * k, col[2] * k));
+      }
+    }
+    shed.frustumCulled = false;
+    scene.add(shed);
 
     const boatGeo = boatGeometry(P);
     const boats = [];

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, ATMO_GLSL, SKY_GLSL } from '../atmosphere.js';
 import { buildTerrain } from '../terrain.js';
+import { ROCK_DETAIL, boulder, withSurface } from '../flora.js';
 import { scatterTrees } from '../trees.js';
 import { fbm2, heading, lin, ridged2, smoothstep, sunDirection } from '../util.js';
 
@@ -152,7 +152,11 @@ function spaceSky(atmo, opts) {
         float lat = l.y;
         float w = dsFbm3(vec3(l.x * 3.0, lat * 9.0, l.z * 3.0) + uSeed) - 0.5;
         float w2 = dsNoise3(vec3(l.x * 7.0, lat * 46.0, l.z * 7.0)) - 0.5;
-        float v = lat * 7.5 + w * 0.8 + w2 * 0.22;
+        // eddies curl along the seams between the bands, where neighbouring winds shear past each other
+        float shear = abs(cos(lat * 7.5 * 3.14159));
+        vec3 sp = vec3(l.x * 9.0, lat * 30.0, l.z * 9.0) + uSeed;
+        float curl = dsNoise3(sp + vec3(3.2 * w, 9.0 * w2, 0.0)) - 0.5;
+        float v = lat * 7.5 + w * 0.8 + w2 * 0.22 + curl * 0.42 * shear;
         float b1 = 0.5 + 0.5 * sin(v * 3.14159);
         float b2 = 0.5 + 0.5 * sin(v * 7.3 + 1.7);
         vec3 c = mix(uBandA, uBandB, smoothstep(0.15, 0.85, b1));
@@ -161,8 +165,10 @@ function spaceSky(atmo, opts) {
         // One great oval storm, swirled.
         vec3 sd = l - uStorm;
         float st = exp(-(sd.x * sd.x + sd.z * sd.z) * 40.0 - sd.y * sd.y * 260.0);
-        c = mix(c, mix(uBandC, uBandB, 0.35) * 1.1, st * 0.85);
-        return c * (0.92 + 0.16 * w2);
+        float eye = exp(-(sd.x * sd.x + sd.z * sd.z) * 160.0 - sd.y * sd.y * 1000.0);
+        c = mix(c, mix(uBandC, uBandB, 0.35 + 0.5 * sin(st * 13.0) * st) * 1.1, st * 0.85);
+        c = mix(c, uBandB, eye * 0.5);
+        return c * (0.92 + 0.16 * w2 + 0.22 * curl);
       }
 
       vec3 shadePlanet(vec3 rd, vec3 P, vec3 N) {
@@ -253,32 +259,6 @@ function spaceSky(atmo, opts) {
   return mesh;
 }
 
-// A lumpy boulder with its light baked in, resting on y = 0 (a little sunk).
-function boulderGeometry({ rng, noise, albedo, light, detail }) {
-  const g = new THREE.IcosahedronGeometry(1, detail);
-  const p = g.attributes.position;
-  const o = rng.range(0, 100);
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i);
-    const y = p.getY(i);
-    const z = p.getZ(i);
-    const k = 1 + 0.28 * noise.noise3d(x * 1.3 + o, y * 1.3, z * 1.3) + 0.1 * noise.noise3d(x * 3.5, y * 3.5 + o, z * 3.5);
-    p.setXYZ(i, x * k, y * k * 0.62 + 0.3, z * k);
-  }
-  g.computeVertexNormals();
-  const n = g.attributes.normal;
-  const col = new Float32Array(p.count * 3);
-  const L = light.sunDir;
-  for (let i = 0; i < p.count; i++) {
-    const ndl = Math.max(0, n.getX(i) * L.x + n.getY(i) * L.y + n.getZ(i) * L.z);
-    const up = n.getY(i) * 0.5 + 0.5;
-    const v = 0.85 + 0.3 * noise.noise3d(p.getX(i) * 2 + o, p.getY(i) * 2, p.getZ(i) * 2);
-    for (let k = 0; k < 3; k++) col[i * 3 + k] = albedo[k] * v * (light.sun[k] * ndl + light.sky[k] * up + light.ground[k] * (1 - up));
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  return mergeGeometries([g]);
-}
-
 // Fine regolith grain drawn per pixel over the baked terrain colour, so the ground near the
 // lookout has texture instead of smooth grey; each octave fades out before it would shimmer.
 function addRegolith(material) {
@@ -298,12 +278,36 @@ function addRegolith(material) {
           float g = 0.0;
           float f = 0.12;
           float a = 0.5;
-          for (int i = 0; i < 4; i++) {
+          for (int i = 0; i < 3; i++) {
             g += a * (dsNoise(w * f + float(i) * 17.0) - 0.5) * (1.0 - smoothstep(0.25, 0.7, px * f));
             f *= 2.7;
             a *= 0.7;
           }
           gl_FragColor.rgb *= 1.0 + 0.55 * g;
+          // Pits too small for the terrain grid: every cell of three sizes may hold one crater, a bowl
+          // with a raised lip, lit by the same low sun. Old ones are worn shallow.
+          float rake = 0.0;
+          vec2 toSun = normalize(uSunDir.xz);
+          float cell = 150.0;
+          for (int i = 0; i < 3; i++) {
+            float keep = 1.0 - smoothstep(0.05, 0.3, px / cell);
+            if (keep > 0.0) {
+              vec2 id = floor(w / cell + float(i) * 3.3);
+              float h = dsHash12(id + float(i) * 41.0);
+              if (h > 0.45) {
+                float R = 0.13 + 0.24 * fract(h * 7.7);
+                vec2 at = vec2(dsHash12(id + 3.1), dsHash12(id + 8.7)) * (1.0 - 2.4 * R) + 1.2 * R;
+                vec2 d = fract(w / cell + float(i) * 3.3) - at;
+                float q = length(d) / R;
+                q *= 1.0 + 0.13 * sin(d.x / R * 2.7 + h * 60.0) * sin(d.y / R * 3.1 + h * 90.0); // never quite round
+                // height falls inwards inside the lip and outwards beyond it
+                float slope = q < 1.0 ? -1.5 * q * (1.0 - smoothstep(0.86, 1.0, q)) : 0.9 * exp(-(q - 1.0) * 9.0) * smoothstep(1.0, 1.05, q);
+                rake += dot(d / max(length(d), 1e-4), toSun) * slope * keep * (0.35 + 0.65 * fract(h * 31.0));
+              }
+            }
+            cell *= 0.27;
+          }
+          gl_FragColor.rgb *= clamp(1.0 + 1.1 * rake, 0.12, 2.0);
         }
         gl_FragColor.rgb = atmoFog(`,
       );
@@ -488,28 +492,30 @@ export default {
     addRegolith(terrain.mesh.material);
     scene.add(terrain.mesh);
 
-    // Boulders, thickest near the lookout.
-    // Only the largest stones get the finer mesh; the small ones are too small to show facets.
-    const variants = [1, 1, 2].map((detail) => boulderGeometry({ rng, noise, albedo: lin(P.soil, 0.36), light, detail }));
-    variants.forEach((geo, i) => {
-      scene.add(
-        scatterTrees({
-          atmo,
-          geometry: geo,
-          count: 260,
-          rng,
-          area: [-700, 700, -700, 700],
-          heightAt: terrain.heightAt,
-          accept: (x, z, r) => {
-            const d = Math.hypot(x, z);
-            if (d < 14) return false;
-            return r.next() < Math.exp(-d / 220) + 0.08 * (noise.noise(x / 40 + i, z / 40) > 0.4 ? 1 : 0);
-          },
-          minScale: 0.6 + i * 0.5,
-          maxScale: 3 + i * 2.5,
-          shade: (x, z) => 0.25 + 0.75 * terrain.shadowAt(x, z),
-        }),
-      );
+    // Boulders, thickest near the lookout: broken blocks with worn edges. The few big ones get a finer
+    // mesh, the many small ones would not show it.
+    const soil = lin(P.soil, 0.4);
+    const stoneMat = withSurface(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, { key: 'moon-stone', code: ROCK_DETAIL });
+    [[2, 420, 0.8, 3.4], [3, 220, 2, 6.5], [7, 34, 6, 15]].forEach(([detail, count, lo, hi], i) => {
+      const stones = scatterTrees({
+        atmo,
+        geometry: boulder({ rng, noise, light, stone: soil, stoneDark: soil.map((c) => c * 0.7), detail, squash: 0.72, rough: 0.2, cuts: 8 }),
+        count,
+        rng,
+        area: [-700, 700, -700, 700],
+        heightAt: (x, z) => terrain.heightAt(x, z),
+        accept: (x, z, r) => {
+          const d = Math.hypot(x, z);
+          if (d < (i === 2 ? 45 : 14)) return false;
+          return r.next() < Math.exp(-d / (i === 2 ? 320 : 200)) + 0.08 * (noise.noise(x / 40 + i, z / 40) > 0.4 ? 1 : 0);
+        },
+        minScale: lo,
+        maxScale: hi,
+        shade: (x, z) => 0.25 + 0.75 * terrain.shadowAt(x, z),
+      });
+      stones.material.dispose();
+      stones.material = stoneMat;
+      scene.add(stones);
     });
 
     const side = heading(look + 90);

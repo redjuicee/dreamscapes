@@ -21,8 +21,8 @@ const PALETTES = [
   { name: 'rose', sun: ['#fff4e6', 14], sky: ['#8db2ff', 4.6], rock: '#d8a48e', pale: '#f2d8c8', deep: '#a4666a', sand: '#dcbca8', cool: '#4c5cc0', coolK: 0.42, haze: ['#ffe8d2', 1], air: ['#906080', 0.22], exposure: 1.5, grade: { contrast: 1.1, saturation: 1.0, lift: '#0a0822' } },
 ];
 
-const S0 = -34; // the stretch of canyon that is built, behind the camera to well past the bend
-const S1 = 152;
+const S0 = -16; // the stretch of canyon that is built, from just behind the camera to past the bend
+const S1 = 128;
 const H = 96;
 const LITE = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
 
@@ -92,7 +92,7 @@ export default {
     };
 
     // tables, for the light and for the mesh; rows are spaced closer near the floor
-    const nS = LITE ? 400 : 560;
+    const nS = LITE ? 320 : 440;
     const nY = LITE ? 150 : 200;
     const yAt = (j) => {
       const t = j / nY;
@@ -106,7 +106,17 @@ export default {
     const W = nS + 1;
     const sheets = [-1, 1].map((side) => {
       const X = new Float32Array(W * (nY + 1));
-      for (let j = 0; j <= nY; j++) for (let i = 0; i <= nS; i++) X[j * W + i] = wall(S0 + i * dS, yAt(j), side);
+      // carve every other column, then draw a smooth curve through them
+      for (let j = 0; j <= nY; j++) {
+        const y = yAt(j);
+        const row = j * W;
+        for (let i = 0; i <= nS; i += 2) X[row + i] = wall(S0 + i * dS, y, side);
+        for (let i = 1; i < nS; i += 2) {
+          const a = X[row + i - 1];
+          const b = X[row + i + 1];
+          X[row + i] = (a + b) * 0.5625 - (X[row + Math.max(i - 3, 0)] + X[row + Math.min(i + 3, nS)]) * 0.0625;
+        }
+      }
       // No face may turn too squarely across the canyon, or the mesh would saw along its edge. Each
       // pass can only open the canyon, never close it.
       for (let n = 0; n < 2; n++) {
@@ -146,6 +156,21 @@ export default {
       const u = (x - path(s)) / 7;
       return 0.5 * N(s / 24, x / 16, 11) + 0.22 * N(s / 7, x / 6, 12) + 1.5 * Math.min(u * u * u * u, 2);
     };
+    // The light only needs the walls roughly, but it asks for them millions of times: a second pair of
+    // tables on an even grid saves the square root and shares one lookup between both walls.
+    const mS = 230;
+    const mY = 170;
+    const kS = mS / (S1 - S0);
+    const kY = mY / H;
+    const M = mS + 1;
+    const pair = new Float32Array(M * (mY + 1) * 2);
+    for (let j = 0; j <= mY; j++) {
+      for (let i = 0; i <= mS; i++) {
+        const k = (j * M + i) * 2;
+        pair[k] = sample(sheets[0], S0 + i / kS, j / kY);
+        pair[k + 1] = sample(sheets[1], S0 + i / kS, j / kY);
+      }
+    }
     // march from a point: 0 = reaches the sky, 1 / 2 = hits the left / right wall, 3 = the floor, 4 = off the end
     const hit = { x: 0, y: 0, s: 0 };
     const march = (x, y, s, dx, dy, ds, step) => {
@@ -156,8 +181,20 @@ export default {
         const ps = s + ds * t;
         if (py >= H) return 0;
         if (ps <= S0 || ps >= S1) return 4;
-        const l = sample(sheets[0], ps, py);
-        const r = sample(sheets[1], ps, py);
+        const fi = Math.min((ps - S0) * kS, mS - 1e-3);
+        const fj = py > 0 ? Math.min(py * kY, mY - 1e-3) : 0;
+        const i = fi | 0;
+        const j = fj | 0;
+        const u = fi - i;
+        const v = fj - j;
+        const k = (j * M + i) * 2;
+        const w00 = (1 - u) * (1 - v);
+        const w10 = u * (1 - v);
+        const w01 = (1 - u) * v;
+        const w11 = u * v;
+        const q = k + M * 2;
+        const l = pair[k] * w00 + pair[k + 2] * w10 + pair[q] * w01 + pair[q + 2] * w11;
+        const r = pair[k + 1] * w00 + pair[k + 3] * w10 + pair[q + 1] * w01 + pair[q + 3] * w11;
         if (px < l || px > r || py < 0) {
           hit.x = px;
           hit.y = py;
@@ -173,7 +210,7 @@ export default {
     const seesSun = (x, y, s) => march(x, y, s, L.x, L.y, L.s, 0.6) === 0;
 
     // ------------------------------------------------------------------ bounced light
-    const gS = 84;
+    const gS = 66;
     const gY = 34;
     const gF = 9;
     const wallCount = gS * gY;
@@ -189,7 +226,7 @@ export default {
       const k = (side === 0 ? 1 : -1) / Math.sqrt(1 + ds * ds + dy * dy);
       return [k, -dy * k, -ds * k]; // x, y, s
     };
-    const RAYS = 40;
+    const RAYS = 32;
     const hits = new Int32Array(total * RAYS); // the patch each ray lands on, -1 for sky, -2 for the ends
     const dirs = new Float32Array(total * RAYS * 3);
     const direct = new Float32Array(total);
@@ -259,7 +296,7 @@ export default {
         dirs[m * 3] = dx;
         dirs[m * 3 + 1] = dy;
         dirs[m * 3 + 2] = ds;
-        const kind = march(x, y, s, dx, dy, ds, 0.7);
+        const kind = march(x, y, s, dx, dy, ds, 0.9);
         hits[m] = kind === 0 ? -1 : kind === 4 ? -2 : patchOf(kind);
       }
     }
@@ -275,7 +312,9 @@ export default {
     const E = new Float32Array(total * 3); // light arriving, per patch
     const D = new Float32Array(total * 3); // and roughly where from
     const out = new Float32Array(total * 3);
-    for (let bounce = 0; bounce < 7; bounce++) {
+    const BOUNCES = 6;
+    for (let bounce = 0; bounce < BOUNCES; bounce++) {
+      const last = bounce === BOUNCES - 1;
       for (let p = 0; p < total; p++) {
         const alb = p < wallCount * 2 ? rockGlow : sandGlow;
         for (let k = 0; k < 3; k++) out[p * 3 + k] = alb[k] * (E[p * 3 + k] + sunC[k] * direct[p]);
@@ -293,8 +332,11 @@ export default {
           let cr = 0.12;
           let cg = 0.05;
           let cb = 0.04;
-          if (h === -1) [cr, cg, cb] = skyC;
-          else if (h >= 0) {
+          if (h === -1) {
+            cr = skyC[0];
+            cg = skyC[1];
+            cb = skyC[2];
+          } else if (h >= 0) {
             cr = out[h * 3];
             cg = out[h * 3 + 1];
             cb = out[h * 3 + 2];
@@ -302,6 +344,7 @@ export default {
           r += cr;
           g += cg;
           b += cb;
+          if (!last) continue; // only the last round needs to know where the light comes from
           const lum = cr * 0.3 + cg * 0.6 + cb * 0.1;
           dx += dirs[m * 3] * lum;
           dy += dirs[m * 3 + 1] * lum;
@@ -310,6 +353,7 @@ export default {
         E[p * 3] = r / RAYS;
         E[p * 3 + 1] = g / RAYS;
         E[p * 3 + 2] = b / RAYS;
+        if (!last) continue;
         const lum = Math.max(r * 0.3 + g * 0.6 + b * 0.1, 1e-4);
         D[p * 3] = dx / lum;
         D[p * 3 + 1] = dy / lum;
@@ -359,7 +403,7 @@ export default {
       blur(A, wallCount, gS, gY);
       blur(A, wallCount * 2, gS, gF);
     }
-    const gather = (A, base, fi, fj, b, to, o) => {
+    const gather = (base, fi, fj, b, toE, toD, o) => {
       fi = clamp(fi, 0, gS - 1.001);
       fj = clamp(fj, 0, b - 1.001);
       const i = fi | 0;
@@ -367,8 +411,14 @@ export default {
       const u = fi - i;
       const v = fj - j;
       const k = (base + i * b + j) * 3;
+      const w00 = (1 - u) * (1 - v);
+      const w10 = u * (1 - v);
+      const w01 = (1 - u) * v;
+      const w11 = u * v;
+      const q = k + b * 3;
       for (let c = 0; c < 3; c++) {
-        to[o + c] = (A[k + c] * (1 - u) + A[k + b * 3 + c] * u) * (1 - v) + (A[k + 3 + c] * (1 - u) + A[k + b * 3 + 3 + c] * u) * v;
+        toE[o + c] = E[k + c] * w00 + E[q + c] * w10 + E[k + 3 + c] * w01 + E[q + 3 + c] * w11;
+        toD[o + c] = D[k + c] * w00 + D[q + c] * w10 + D[k + 3 + c] * w01 + D[q + 3 + c] * w11;
       }
     };
 
@@ -536,18 +586,27 @@ export default {
           float l2 = dsNoise(vec2(b * 1.5, 9.1));
           float l3 = dsNoise(vec2(b * 5.2, vP.z * 0.05 + 1.3));
           vec3 alb = mix(uRock, uPale, smoothstep(0.5, 0.85, l1) * 0.7);
-          alb = mix(alb, uDeep, smoothstep(0.55, 0.9, l2) * 0.45 * mid + smoothstep(0.62, 0.2, l1) * 0.22);
-          float line = smoothstep(0.16, 0.02, abs(l3 - 0.5)) * dsNoise(vec2(vP.z * 0.13 + b * 0.3, b * 0.8));
+          alb = mix(alb, uDeep, smoothstep(0.55, 0.9, l2) * 0.45 * mid + (1.0 - smoothstep(0.2, 0.62, l1)) * 0.22);
+          float line = (1.0 - smoothstep(0.02, 0.16, abs(l3 - 0.5))) * dsNoise(vec2(vP.z * 0.13 + b * 0.3, b * 0.8));
           alb *= 1.0 + ((l3 - 0.5) * 0.42 - 0.38 * line) * fine;
           // grain and the odd dark streak where water has run
-          float grain = dsNoise3(vP * 5.5);
-          alb *= 1.0 + (grain - 0.5) * 0.24 * (1.0 - smoothstep(0.05, 0.3, px));
+          float grain = dsNoise3(vP * vec3(4.0, 9.0, 4.0));
+          alb *= 1.0 + (grain - 0.5) * 0.12 * (1.0 - smoothstep(0.05, 0.25, px));
           float stain = smoothstep(0.62, 0.85, dsNoise(vec2(vP.z * 0.35 + vP.x * 0.2, vP.y * 0.03)));
           alb *= 1.0 - 0.28 * stain * smoothstep(6.0, 30.0, vP.y);
+          // close to, each bed is made of laminae a finger thick
+          float close = 1.0 - smoothstep(0.02, 0.09, px);
+          float l4 = dsNoise(vec2(b * 19.0 + l2 * 3.0, vP.z * 0.16));
+          alb *= 1.0 + ((l4 - 0.5) * 0.34 + (dsNoise3(vP * vec3(17.0, 23.0, 17.0)) - 0.5) * 0.2) * close;
+          // and the floods have left shallow scallops, longer than they are tall
+          vec2 sq = vec2(vP.z * 0.42 + b * 0.16, b * 0.5 + vP.x * 0.2);
+          float s0 = dsNoise(sq);
+          vec2 sg = vec2(dsNoise(sq + vec2(0.12, 0.0)) - s0, dsNoise(sq + vec2(0.0, 0.12)) - s0) / 0.12 * (1.0 - smoothstep(0.15, 0.7, px));
+          alb *= 0.9 + 0.2 * s0;
           // the beds stand proud or wear back a little, which tilts the surface up and down
           float e = 0.12;
           float slope = (dsNoise(vec2((b + e) * 1.5, 9.1)) - l2) / e * 0.24 * mid + (dsNoise(vec2((b + e) * 5.2, vP.z * 0.05 + 1.3)) - l3) / e * 0.09 * fine;
-          vec3 m = normalize(n + vec3(0.0, 1.0, 0.0) * slope + vec3(1e-5));
+          vec3 m = normalize(n + vec3(0.0, slope - sg.y * 0.2, -sg.x * 0.3) + vec3(1e-5));
           vec3 glow = max(vLight, 0.0);
           glow *= 0.82 * pow(max(dot(glow, vec3(0.3, 0.6, 0.1)), 1e-3), -0.24); // eyes adapt: lift the depths a little
           vec3 light = glow * max(1.0 + dot(m - n, vFrom) * 1.5, 0.15);
@@ -572,6 +631,7 @@ export default {
         const jm = Math.max(j - 1, 0);
         const jp = Math.min(j + 1, nY);
         const hy = yAt(jp) - yAt(jm);
+        const gj = gjAt(y);
         for (let i = 0; i <= nS; i++) {
           const k = j * W + i;
           const s = S0 + i * dS;
@@ -584,18 +644,24 @@ export default {
           const nx = q;
           const ny = -gy * q;
           const ns = -gs * q;
-          pos.set([x, y, -s], k * 3);
-          nor.set([nx, ny, -ns], k * 3);
-          gather(E, side * wallCount, giAt(s), gjAt(y), gY, lig, k * 3);
-          gather(D, side * wallCount, giAt(s), gjAt(y), gY, fro, k * 3);
+          pos[k * 3] = x;
+          pos[k * 3 + 1] = y;
+          pos[k * 3 + 2] = -s;
+          nor[k * 3] = nx;
+          nor[k * 3 + 1] = ny;
+          nor[k * 3 + 2] = -ns;
+          gather(side * wallCount, giAt(s), gj, gY, lig, fro, k * 3);
           fro[k * 3 + 2] *= -1; // s runs against z
           // hollows that the coarse patches can't see: darker where the wall curves inwards
           const curl = (X[j * W + Math.min(i + 6, nS)] + X[j * W + Math.max(i - 6, 0)] + X[Math.min(j + 6, nY) * W + i] + X[Math.max(j - 6, 0) * W + i]) / 4 - x;
           const ao = clamp(1 - (side === 0 ? 1 : -1) * curl * 0.42, 0.45, 1.3);
           for (let c = 0; c < 3; c++) lig[k * 3 + c] *= ao;
-          sun[k] = nx * L.x + ny * L.y + ns * L.s > 0 && y > -0.5 && seesSun(x + nx * 0.3, y + ny * 0.3, s + ns * 0.3) ? 1 : 0;
+          // one point in four asks for the sun; the rest go by their neighbours, which also softens its edge
+          if (!(i & 1) && !(j & 1)) sun[k] = nx * L.x + ny * L.y + ns * L.s > 0 && y > -0.5 && seesSun(x + nx * 0.3, y + ny * 0.3, s + ns * 0.3) ? 1 : 0;
         }
       }
+      for (let j = 0; j <= nY; j += 2) for (let i = 1; i < nS; i += 2) sun[j * W + i] = (sun[j * W + i - 1] + sun[j * W + i + 1]) / 2;
+      for (let j = 1; j < nY; j += 2) for (let i = 0; i <= nS; i++) sun[j * W + i] = (sun[(j - 1) * W + i] + sun[(j + 1) * W + i]) / 2;
       const index = new Uint32Array(nS * nY * 6);
       let p = 0;
       for (let j = 0; j < nY; j++) {
@@ -628,7 +694,7 @@ export default {
     scene.add(makeWall(0), makeWall(1));
 
     // the sandy floor, tucked into the foot of each wall
-    const fS = 480;
+    const fS = 380;
     const fX = 56;
     {
       const count = (fS + 1) * (fX + 1);
@@ -636,38 +702,61 @@ export default {
       const nor = new Float32Array(count * 3);
       const lig = new Float32Array(count * 3);
       const fro = new Float32Array(count * 3);
-      const sun = new Float32Array(count);
+      const lit = new Float32Array(count);
+      const F = fX + 1;
       for (let i = 0; i <= fS; i++) {
         const s = S0 + (i / fS) * (S1 - S0);
         const l = sample(sheets[0], s, 0.6) - 1.2;
         const r = sample(sheets[1], s, 0.6) + 1.2;
         for (let j = 0; j <= fX; j++) {
-          const k = i * (fX + 1) + j;
+          const k = i * F + j;
           const x = lerp(l, r, j / fX);
           const y = floorAt(x, s);
-          const e = 0.3;
-          const gx = (floorAt(x + e, s) - floorAt(x - e, s)) / (2 * e);
-          const gs = (floorAt(x, s + e) - floorAt(x, s - e)) / (2 * e);
-          const q = 1 / Math.sqrt(1 + gx * gx + gs * gs);
-          pos.set([x, y, -s], k * 3);
-          nor.set([-gx * q, q, gs * q], k * 3);
-          gather(E, wallCount * 2, giAt(s), (j / fX) * gF - 0.5, gF, lig, k * 3);
-          gather(D, wallCount * 2, giAt(s), (j / fX) * gF - 0.5, gF, fro, k * 3);
+          pos[k * 3] = x;
+          pos[k * 3 + 1] = y;
+          pos[k * 3 + 2] = -s;
+          gather(wallCount * 2, giAt(s), (j / fX) * gF - 0.5, gF, lig, fro, k * 3);
           fro[k * 3 + 2] *= -1;
           const edge = Math.min(x - l, r - x) - 1.2;
           const ao = 0.3 + 0.7 * smoothstep(-0.8, 4, edge);
           for (let c = 0; c < 3; c++) lig[k * 3 + c] *= ao * 1.9; // the sand is paler than the patches allow for
-          if (edge > 0) {
-            // the sun is a disc, not a point: soften the rim of the bright patch
-            for (const [a, b] of [[0, 0], [0.3, 0.1], [-0.3, -0.1], [-0.1, 0.3], [0.1, -0.3]]) if (seesSun(x + a, y + 0.15, s + b)) sun[k] += 0.2;
-          }
+          if (edge > 0 && seesSun(x, y + 0.15, s)) lit[k] = 1;
         }
       }
-      const index = [];
-      for (let i = 0; i < fS; i++) {
+      // the sun is a disc, not a point: soften the rim of the bright patch
+      const sun = new Float32Array(count);
+      for (let i = 1; i < fS; i++) {
+        for (let j = 1; j < fX; j++) {
+          const k = i * F + j;
+          sun[k] = (lit[k] * 2 + lit[k - 1] + lit[k + 1] + lit[k - F] + lit[k + F] + 0.5 * (lit[k - F - 1] + lit[k - F + 1] + lit[k + F - 1] + lit[k + F + 1])) / 8;
+        }
+      }
+      // the lie of the sand, read off its own grid (each row of points runs straight across)
+      for (let i = 0; i <= fS; i++) {
+        for (let j = 0; j <= fX; j++) {
+          const k = i * F + j;
+          const a = k - (j > 0 ? 1 : 0);
+          const b = k + (j < fX ? 1 : 0);
+          const c = k - (i > 0 ? F : 0);
+          const d = k + (i < fS ? F : 0);
+          const gx = (pos[b * 3 + 1] - pos[a * 3 + 1]) / Math.max(pos[b * 3] - pos[a * 3], 1e-3);
+          const gs = (pos[d * 3 + 1] - pos[c * 3 + 1] - gx * (pos[d * 3] - pos[c * 3])) / Math.max(pos[c * 3 + 2] - pos[d * 3 + 2], 1e-3);
+          const q = 1 / Math.sqrt(1 + gx * gx + gs * gs);
+          nor[k * 3] = -gx * q;
+          nor[k * 3 + 1] = q;
+          nor[k * 3 + 2] = gs * q;
+        }
+      }
+      const index = new Uint32Array(fS * fX * 6);
+      for (let i = 0, p = 0; i < fS; i++) {
         for (let j = 0; j < fX; j++) {
-          const a = i * (fX + 1) + j;
-          index.push(a, a + 1, a + fX + 1, a + 1, a + fX + 2, a + fX + 1);
+          const a = i * F + j;
+          index[p++] = a;
+          index[p++] = a + 1;
+          index[p++] = a + F;
+          index[p++] = a + 1;
+          index[p++] = a + F + 1;
+          index[p++] = a + F;
         }
       }
       const floorMat = new THREE.ShaderMaterial({
@@ -691,7 +780,7 @@ export default {
             vec2 p = vP.xz;
             float e = 0.08;
             float h = ripple(p);
-            vec2 g = vec2(ripple(p + vec2(e, 0.0)) - h, ripple(p + vec2(0.0, e)) - h) / e * 0.34 * fade;
+            vec2 g = vec2(ripple(p + vec2(e, 0.0)) - h, ripple(p + vec2(0.0, e)) - h) / e * 0.55 * fade;
             float bumps = 1.0 - smoothstep(0.08, 0.5, px);
             float c0 = dsNoise(p * 2.3);
             g += vec2(dsNoise(p * 2.3 + vec2(0.2, 0.0)) - c0, dsNoise(p * 2.3 + vec2(0.0, 0.2)) - c0) * 0.7 * bumps;
@@ -702,14 +791,14 @@ export default {
             vec3 glow = max(vLight, 0.0);
           glow *= 0.82 * pow(max(dot(glow, vec3(0.3, 0.6, 0.1)), 1e-3), -0.24); // eyes adapt: lift the depths a little
           vec3 light = glow * max(1.0 + dot(m - n, vFrom) * 1.6, 0.15) * (0.82 + 0.18 * h);
-            light += uSunC * 0.25 * clamp(vSun, 0.0, 1.0) * max(dot(m, uSunDir), 0.0);
+            light += uSunC * 0.13 * (0.62 + 0.6 * h) * clamp(vSun, 0.0, 1.0) * max(dot(m, uSunDir), 0.0);
             vec3 col = max(alb, 0.0) * light;
             float dim = 1.0 / (1.0 + 4.0 * dot(glow, vec3(0.33)));
             col += uCool * dim * (0.35 + 0.65 * alb);
             gl_FragColor = vec4(throughAir(col, vP), 1.0);
           }`,
       });
-      scene.add(meshOf(pos, nor, lig, fro, sun, new Uint32Array(index), floorMat));
+      scene.add(meshOf(pos, nor, lig, fro, sun, index, floorMat));
     }
 
     // free the block of lit air with the rest of the scene
@@ -764,11 +853,14 @@ export default {
           void main() {
             // falling sand speeds up on the way down, so the streaks stretch
             float down = sqrt(max(1.0 - vQ.y, 0.0));
-            float n = dsNoise(vec2(vQ.x * 16.0, down * 16.0 - uTime * 2.6)) * 0.6 + dsNoise(vec2(vQ.x * 34.0 + 9.0, down * 30.0 - uTime * 4.4)) * 0.4;
-            float across = 1.0 - smoothstep(0.12, 0.5, abs(vQ.x + 0.12 * (dsNoise(vec2(down * 3.0 - uTime * 0.5, 2.0)) - 0.5)));
-            float a = across * smoothstep(0.22, 0.7, n) * (0.45 + 0.55 * vQ.y) * smoothstep(0.0, 0.04, 1.0 - vQ.y);
+            float x = vQ.x + 0.1 * (dsNoise(vec2(down * 3.0 - uTime * 0.5, 2.0)) - 0.5);
+            // threads that part and join as they drop, and in them the glint of single grains
+            float thread = dsNoise(vec2(x * 13.0 + 2.2 * dsNoise(vec2(down * 4.0 - uTime * 0.8, 5.0)), down * 5.0 - uTime * 1.5));
+            float grain = dsNoise(vec2(x * 46.0, down * 58.0 - uTime * 9.0)) * dsNoise(vec2(x * 31.0 + 4.0, down * 34.0 - uTime * 6.0));
+            float across = 1.0 - smoothstep(0.02, 0.34 + 0.16 * down, abs(x));
+            float a = across * across * (0.25 + 0.55 * smoothstep(0.25, 0.8, thread) + 0.9 * smoothstep(0.2, 0.6, grain)) * smoothstep(0.0, 0.05, 1.0 - vQ.y) * smoothstep(0.0, 0.05, vQ.y);
             float lit = litAir(vP + vec3(0.0, 0.5, 0.0));
-            gl_FragColor = vec4(uSand * (vec3(1.0, 0.72, 0.5) * 0.55 + uSunC * lit * 0.22), a * 0.75);
+            gl_FragColor = vec4(uSand * (vec3(1.0, 0.72, 0.5) * 0.6 + uSunC * lit * 0.12), min(a, 1.0) * 0.55);
           }`,
         transparent: true,
         depthWrite: false,
@@ -783,22 +875,21 @@ export default {
     // A few flood-worn stones half sunk in the sand.
     {
       const parts = [];
-      const add = (g, light, from, tint) => {
+      const add = (g, light, from, tint, lit) => {
         const f = g.index ? g.toNonIndexed() : g;
         const n = f.attributes.position.count;
         const fill = (v) => new Float32Array(n * 3).map((_, i) => v[i % 3]);
         f.setAttribute('aLight', new THREE.BufferAttribute(fill(light), 3));
         f.setAttribute('aFrom', new THREE.BufferAttribute(fill(from), 3));
         f.setAttribute('aTint', new THREE.BufferAttribute(fill(tint), 3));
-        const sun = new Float32Array(n);
-        const q = f.attributes.position;
-        for (let i = 0; i < n; i++) sun[i] = seesSun(q.getX(i), q.getY(i) + 0.4, -q.getZ(i)) ? 1 : 0;
+        const sun = new Float32Array(n).fill(lit);
         f.setAttribute('aSun', new THREE.BufferAttribute(sun, 1));
         f.deleteAttribute('uv');
         parts.push(f);
       };
       const light = [0, 0, 0];
       const from = [0, 0, 0];
+      const ball = new THREE.IcosahedronGeometry(1, 3);
       for (let i = 0; i < 34; i++) {
         const s = i < 12 ? rng.range(20, 46) : rng.range(14, 74);
         const l = sample(sheets[0], s, 0.6);
@@ -807,28 +898,28 @@ export default {
         const f = rng.next() < 0.5 ? edge : 1 - edge;
         const x = lerp(l, r, f);
         const size = 0.12 + 0.6 * rng.next() ** 3;
-        const g = new THREE.IcosahedronGeometry(size, 3);
+        const g = ball.clone();
         const q = g.attributes.position;
         const sx = rng.range(0.8, 1.5);
         const sz = rng.range(0.7, 1.2);
         const turnY = rng.range(0, 3);
         for (let k = 0; k < q.count; k++) {
-          const bump = 1 + 0.2 * noise.noise3d(q.getX(k) / size + i * 7, q.getY(k) / size, q.getZ(k) / size);
+          const bump = size * (1 + 0.2 * noise.noise3d(q.getX(k) + i * 7, q.getY(k), q.getZ(k)));
           q.setXYZ(k, q.getX(k) * bump * sx, q.getY(k) * bump * 0.62, q.getZ(k) * bump * sz);
         }
         g.rotateY(turnY);
         // smooth normals from the shape itself
         const nn = g.attributes.normal;
         for (let k = 0; k < q.count; k++) {
-          const v = new THREE.Vector3(q.getX(k), q.getY(k) * 2, q.getZ(k)).normalize();
-          nn.setXYZ(k, v.x, v.y, v.z);
+          const l = Math.hypot(q.getX(k), q.getY(k) * 2, q.getZ(k)) || 1;
+          nn.setXYZ(k, q.getX(k) / l, (q.getY(k) * 2) / l, q.getZ(k) / l);
         }
         g.translate(x, floorAt(x, s) + size * 0.12, -s);
-        gather(E, wallCount * 2, giAt(s), f * gF - 0.5, gF, light, 0);
-        gather(D, wallCount * 2, giAt(s), f * gF - 0.5, gF, from, 0);
+        gather(wallCount * 2, giAt(s), f * gF - 0.5, gF, light, from, 0);
         const v = rng.range(0.75, 1.1);
-        add(g, light.map((c) => c * 0.95), [from[0], from[1], -from[2]], [rock[0] * v, rock[1] * v, rock[2] * v * 1.1]);
+        add(g, light.map((c) => c * 0.95), [from[0], from[1], -from[2]], [rock[0] * v, rock[1] * v, rock[2] * v * 1.1], seesSun(x, floorAt(x, s) + size * 0.8 + 0.3, s) ? 1 : 0);
       }
+      ball.dispose();
       const g = mergeGeometries(parts);
       parts.forEach((f) => f.dispose());
       const m = new THREE.ShaderMaterial({

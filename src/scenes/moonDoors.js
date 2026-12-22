@@ -31,13 +31,13 @@ const PALETTES = [
 
 // What lies beyond a doorway: the colour of its daylight, how high its sun stands, and what blows out.
 const WORLDS = {
-  meadow: { id: 0, sun: ['#fff0c0', 2.7], el: [27, 33], drift: ['#fff4b8', 0.9], fall: 0.25 },
-  sea: { id: 1, sun: ['#ff8848', 3.1], el: [15, 19], drift: ['#ffb070', 0.8], fall: 0.1, show: 0.4 },
-  snow: { id: 2, sun: ['#ffc8cc', 2.4], el: [23, 29], drift: ['#f4f8ff', 1.4], fall: 0.9, show: 0.8 },
-  autumn: { id: 3, sun: ['#ffae38', 2.9], el: [24, 30], drift: ['#ff8a28', 1.3], fall: 1.0, show: 0.55 },
-  stars: { id: 4, sun: ['#9a74ff', 2.6], el: [24, 32], drift: ['#c8b4ff', 1.6], fall: -0.3, show: 0.6 },
-  blossom: { id: 5, sun: ['#ffb4cc', 2.6], el: [25, 31], drift: ['#ff9cc0', 1.3], fall: 0.7 },
-  lagoon: { id: 6, sun: ['#48e4dc', 2.4], el: [30, 38], drift: ['#a4fff4', 1.2], fall: -0.6 },
+  meadow: { sun: ['#fff0c0', 2.7], el: [27, 33], drift: ['#fff4b8', 0.9], fall: 0.25 },
+  sea: { sun: ['#ff8848', 3.1], el: [15, 19], drift: ['#ffb070', 0.8], fall: 0.1, show: 0.4 },
+  snow: { sun: ['#ffc8cc', 2.4], el: [23, 29], drift: ['#f4f8ff', 1.4], fall: 0.9, show: 0.8 },
+  autumn: { sun: ['#ffae38', 2.9], el: [24, 30], drift: ['#ff8a28', 1.3], fall: 1.0, show: 0.55 },
+  stars: { sun: ['#9a74ff', 2.6], el: [24, 32], drift: ['#c8b4ff', 1.6], fall: -0.3, show: 0.6 },
+  blossom: { sun: ['#ffb4cc', 2.6], el: [25, 31], drift: ['#ff9cc0', 1.3], fall: 0.7 },
+  lagoon: { sun: ['#48e4dc', 2.4], el: [30, 38], drift: ['#a4fff4', 1.2], fall: -0.6 },
 };
 
 const siteGlsl = (doors) => NOISE_GLSL + ATMO_GLSL + beamsGlsl(doors) + /* glsl */ `
@@ -205,8 +205,9 @@ void main() {
 
 // The other side of a doorway, drawn from the line of sight alone. x runs across the opening, y up
 // from the sill and z away from us; a layer at depth D shifts against the frame as we move.
-const PORTAL_FS = /* glsl */ `
-uniform float uWorld;
+// Each door gets a shader with its own place in it and nothing else: one shader holding all seven
+// took a graphics driver over four seconds to build, seven small ones are built side by side.
+const PORTAL_HEAD = /* glsl */ `
 uniform float uSeed;
 uniform vec3 uSunL;
 uniform vec3 uSunC;
@@ -237,8 +238,11 @@ vec3 sunIn(vec3 rd, float tight) {
   return uSunC * (0.12 * pow(s, tight) + 0.3 * pow(s, tight * 16.0) + 3.0 * smoothstep(0.9992, 0.9995, s));
 }
 vec2 at(vec3 q, vec3 rd, float D) { return q.xy + rd.xy / rd.z * D; }
+`;
 
-vec3 meadow(vec3 q, vec3 rd) {
+const VIEWS = {
+  meadow: /* glsl */ `
+vec3 beyond(vec3 q, vec3 rd) {
   vec3 col = cloudy(rd, vec3(0.42, 0.68, 0.92), vec3(0.06, 0.24, 0.72), vec3(1.05, 1.02, 0.98), 0.5) + sunIn(rd, 14.0) * 0.6;
   vec2 p = at(q, rd, 900.0);
   col = mix(vec3(0.30, 0.46, 0.62), col, smoothstep(-2.0, 2.0, p.y - 130.0 * roll(p.x * 0.004, uSeed) - 20.0));
@@ -246,7 +250,7 @@ vec3 meadow(vec3 q, vec3 rd) {
   float h = 44.0 * roll(p.x * 0.011, uSeed + 3.0) - 6.0;
   if (p.y < h + 5.0) {
     // fields, hedges and round trees, sunlit from above
-    float wood = smoothstep(0.52, 0.6, dsNoise(p * vec2(0.05, 0.16) + 3.0) * 0.8 + dsNoise(p * 0.5) * 0.25);
+    float wood = smoothstep(0.52, 0.58, dsNoise(p * vec2(0.05, 0.16) + 3.0) * 0.76 + dsNoise(p * 0.5) * 0.17 + dsNoise(p * vec2(1.3, 1.7)) * 0.12);
     vec3 field = mix(vec3(0.24, 0.44, 0.12), vec3(0.52, 0.56, 0.16), step(0.55, dsHash12(floor(p * vec2(0.035, 0.12) + 9.0))));
     field = mix(field * (0.8 + 0.4 * dsNoise(p * vec2(0.3, 1.2))), vec3(0.05, 0.17, 0.06) * (0.5 + 1.3 * dsNoise(p * vec2(0.6, 0.9) + 5.0)), wood);
     field = mix(field, vec3(0.36, 0.54, 0.62), 0.24);
@@ -264,14 +268,27 @@ vec3 meadow(vec3 q, vec3 rd) {
       vec2 c = floor(g * 1.6);
       float f = dsHash12(c + uSeed);
       float dotty = smoothstep(0.34, 0.2, length(fract(g * 1.6) - 0.5)) * step(0.72, f) * (1.0 - smoothstep(20.0, 60.0, t));
-      grass = mix(grass, f > 0.9 ? vec3(1.2, 0.9, 0.2) : f > 0.81 ? vec3(1.1, 1.05, 0.95) : vec3(0.95, 0.2, 0.16), dotty);
+      // a path worn through it, wandering off towards the hills
+      float way = g.x - 2.6 * sin(g.y * 0.11 + uSeed) * smoothstep(0.0, 26.0, g.y);
+      float path = 1.0 - smoothstep(0.55, 1.05, abs(way) + (dsNoise(g * 1.7) - 0.5) * 0.7);
+      grass = mix(grass, f > 0.9 ? vec3(1.2, 0.9, 0.2) : f > 0.81 ? vec3(1.1, 1.05, 0.95) : vec3(0.95, 0.2, 0.16), dotty * (1.0 - path));
+      grass = mix(grass, vec3(0.74, 0.58, 0.36) * (0.7 + 0.5 * dsNoise(g * vec2(5.0, 3.0))), path * 0.85);
       col = mix(grass, col, smoothstep(50.0, 90.0, t * rd.z) * 0.75);
     }
   }
-  return col;
+  // one old tree standing in it
+  p = at(q, rd, 52.0) - vec2(uSunL.x > 0.0 ? -8.0 : 8.0, 0.0);
+  vec2 k = (p - vec2(0.0, 8.4)) * vec2(0.82, 1.0);
+  float puff = length(k) + (dsNoise(p * 0.8 + 3.0) - 0.5) * 2.8 + (dsNoise(p * 2.6) - 0.5) * 1.3;
+  float shade = 1.0 - smoothstep(0.5, 1.0, length((p - vec2(0.0, -0.1)) * vec2(0.17, 1.3)));
+  col *= 1.0 - 0.5 * shade * step(p.y, 1.0);
+  col = mix(col, vec3(0.15, 0.10, 0.06), (1.0 - smoothstep(0.30, 0.42, abs(p.x) - 0.16 * max(1.5 - p.y, 0.0))) * step(-0.3, p.y) * step(p.y, 7.0));
+  vec3 leaf = mix(vec3(0.04, 0.15, 0.05), vec3(0.36, 0.56, 0.12), clamp(0.42 + dot(k, vec2(uSunL.x > 0.0 ? 0.07 : -0.07, 0.11)) + (dsNoise(p * 1.7 + 9.0) - 0.5) * 0.9 + (dsNoise(p * 6.0) - 0.5) * 0.6, 0.0, 1.0));
+  return mix(col, leaf, 1.0 - smoothstep(4.2, 4.5, puff));
 }
-
-vec3 sea(vec3 q, vec3 rd) {
+`,
+  sea: /* glsl */ `
+vec3 beyond(vec3 q, vec3 rd) {
   vec3 r = rd;
   bool water = rd.y < 0.0;
   float z = 0.0;
@@ -292,26 +309,27 @@ vec3 sea(vec3 q, vec3 rd) {
   if (water) col = col * 0.62 * mix(vec3(0.75, 0.8, 1.0), vec3(1.0), z);
   return col;
 }
-
-vec3 snowland(vec3 q, vec3 rd) {
+`,
+  snow: /* glsl */ `
+vec3 beyond(vec3 q, vec3 rd) {
   vec3 col = cloudy(rd, vec3(0.95, 0.56, 0.54), vec3(0.16, 0.24, 0.58), vec3(1.1, 0.8, 0.8), 0.55) + sunIn(rd, 9.0);
   for (int i = 0; i < 3; i++) {
     float f = float(i);
-    vec2 p = at(q, rd, 1100.0 - 350.0 * f);
-    float k = 0.013 + 0.007 * f;
-    float base = 12.0 - 9.0 * f;
-    float tall = 125.0 - 42.0 * f;
+    vec2 p = at(q, rd, 1400.0 - 420.0 * f);
+    float k = 0.0046 + 0.0036 * f;
+    float base = 10.0 - 12.0 * f;
+    float tall = 400.0 - 150.0 * f;
     float r0 = ridge(p.x * k + uSeed, f * 7.0);
     float h = base + tall * r0 * r0;
     if (p.y < h + 1.0) {
       // spurs run down from the crest: one side takes the sun, the other stays blue
       float down = (h - p.y) / tall;
-      float x = p.x * k + (dsNoise(vec2(p.x * k * 5.0, down * 5.0 + f)) - 0.5) * 0.35;
+      float x = p.x * k + (dsNoise(vec2(p.x * k * 7.0, down * 9.0 + f)) - 0.5) * 0.12 + (dsNoise(vec2(p.x * k * 23.0, down * 26.0 + f)) - 0.5) * 0.04;
       float slope = ridge(x + 0.03, uSeed + f * 7.0 + down * 1.2) - ridge(x - 0.03, uSeed + f * 7.0 + down * 1.2);
       float lit = smoothstep(-0.05, 0.09, slope * (uSunL.x > 0.0 ? -1.0 : 1.0));
-      vec3 snow = mix(vec3(0.15, 0.23, 0.52), vec3(1.15, 0.70, 0.60), lit);
-      snow = mix(snow, vec3(0.13, 0.11, 0.18), smoothstep(0.62, 0.7, dsNoise(vec2(x * 16.0, p.y * 0.16))) * 0.55);
-      snow = mix(snow, vec3(0.70, 0.48, 0.60), clamp(0.40 - 0.14 * f + 0.45 * smoothstep(0.35, 1.0, down), 0.0, 1.0));
+      vec3 snow = mix(vec3(0.12, 0.20, 0.50), vec3(1.15, 0.66, 0.54), lit);
+      snow = mix(snow, vec3(0.13, 0.11, 0.18), smoothstep(0.58, 0.72, dsNoise(vec2(x * 18.0, down * 14.0))) * 0.55);
+      snow = mix(snow, vec3(0.70, 0.48, 0.60), clamp(0.32 - 0.12 * f + 0.5 * smoothstep(0.35, 1.0, down), 0.0, 1.0));
       col = mix(snow, col, smoothstep(-0.6, 0.6, p.y - h));
     }
   }
@@ -321,20 +339,36 @@ vec3 snowland(vec3 q, vec3 rd) {
     vec3 snow = mix(vec3(0.30, 0.38, 0.70), vec3(1.0, 0.74, 0.74), dsNoise(g * vec2(0.12, 0.28)) * 0.7 + 0.3 * dsNoise(g * 0.9));
     col = mix(snow, col, smoothstep(60.0, 260.0, t));
   }
+  // firs with snow on their shoulders
+  for (int i = 1; i >= 0; i--) {
+    float f = float(i);
+    vec2 p = at(q, rd, 34.0 + 34.0 * f);
+    float w = 6.5 + 1.5 * f;
+    float id = floor(p.x / w + uSeed + f * 0.4);
+    float x = (fract(p.x / w + uSeed + f * 0.4) - 0.5) * w + (dsHash12(vec2(id, f + 3.0)) - 0.5) * 2.4;
+    float h = (4.5 + 5.0 * dsHash12(vec2(id, f + 8.0))) * step(0.42, dsHash12(vec2(id, f + 1.0)));
+    float up = h > 0.0 ? clamp((h - p.y) / h, 0.0, 1.0) : 0.0;
+    float tier = fract(up * 6.0);
+    float wide = h * 0.27 * up * (0.62 + 0.38 * tier) + (dsNoise(p * 5.0) - 0.5) * 0.22;
+    float fir = smoothstep(0.0, 0.09 + 0.05 * f, wide - abs(x)) * step(-0.35, p.y) * step(p.y, h);
+    vec3 needles = mix(vec3(0.05, 0.10, 0.17), vec3(1.0, 0.84, 0.88), smoothstep(0.45, 0.05, tier + (dsNoise(p * 3.0) - 0.5) * 0.7) * 0.8);
+    col = mix(col, mix(needles, vec3(0.50, 0.46, 0.70), 0.04 + 0.16 * f), fir);
+  }
   return col;
 }
-
-vec3 autumn(vec3 q, vec3 rd) {
-  vec3 col = mix(vec3(1.25, 0.82, 0.34), vec3(0.95, 0.66, 0.36), smoothstep(0.0, 0.6, rd.y)) + sunIn(rd, 6.0);
+`,
+  autumn: /* glsl */ `
+vec3 beyond(vec3 q, vec3 rd) {
+  vec3 col = mix(vec3(1.15, 0.72, 0.27), vec3(0.82, 0.52, 0.26), smoothstep(0.0, 0.6, rd.y)) + sunIn(rd, 6.0);
   for (int i = 4; i >= 0; i--) {
     float f = float(i);
     float D = 6.0 + 9.0 * f * (1.0 + 0.3 * f);
     vec2 p = at(q, rd, D);
-    vec3 air = mix(vec3(0.0), vec3(1.0, 0.64, 0.24), 0.16 + 0.16 * f);
+    vec3 air = vec3(1.0, 0.60, 0.21) * (0.03 + 0.16 * f);
     float top = 9.0 + 3.5 * f;
     // leaves overhead
-    float l = dsNoise(p * 0.55 + f * 9.0 + uSeed) * 0.6 + dsNoise(p * 1.9 + f * 3.0) * 0.4;
-    float leafy = smoothstep(0.62, 0.70, l + smoothstep(top * 0.4, top * 1.3, p.y) * 0.45 - 0.12);
+    float l = dsNoise(p * 0.55 + f * 9.0 + uSeed) * 0.56 + dsNoise(p * 1.9 + f * 3.0) * 0.28 + dsNoise(p * 7.0 + f * 5.0) * 0.16;
+    float leafy = smoothstep(0.62, 0.65 + 0.01 * f, l + smoothstep(top * 0.4, top * 1.3, p.y) * 0.45 - 0.12);
     // trunks
     float cell = 3.6 + 0.5 * f;
     float id = floor(p.x / cell + uSeed);
@@ -343,16 +377,17 @@ vec3 autumn(vec3 q, vec3 rd) {
     float trunk = 1.0 - smoothstep(wide - 0.05, wide + 0.02 + 0.01 * f, abs(x));
     vec3 bark = mix(vec3(0.10, 0.055, 0.035), vec3(0.62, 0.34, 0.12), smoothstep(0.0, wide, x) * 0.7);
     col = mix(col, bark * (1.0 - 0.13 * f) + air, trunk * 0.96);
-    vec3 leaf = mix(vec3(0.85, 0.16, 0.05), vec3(1.25, 0.66, 0.10), dsNoise(p * 1.3 + f * 5.0));
-    col = mix(col, leaf * (0.65 + 0.5 * dsNoise(p * 4.0)) * (1.0 - 0.08 * f) + air * 0.6, leafy);
+    vec3 leaf = mix(vec3(0.78, 0.12, 0.03), vec3(1.25, 0.62, 0.08), clamp(dsNoise(p * 1.3 + f * 5.0) * 1.3 - 0.15 + (dsNoise(p * 11.0) - 0.5) * 0.5, 0.0, 1.0));
+    col = mix(col, leaf * (0.45 + 0.8 * dsNoise(p * 4.0)) * (1.0 - 0.08 * f) + air * 0.6, leafy);
     // forest floor at this depth
     float fl = -0.2 + 0.35 * dsNoise(vec2(p.x * 0.5, f)) + 0.18 * f;
     col = mix(col, vec3(0.62, 0.26, 0.07) * (0.6 + 0.7 * dsNoise(p * vec2(1.5, 5.0))) + air * 0.6, 1.0 - smoothstep(fl, fl + 0.12 + 0.05 * f, p.y));
   }
   return col;
 }
-
-vec3 stars(vec3 q, vec3 rd) {
+`,
+  stars: /* glsl */ `
+vec3 beyond(vec3 q, vec3 rd) {
   vec3 d = normalize(rd + vec3(0.0, 0.0, 0.25));
   float a = dsFbm3(d * 8.0 + uSeed);
   float b = dsFbm3(d * 15.0 + a * 3.0 + 8.0);
@@ -382,8 +417,9 @@ vec3 stars(vec3 q, vec3 rd) {
   } else col = mix(col, rc, ring);
   return col;
 }
-
-vec3 blossom(vec3 q, vec3 rd) {
+`,
+  blossom: /* glsl */ `
+vec3 beyond(vec3 q, vec3 rd) {
   vec3 col = cloudy(rd, vec3(1.08, 0.88, 0.80), vec3(0.42, 0.62, 0.88), vec3(1.2, 1.05, 1.05), 0.5) + sunIn(rd, 9.0);
   vec2 p = at(q, rd, 700.0);
   col = mix(vec3(0.62, 0.58, 0.76), col, smoothstep(-1.5, 1.5, p.y - 190.0 * pow(ridge(p.x * 0.004 + uSeed, 2.0), 1.4)));
@@ -407,8 +443,9 @@ vec3 blossom(vec3 q, vec3 rd) {
   }
   return col;
 }
-
-vec3 lagoon(vec3 q, vec3 rd) {
+`,
+  lagoon: /* glsl */ `
+vec3 beyond(vec3 q, vec3 rd) {
   float y = rd.y + q.y * 0.02;
   vec3 col = mix(vec3(0.01, 0.16, 0.30), vec3(0.12, 0.74, 0.80), smoothstep(-0.25, 0.75, y));
   float s = max(dot(rd, uSunL), 0.0);
@@ -427,10 +464,15 @@ vec3 lagoon(vec3 q, vec3 rd) {
   for (int i = 0; i < 2; i++) {
     float f = float(i);
     vec2 p = at(q, rd, 5.0 + 8.0 * f);
-    float x = p.x + sin(p.y * 0.6 + uTime * 0.7 + f) * 0.35;
-    float id = floor(x * 0.9);
-    float blade = smoothstep(0.34, 0.26, abs(fract(x * 0.9) - 0.5)) * step(p.y, (3.0 + 6.0 * dsHash12(vec2(id, f))) * smoothstep(0.5, 3.0 + 2.0 * f, abs(p.x)));
-    col = mix(col, vec3(0.02, 0.20, 0.18) + vec3(0.05, 0.22, 0.2) * f, blade * 0.9);
+    float x = (p.x + sin(p.y * 0.6 + uTime * 0.7 + f) * 0.35) * 1.25 + f * 0.4;
+    float id = floor(x);
+    float h = (2.2 + 7.5 * dsHash12(vec2(id, f))) * smoothstep(0.8, 3.2 + 2.0 * f, abs(p.x));
+    float k = clamp((p.y + 0.6) / max(h, 0.01), 0.0, 1.0);
+    float side = fract(x) - 0.5 + 0.13 * sin(p.y * 1.5 + id * 2.4 + uTime * 0.5);
+    float wide = 0.27 * (1.0 - k * k) * (0.86 + 0.14 * sin(p.y * 5.0 + id));
+    float blade = smoothstep(0.0, 0.05, wide - abs(side)) * step(p.y, h) * step(1.2, h);
+    vec3 weed = mix(vec3(0.01, 0.13, 0.12), vec3(0.16, 0.50, 0.30), k * k * 0.8 + 0.2 * smoothstep(-0.1, 0.2, side)) * (0.75 + 0.25 * smoothstep(0.02, 0.05, abs(side)));
+    col = mix(col, mix(weed, vec3(0.08, 0.52, 0.56), 0.4 * f), blade * 0.95);
   }
   for (int i = 0; i < 12; i++) {
     float f = float(i);
@@ -444,20 +486,16 @@ vec3 lagoon(vec3 q, vec3 rd) {
   }
   return col;
 }
+`,
+};
 
+const PORTAL_MAIN = /* glsl */ `
 void main() {
   float edge = archShape(vQ, uSize.x, uSize.y);
   vec3 w = normalize(vP - cameraPosition);
   vec3 rd = normalize(vec3(dot(w, uT), w.y, max(-dot(w, uNrm), 0.06)));
   vec3 q = vec3(vQ, 0.0);
-  vec3 col;
-  if (uWorld < 0.5) col = meadow(q, rd);
-  else if (uWorld < 1.5) col = sea(q, rd);
-  else if (uWorld < 2.5) col = snowland(q, rd);
-  else if (uWorld < 3.5) col = autumn(q, rd);
-  else if (uWorld < 4.5) col = stars(q, rd);
-  else if (uWorld < 5.5) col = blossom(q, rd);
-  else col = lagoon(q, rd);
+  vec3 col = beyond(q, rd);
   // the seam between two places shimmers
   float seam = max(-edge, 0.0);
   col = max(mix(vec3(dot(col, vec3(0.3, 0.6, 0.1))), col, 1.22), 0.0) * 0.8;
@@ -895,8 +933,7 @@ export default {
       if (d.world.show) {
         l.set((i % 2 ? 1 : -1) * 0.34 * d.half, d.world.show * d.h, 0).applyMatrix4(d.frame).sub(new THREE.Vector3(0, 4.6, 24)).normalize();
       }
-      const mat = shader('MoonDoorsPortal', 'varying vec3 vP;\nvarying vec3 vV;\nvarying vec2 vQ;\nvoid main() { vec4 w = modelMatrix * vec4(position, 1.0); vP = w.xyz; vQ = position.xy; vec4 mv = viewMatrix * w; vV = mv.xyz; gl_Position = projectionMatrix * mv; }', PORTAL_FS, {
-        uWorld: { value: d.world.id },
+      const mat = shader('MoonDoorsPortal', 'varying vec3 vP;\nvarying vec3 vV;\nvarying vec2 vQ;\nvoid main() { vec4 w = modelMatrix * vec4(position, 1.0); vP = w.xyz; vQ = position.xy; vec4 mv = viewMatrix * w; vV = mv.xyz; gl_Position = projectionMatrix * mv; }', PORTAL_HEAD + VIEWS[names[i]] + PORTAL_MAIN, {
         uSeed: { value: rng.range(0, 40) },
         uSunL: { value: new THREE.Vector3(l.dot(t), l.y, -l.dot(d.normal)).normalize() },
         uSunC: { value: new THREE.Color(...d.color) },

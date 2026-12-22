@@ -5,7 +5,7 @@ import { NOISE_GLSL, ATMO_GLSL, withAtmosphere } from '../atmosphere.js';
 import { buildTerrain } from '../terrain.js';
 import { pineGeometry } from '../trees.js';
 import { bakeLight, paint, scatterInstances, withSway } from '../natureKit.js';
-import { ROCK_DETAIL, bough, boulder, createFlutter, foliageMaterial, leafyShrub, leafyTree, plant, withSurface } from '../flora.js';
+import { ROCK_DETAIL, bough, boulder, createFlutter, createStalks, foliageMaterial, leafyShrub, leafyTree, plant, withSurface } from '../flora.js';
 import { fbm2, heading, lerp, lin, mix3, ridged2, smoothstep, sunDirection } from '../util.js';
 
 const PALETTES = [
@@ -126,6 +126,67 @@ function lanternGeometry(light, glow) {
   const col = g.attributes.color.array;
   for (let i = 0; i < col.length; i += 3) if (unlit[i] > 1.5) col.set(unlit.subarray(i, i + 3), i);
   return g;
+}
+
+// A lily pad one unit across: a notched disc with a turned-up rim and paler veins.
+function padGeometry(light) {
+  const pos = [];
+  const col = [];
+  const N = 18;
+  const deep = lin('#2c5a34');
+  const pale = lin('#86a85a');
+  const rim = lin('#9a6a5c');
+  const at = (r, a) => [Math.cos(a) * r * 0.5, r > 0.9 ? 0.03 : 0.006, Math.sin(a) * r * 0.5];
+  const tone = (r, i) => (r > 0.9 ? rim : mix3(deep, pale, (i % 2 ? 0.2 : 0.75) * (0.35 + 0.65 * r)));
+  for (let i = 0; i < N; i++) {
+    const a = 0.24 + (i / N) * (Math.PI * 2 - 0.48);
+    const b = 0.24 + ((i + 1) / N) * (Math.PI * 2 - 0.48);
+    const push = (list) => list.forEach(([r, t, k]) => (pos.push(...at(r, t)), col.push(...tone(r, k))));
+    push([[0.04, a, i], [0.8, b, i + 1], [0.8, a, i]]);
+    push([[0.8, a, i], [0.8, b, i + 1], [1, b, i + 1], [0.8, a, i], [1, b, i + 1], [1, a, i]]);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  return bakeLight(g, light, { translucency: 0.5 });
+}
+
+// A water lily one unit across: three rings of pointed petals round a golden heart, lit from within
+// where the low sun comes through them.
+function lilyGeometry(light, petal, heart) {
+  const pos = [];
+  const col = [];
+  [[10, 0.5, 0.12, 0.35], [8, 0.4, 0.3, 0.7], [6, 0.24, 0.4, 1.0]].forEach(([n, r, h, up], ring) => {
+    for (let i = 0; i < n; i++) {
+      const a = ((i + ring * 0.5) / n) * Math.PI * 2;
+      const w = (Math.PI / n) * 1.15;
+      const p = (rr, y, da) => [Math.cos(a + da) * rr, y, Math.sin(a + da) * rr];
+      const foot = p(0.05, 0.04, 0);
+      const tip = p(r, h, 0);
+      const l = p(r * 0.6, h * 0.45 + 0.05 * up, -w);
+      const q = p(r * 0.6, h * 0.45 + 0.05 * up, w);
+      const m = p(r * 0.58, h * 0.38, 0);
+      const base = mix3(petal, [1, 0.95, 0.9], 0.55);
+      const end = mix3(petal, [1, 0.45, 0.65], 0.25);
+      for (const [x, y, z, cx, cy, cz] of [[foot, m, l, base, petal, petal], [l, m, tip, petal, petal, end], [foot, q, m, base, petal, petal], [m, q, tip, petal, petal, end]]) {
+        pos.push(...x, ...y, ...z);
+        col.push(...cx, ...cy, ...cz);
+      }
+    }
+  });
+  for (let i = 0; i < 6; i++) {
+    const [a, b] = [(i / 6) * 6.2832, ((i + 1) / 6) * 6.2832];
+    pos.push(0, 0.2, 0, Math.cos(b) * 0.09, 0.15, Math.sin(b) * 0.09, Math.cos(a) * 0.09, 0.15, Math.sin(a) * 0.09);
+    for (let k = 0; k < 3; k++) col.push(...heart);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
+  const n = g.attributes.normal;
+  for (let i = 0; i < n.count; i++) if (n.getY(i) < 0) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i));
+  return bakeLight(g, light, { translucency: 0.75 });
 }
 
 export default {
@@ -361,7 +422,7 @@ export default {
     // A few mossy stones breaking the surface in front of you.
     const rockMat = withSurface(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, { key: 'sakura-rock', code: ROCK_DETAIL });
     for (let i = 0; i < 2; i++) {
-      const g = boulder({ rng, noise, light: { ...light, sky: lin(P.fill, 1.1), ground: lin(P.horizon, 0.3) }, stone: lin('#b0a69c'), stoneDark: lin('#7a706c'), moss: lin('#7f9a4a'), mossFrom: 0.45, detail: 14, squash: 0.62 });
+      const g = boulder({ rng, noise, light: { ...light, sky: mix3(lin(P.fill, 0.9), lin('#b4aeb0', 0.8), 0.65), ground: lin(P.horizon, 0.3) }, stone: lin('#b0a69c'), stoneDark: lin('#7a706c'), moss: lin('#7f9a4a'), mossFrom: 0.45, detail: 14, squash: 0.62 });
       const spots = [];
       const left = i ? -1 : 1;
       for (let k = 0; k < 4; k++) {
@@ -370,6 +431,45 @@ export default {
         spots.push({ ...spotAt(camSide * 3 + left * rng.range(k ? 5 : 8.5, k ? 14 : 11), v, size), y: size * 0.04, yaw: rng.range(-0.5, 0.5), w: rng.range(1, 1.4), tint: 1 });
       }
       scene.add(plant(g, rockMat, spots, terrain.heightAt, { rng, tilt: 0.12 }));
+    }
+
+    // Water lilies in loose rafts near the banks, and reeds standing where the water gets shallow.
+    {
+      const pads = [];
+      const blooms = [];
+      const rafts = [[-1, 20], [1, 27], [-1, 44], [1, 52], [1, 74]].map(([s, v]) => [s * (shoreU(v) * rng.range(0.42, 0.62)), v + rng.range(-3, 3), rng.range(3.5, 7)]);
+      for (const [ru, rv, rr] of rafts) {
+        const placed = [];
+        for (let tries = 0; tries < 160 && placed.length < 26; tries++) {
+          const a = rng.range(0, 6.283);
+          const d = Math.sqrt(rng.next()) * rr;
+          const [u, v] = [ru + Math.cos(a) * d, rv + Math.sin(a) * d * 1.3];
+          const k = rng.range(0.55, 1.25);
+          if (v < 9 || pondE(u, v) > 0.95 || placed.some((o) => Math.hypot(o[0] - u, o[1] - v) < (o[2] + k) * 0.5)) continue;
+          placed.push([u, v, k]);
+          const flower = rng.next() < 0.16;
+          (flower ? blooms : pads).push(spotAt(u, v, flower ? k * 0.62 : k, { y: flower ? 0.0 : 0.012, yaw: rng.range(0, 6.283), tx: 0, tz: 0, tint: flower ? 1 : rng.range(0.7, 1.15) }));
+        }
+      }
+      const flat = () => withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), atmo);
+      const soft = { ...light, sky: mix3(lin(P.fill, 0.8), lin('#b0b4a8', 0.6), 0.5) };
+      scene.add(plant(padGeometry(soft), flat(), pads, terrain.heightAt, { sink: 0 }));
+      scene.add(plant(lilyGeometry({ ...soft, sun: lin(P.sun, 1.8) }, lin('#ffd4e4'), lin('#ffc23c', 1.6)), flat(), blooms, terrain.heightAt, { sink: 0 }));
+
+      const reeds = [];
+      for (let i = 0; i < 5500; i++) {
+        const v = rng.range(12, 190);
+        const s = rng.sign();
+        const u = s * (shoreU(v) + rng.range(-1.6, 1.4));
+        const e = pondE(u, v);
+        if (e < 0.95 || e > 1.035 || noise.noise(u / 9 + ox, v / 9) < 0.12) continue;
+        const [x, z] = toWorld(u, v);
+        const a = rng.range(0, 6.283);
+        reeds.push({ x, y: Math.max(terrain.heightAt(x, z), -0.25) - 0.03, z, seed: rng.next(), lx: Math.cos(a) * 0.22, lz: Math.sin(a) * 0.22, h: rng.range(0.7, 1.9), w: 0.032, c: mix3(lin('#4e6a38'), lin('#a89858'), rng.next()) });
+      }
+      const blades = createStalks({ atmo, spots: reeds, kind: 'grass', foot: lin('#26361f'), sun: lin(P.sun, 2.0), sky: lin(P.fill, 0.6), segments: 2, gust: [0.5, 0.3, 0.1, 0.7], facing: 0.6 });
+      scene.add(blades.object);
+      addUpdater(blades.update);
     }
 
     // A flowering branch reaches in over the water from beside you.

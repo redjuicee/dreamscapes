@@ -20,7 +20,7 @@ const PALETTES = [
     fill: '#6a7590', bounce: '#5a4630', fogTint: ['#363c4e', 0.82],
     dark: ['#151c2a', 1], mid: ['#3c4a62', 1], lit: ['#ffae6a', 1.2], under: ['#232a38', 1], rain: ['#4a5466', 1], rainLit: ['#e0a46e', 1], rim: ['#ffc78e', 1],
     cloudLit: ['#ffc08a', 1.1], cloudShade: '#4a4f66', reach: 1,
-    gold: '#b88e48', straw: '#dcbc7c', green: '#6c7236', earth: '#5e4226', tuftBase: '#4a3a1c', tuftTip: '#eac67c',
+    gold: '#b88e48', straw: '#dcbc7c', green: '#6c7236', earth: '#5e4226', tuftBase: '#4a3a1c', tuftTip: '#eac67c', fresh: '#a89a48',
     shade: [0.3, 0.34, 0.46], flash: ['#c8d4ff', 1], period: 5.2, chance: 0.7, cg: 0.55,
     exposure: 1.0, grade: { contrast: 1.12, saturation: 1.1, lift: '#0a0c16', gain: '#fff6ea' },
   },
@@ -31,7 +31,7 @@ const PALETTES = [
     fill: '#6a8486', bounce: '#4e5234', fogTint: ['#2e4042', 0.82],
     dark: ['#0e2224', 1], mid: ['#33544f', 1], lit: ['#e8e2b0', 0.9], under: ['#1a2e30', 1], rain: ['#3c5856', 1], rainLit: ['#c4cc96', 1], rim: ['#f2eec4', 1],
     cloudLit: ['#f0f0d8', 1.0], cloudShade: '#4c6466', reach: 0.85,
-    gold: '#a8902e', straw: '#c4a84a', green: '#5c7a26', earth: '#4c3e22', tuftBase: '#2c3414', tuftTip: '#c0aa48',
+    gold: '#a8902e', straw: '#c4a84a', green: '#5c7a26', earth: '#4c3e22', tuftBase: '#2c3414', tuftTip: '#c0aa48', fresh: '#7c9a34',
     shade: [0.32, 0.4, 0.42], flash: ['#e0f0ff', 1], period: 5.6, chance: 0.7, cg: 0.5,
     exposure: 0.9, grade: { contrast: 1.1, saturation: 1.05, lift: '#060e0e', gain: '#f8fff4' },
   },
@@ -42,7 +42,7 @@ const PALETTES = [
     fill: '#6c5c8c', bounce: '#5a3a34', fogTint: ['#342a48', 0.82],
     dark: ['#181226', 1], mid: ['#3e3260', 1], lit: ['#ff8a6a', 0.9], under: ['#22182e', 1], rain: ['#483a5e', 1], rainLit: ['#ff9670', 1], rim: ['#ffa080', 1],
     cloudLit: ['#ff9a7c', 1.1], cloudShade: '#4a3a62', reach: 0.7,
-    gold: '#b8905a', straw: '#d8b48a', green: '#6e6a44', earth: '#5a3e2c', tuftBase: '#3a2a20', tuftTip: '#dcbc98',
+    gold: '#b8905a', straw: '#d8b48a', green: '#6e6a44', earth: '#5a3e2c', tuftBase: '#3a2a20', tuftTip: '#dcbc98', fresh: '#a08a5c',
     shade: [0.32, 0.3, 0.46], flash: ['#d4c8ff', 1.1], period: 3.3, chance: 0.85, cg: 0.6,
     exposure: 1.05, grade: { contrast: 1.12, saturation: 1.12, lift: '#0e0818', gain: '#fff0ec' },
   },
@@ -238,6 +238,10 @@ function stormSky(atmo, u) {
           float upper = smoothstep(0.9, 1.6, zr); // the higher rolls melt into the wall behind
           float brow = mix(smoothstep(-0.25, 0.42, rf), 1.0, 0.45 * upper) * (1.0 - 0.6 * smoothstep(0.4, 1.0, rf));
           float hold = smoothstep(0.24, 0.62, dsNoise(vec2(u * 0.3 + ri * 7.3 + uSeed, ri * 3.1))); // where a roll holds together
+          // each roll melts into the foot of the next, or the join shows as a cut-out edge
+          float join = smoothstep(0.62, 1.0, rf);
+          brow = mix(brow, mix(smoothstep(-0.25, 0.42, 0.0), 1.0, 0.45 * upper), join);
+          hold = mix(hold, smoothstep(0.24, 0.62, dsNoise(vec2(u * 0.3 + (ri + 1.0) * 7.3 + uSeed, (ri + 1.0) * 3.1))), join);
           hold = max(hold, 1.0 - smoothstep(0.6, 1.2, zr));
           float puffA = billows(vec2(u * 2.6 + uSeed + shred, hgt * 5.5) + drift * 4.0);
           float puffB = billows(vec2(u * 2.6 + uSeed + shred + 0.12 * sign(uSunU), hgt * 5.5 + 0.2) + drift * 4.0);
@@ -307,6 +311,7 @@ const GUST_GLSL = /* glsl */ `
     float edge = uShadowLine.x + u * uShadowLine.y + (dsNoise(vec2(u * 0.0016, 3.7)) - 0.5) * uShadowLine.z;
     float s = smoothstep(edge - uShadowLine.w, edge + uShadowLine.w, v);
     float drift = smoothstep(0.58, 0.78, dsNoise(q * 0.0022 - uWindDir * uTime * 0.012 + 11.0));
+    drift *= smoothstep(50.0, 190.0, length(q - cameraPosition.xz)); // the grass around us keeps its light
     return max(s, drift * 0.75);
   }
 `;
@@ -368,7 +373,7 @@ function withStormGround(material, atmo, u) {
           vec2 sq = vec2(dot(q, uWindDir), dot(q, vec2(-uWindDir.y, uWindDir.x)));
           float strands = dsNoise(sq * vec2(2.0, 7.0)) * 0.6 + dsNoise(sq * vec2(5.0, 16.0)) * 0.4;
           c = mix(c, mix(uEarth * 0.6, uGreen * 0.8, strands), nearK * 0.6);
-          c *= mix(1.0, 0.1 + 0.42 * strands * strands * 1.6, nearK * max(fine, 0.6));
+          c *= mix(1.0, 0.2 + 0.7 * strands * strands, nearK * max(fine, 0.6));
           return c;
         }`,
       )
@@ -386,7 +391,7 @@ function withGustSway(material, atmo, u, { amount = 1, key = 'tufts' } = {}) {
     prev(shader);
     Object.assign(shader.uniforms, u, { uSwayAmt: { value: amount } });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uSwayAmt;\nvarying float vGust;\n' + NOISE_GLSL + GUST_GLSL)
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uSwayAmt;\nvarying float vGust;\nvarying float vShade;\n' + NOISE_GLSL + GUST_GLSL)
       .replace(
         '#include <project_vertex>',
         /* glsl */ `
@@ -403,13 +408,14 @@ function withGustSway(material, atmo, u, { amount = 1, key = 'tufts' } = {}) {
           wpos.xz += uWindDir * push * bend;
           wpos.y -= push * push * bend * 0.35;
           vGust = g;
+          vShade = stormShadow(base.xz);
         }
         vec4 mvPosition = viewMatrix * wpos;
         gl_Position = projectionMatrix * mvPosition;`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('varying vec3 vAtmoView;', 'varying vec3 vAtmoView;\nvarying float vGust;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 0.86 + 0.36 * smoothstep(0.3, 0.85, vGust);');
+      .replace('varying vec3 vAtmoView;', 'varying vec3 vAtmoView;\nvarying float vGust;\nvarying float vShade;\nuniform vec3 uShadeTint;')
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= (0.86 + 0.36 * smoothstep(0.3, 0.85, vGust)) * mix(vec3(1.0), uShadeTint, vShade);');
   };
   material.customProgramCacheKey = () => `dreamscapes-atmosphere-storm-${key}`;
   return material;
@@ -777,8 +783,10 @@ export default {
       mesh.computeBoundingSphere();
       return mesh;
     };
-    scene.add(tufts(tuftGeometry(rng, light, { blades: 22, base: P.tuftBase, tip: P.tuftTip }), 2300, 1.2, 24, 0.5, 0.95));
+    scene.add(tufts(tuftGeometry(rng, light, { blades: 22, base: P.tuftBase, tip: P.tuftTip }), 2300, 1.2, 24, 0.45, 0.98));
     scene.add(tufts(tuftGeometry(rng, light, { blades: 11, base: P.tuftBase, tip: P.tuftTip, segments: 2 }), 3000, 17, 62, 0.7, 1.15));
+    // short new grass filling the ground between them
+    scene.add(tufts(tuftGeometry(rng, light, { blades: 12, base: P.tuftBase, tip: P.fresh, segments: 2 }), 3400, 1.0, 26, 0.2, 0.42));
     // clumps standing up out of the plain further off, so it reads as grass and not as sand
     scene.add(tufts(tuftGeometry(rng, light, { blades: 8, base: P.tuftBase, tip: P.tuftTip, segments: 1 }), 5200, 55, 420, 1.0, 1.9));
 
@@ -841,14 +849,17 @@ export default {
       rng,
       light,
       bark: lin('#2a2016'),
-      leafDark: lin('#1e2a14'),
-      leafLight: lin('#6c7a34'),
-      leafTip: lin('#b0a858'),
-      puffs: 22,
-      spread: 0.55,
+      leafDark: lin('#141c0e'),
+      leafLight: lin('#4a5626'),
+      leafTip: lin('#867c40'),
+      puffs: 64,
+      puffSize: [0.055, 0.105],
+      spread: 0.52,
       crown: 0.56,
-      translucency: 0.3,
+      translucency: 0.25,
       detail: 1,
+      speckle: 0.3,
+      underside: 0.75,
     });
     const treeMesh = new THREE.InstancedMesh(tree, withGustSway(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, shared, { amount: 0.025, key: 'tree' }), 1);
     flashMats.push(treeMesh.material);
@@ -865,7 +876,7 @@ export default {
     {
       const parts = [0, 1, 2].map((i) => {
         const c = new THREE.Vector3(rng.range(-0.3, 0.3), 0.1, rng.range(-0.3, 0.3));
-        return paint(prep(puff(c, rng.range(0.35, 0.5), rng.range(0.55, 0.75), 0, 0.2)), (x, y) => mix3(lin('#2a2c16'), lin('#6a6a32'), smoothstep(-0.1, 0.45, y)));
+        return paint(prep(puff(c, rng.range(0.35, 0.5), rng.range(0.55, 0.75), 0, 0.2)), (x, y) => mix3(lin('#4a4420'), lin('#a89a4e'), smoothstep(-0.1, 0.45, y)));
       });
       const shrub = bakeLight(mergeGeometries(parts), light, { translucency: 0.2 });
       parts.forEach((g) => g.dispose());
@@ -893,7 +904,7 @@ export default {
           shade: (x, z) => {
             const v = x * fwd.x + z * fwd.z;
             const u = x * side.x + z * side.z;
-            return (0.4 + 0.6 * terrain.shadowAt(x, z)) * (1 - 0.6 * smoothstep(line.x + u * line.y - 60, line.x + u * line.y + 60, v));
+            return (0.65 + 0.35 * terrain.shadowAt(x, z)) * (1 - 0.6 * smoothstep(line.x + u * line.y - 60, line.x + u * line.y + 60, v));
           },
         }),
       );

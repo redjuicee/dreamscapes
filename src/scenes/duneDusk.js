@@ -34,13 +34,27 @@ function addSandRipples(material, wind) {
         'gl_FragColor.rgb = atmoFog(',
         /* glsl */ `{
           vec2 w = vSand.xz;
-          float warp = dsNoise(w * 0.045) * 2.2 + dsNoise(w * 0.17) * 0.6;
-          float ph = dot(w, uRippleDir) / 1.7 + warp;
+          float px = max(fwidth(w.x), fwidth(w.y));
+          // broad, faint undulations keep the big slopes from looking airbrushed
+          float along = dot(w, uRippleDir);
+          float drift = dsNoise(vec2(along * 0.05, dot(w, vec2(-uRippleDir.y, uRippleDir.x)) * 0.012) + 5.0);
+          gl_FragColor.rgb *= 0.9 + 0.2 * drift;
+          float ph = along / 1.7;
           float fw = fwidth(ph);
-          float r = sin(ph * 6.2832) + 0.35 * sin(ph * 12.566 + 1.0);
-          float lum = dot(gl_FragColor.rgb, vec3(0.3, 0.55, 0.15));
-          float amp = 0.16 * (1.0 - smoothstep(0.12, 0.45, fw)) * mix(0.45, 1.0, smoothstep(0.02, 0.25, lum));
-          gl_FragColor.rgb *= 1.0 + amp * r * (0.55 + 0.45 * dsNoise(w * 0.08 + 3.0));
+          if (px < 0.9) {
+            ph += dsNoise(w * 0.045) * 2.2 + dsNoise(w * 0.17) * 0.6;
+            float r = sin(ph * 6.2832) + 0.35 * sin(ph * 12.566 + 1.0);
+            float lum = dot(gl_FragColor.rgb, vec3(0.3, 0.55, 0.15));
+            float amp = 0.16 * (1.0 - smoothstep(0.12, 0.45, fw)) * mix(0.45, 1.0, smoothstep(0.02, 0.25, lum));
+            gl_FragColor.rgb *= 1.0 + amp * r * (0.6 + 0.4 * drift);
+          }
+          if (px < 0.14) {
+            // up close, single grains, and a few of mica that flash as you pass
+            float grain = dsHash12(floor(w * 7.0)) - 0.5;
+            float mica = dsHash12(floor(w * 9.0) + 71.0);
+            float flash = step(0.9975, mica) * smoothstep(0.9, 1.0, fract(mica * 731.0 + dot(normalize(vAtmoView), vec3(31.0, 17.0, 23.0))));
+            gl_FragColor.rgb *= 1.0 + (0.14 * grain + 9.0 * flash) * (1.0 - smoothstep(0.05, 0.14, px));
+          }
         }
         gl_FragColor.rgb = atmoFog(`,
       );
@@ -137,10 +151,12 @@ function spindrift(atmo, { spots, wind, color, rng }) {
       varying vec3 vViewPos;
       varying float vA;
       void main() {
-        float across = exp(-vQ.y * vQ.y * 22.0) * (1.0 - smoothstep(0.35, 0.5, abs(vQ.y)));
+        float across = exp(-vQ.y * vQ.y * 16.0) * (1.0 - smoothstep(0.25, 0.5, abs(vQ.y)));
         float along = smoothstep(0.0, 0.4, vQ.x) * (1.0 - vQ.x) * (1.0 - vQ.x) * 1.8;
         float wisp = 0.4 + 0.9 * dsNoise(vec2(vQ.x * 5.0 - uTime * 0.9, vQ.y * 6.0));
-        float a = across * along * wisp * vA * 0.17;
+        // looking along the wind a streak shrinks to a scratch: let it go before that
+        float broad = 1.0 - smoothstep(0.12, 0.4, fwidth(vQ.y));
+        float a = across * along * wisp * vA * broad * 0.13;
         gl_FragColor = vec4(atmoFog(uTint, vViewPos), a);
       }`,
     transparent: true,
@@ -184,7 +200,7 @@ export default {
       horizonGlow: 1.2,
       fog: { density: 0.00022, falloff: 0.004, base: 0, tint: [P.horizon, 0.15] },
       clouds: { cover: rng.range(0.05, 0.25), scale: 0.9, lit: ['#ffb08a', 1.2], shade: '#4d3a66', opacity: 0.8, height: 0.2 },
-      stars: 0.12,
+      stars: 0.07,
       milkyWay: 0,
       moon: { dir: moonDir, color: ['#fff3dc', 2.2], sizeDeg: 0.85, phase: rng.range(0.45, 0.7) },
     });

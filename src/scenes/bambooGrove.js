@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, withAtmosphere } from '../atmosphere.js';
 import { buildTerrain } from '../terrain.js';
 import { createParticles } from '../particles.js';
+import { createStalks, foliageMaterial, frondPlant } from '../flora.js';
 import { bakeLight, paint, puff, scatterInstances, withSway } from '../natureKit.js';
 import { fbm2, heading, lin, mix3, smoothstep, sunDirection } from '../util.js';
 
@@ -212,46 +213,6 @@ function farBambooGeometry({ rng, light, P }) {
   return bakeLight(geometry, light, { translucency: 0.55 });
 }
 
-// Low ferns along the path: arching fronds, each a strip of small leaflets.
-function fernGeometry(rng, light, P) {
-  const pos = [];
-  const col = [];
-  const dark = mix3(lin(P.leaf), [0, 0, 0], 0.55);
-  const mid = mix3(lin(P.leaf), lin(P.leafHi), 0.25);
-  const fronds = 11;
-  for (let i = 0; i < fronds; i++) {
-    const a = (i / fronds) * Math.PI * 2 + rng.range(-0.25, 0.25);
-    const len = rng.range(0.7, 1.1);
-    const rise = rng.range(0.5, 0.9);
-    const d = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
-    const across = new THREE.Vector3(-d.z, 0, d.x);
-    const steps = 7;
-    const spine = [];
-    for (let k = 0; k <= steps; k++) {
-      const t = k / steps;
-      spine.push(d.clone().multiplyScalar(len * t).add(new THREE.Vector3(0, len * rise * Math.sin(t * Math.PI * 0.85) * 0.7, 0)));
-    }
-    for (let k = 0; k < steps; k++) {
-      const t = k / steps;
-      const w = 0.12 * Math.sin((t + 0.12) * Math.PI) ;
-      const p0 = spine[k];
-      const p1 = spine[k + 1];
-      const l = p0.clone().addScaledVector(across, w).add(new THREE.Vector3(0, -w * 0.3, 0));
-      const r = p0.clone().addScaledVector(across, -w).add(new THREE.Vector3(0, -w * 0.3, 0));
-      pos.push(...p0.toArray(), ...l.toArray(), ...p1.toArray(), ...p0.toArray(), ...p1.toArray(), ...r.toArray());
-      const c = mix3(dark, mid, 0.3 + 0.7 * t);
-      for (let j = 0; j < 6; j++) col.push(...(j % 3 === 0 ? dark : c));
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  const nor = new Float32Array(pos.length);
-  for (let k = 0; k < nor.length; k += 3) nor.set([0, 1, 0], k);
-  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  return bakeLight(g, light, { translucency: 0.3, sunScale: 0.6 });
-}
-
 // The forest floor, painted per pixel: dry fallen bamboo leaves and moss, with an earth path
 // worn down the middle and the odd flat stepping stone.
 function withGroveFloor(material, atmo, u) {
@@ -282,8 +243,9 @@ function withGroveFloor(material, atmo, u) {
           float v = dot(p, uFwd);
           float fw = max(fwidth(p.x), fwidth(p.y));
           float pathU = uPath.x * sin(v / uPath.y + uPath.z) + uPath.x * 0.4 * sin(v / (uPath.y * 0.43) + uPath.z * 2.1);
-          float d = abs(u - pathU) + (dsNoise(vec2(v * 0.3, 1.0)) - 0.5) * 0.6;
-          float path = 1.0 - smoothstep(uPath.w - 0.3, uPath.w + 0.4, d);
+          // the edge wanders, with tongues of moss and litter reaching onto the earth
+          float d = abs(u - pathU) + (dsNoise(vec2(v * 0.3, 1.0)) - 0.5) * 0.6 + (dsNoise(p * 1.9) - 0.5) * 0.9 + (dsNoise(p * 6.0) - 0.5) * 0.35;
+          float path = 1.0 - smoothstep(uPath.w - 0.12, uPath.w + 0.14, d);
           // dry leaves: thin pale slivers lying every which way
           vec2 q = p * 5.0;
           vec2 id = floor(q);
@@ -293,7 +255,10 @@ function withGroveFloor(material, atmo, u) {
           float sliver = (1.0 - smoothstep(0.04, 0.07, abs(f.x))) * step(abs(f.y), 0.42);
           float sharp = 1.0 - smoothstep(0.04, 0.12, fw);
           float n = dsNoise(p * 0.35) * 0.6 + dsNoise(p * 1.7) * 0.4;
-          vec3 floorC = mix(uLitter * (0.55 + 0.5 * n), uMoss, smoothstep(0.55, 0.8, dsNoise(p * 0.12 + 9.0)) * 0.7);
+          float cushion = 0.55 + 0.9 * dsNoise(p * 4.5) * (0.5 + dsNoise(p * 15.0));
+          float moss = smoothstep(0.42, 0.62, dsNoise(p * 0.16 + 9.0) * 0.7 + dsNoise(p * 0.9 + 3.0) * 0.3 + 0.16 * (1.0 - smoothstep(uPath.w, uPath.w + 1.6, d)));
+          vec3 floorC = mix(uLitter * (0.5 + 0.6 * n), uMoss * cushion, moss * 0.9);
+          sliver *= 1.0 - moss * 0.75;
           floorC = mix(floorC, uLitter * (0.9 + 0.4 * dsHash12(id + 3.0)), sliver * sharp * 0.8);
           // the path: packed earth, a few leaves blown onto it, and flat stones
           float grit = dsNoise(p * 9.0) * 0.5 + dsNoise(p * 23.0) * 0.5;
@@ -409,7 +374,7 @@ export default {
       skyCurve: 0.7,
       sunDir,
       sunColor: [P.sun, 1.1],
-      glow: [1.15, 7, 30, 0.9],
+      glow: [0.85, 8, 30, 0.9],
       horizonGlow: 0.6,
       fog: { density: 0.0066, falloff: 0.034, base: 0, tint: [P.fogTint, 0.55], noise: [0.3, 0.03, 0.6, 0.3] },
       clouds: { cover: 0.25, scale: 1, lit: ['#ffffff', 1.2], shade: '#a8b4b8', opacity: 0.6, height: 0.25, wind: [0.002, 0.001] },
@@ -427,7 +392,7 @@ export default {
       const d = Math.abs(u - pathU(v));
       let h = fbm2(noise, x / 60 + ox, z / 60, 4) * 3.2;
       h += smoothstep(10, 120, d) * 14 * (fbm2(noise, x / 150, z / 150 + ox, 3) * 0.5 + 0.7);
-      h -= (1 - smoothstep(path.half, path.half + 2.5, d)) * 0.25; // the path is worn into the ground
+      h -= (1 - smoothstep(path.half, path.half + 1.5, d)) * 0.12; // the path is worn into the ground
       return h;
     };
 
@@ -454,9 +419,9 @@ export default {
       uFwd: { value: new THREE.Vector2(fwd.x, fwd.z) },
       uSide: { value: new THREE.Vector2(side.x, side.z) },
       uPath: { value: new THREE.Vector4(path.amp, path.len, path.ph, path.half) },
-      uEarth: { value: new THREE.Color(...lin(P.earth, 0.9)) },
+      uEarth: { value: new THREE.Color(...lin(P.earth, 1.9)) },
       uLitter: { value: new THREE.Color(...lin(P.litter, 0.8)) },
-      uMoss: { value: new THREE.Color(...lin('#4e6a2a', 0.8)) },
+      uMoss: { value: new THREE.Color(...lin('#5c7e2e', 1.0)) },
       uStone: { value: new THREE.Color(...lin('#8c8a84', 0.85)) },
     });
     scene.add(terrain.mesh);
@@ -534,12 +499,13 @@ export default {
       }),
     );
 
-    // Ferns along the edges of the path.
+    // Ferns along the edges of the path, and fine grass coming up through the moss.
     scene.add(
       scatterInstances({
-        geometry: fernGeometry(rng, light, P),
-        material: steadyEdges(withSway(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), atmo, { amount: 0.05, speed: 1.1, height: 0.6, key: 'bamboo-fern' })),
-        count: 620,
+        geometry: frondPlant({ rng, light, dark: mix3(lin(P.leaf), [0, 0, 0], 0.5), leaf: mix3(lin(P.leaf), lin(P.leafHi), 0.3), fronds: 11, rings: 2, width: 0.15, steps: 5, rise: [0.4, 1.0], arch: 1.6 }),
+        material: foliageMaterial(atmo, { shape: 'spray', cells: 1, teeth: 13, glow: lin(P.sun, 0.8), base: withSway(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, { amount: 0.04, speed: 1.1, height: 0.8, key: 'bamboo-fern' }) }),
+        spin: false,
+        count: 560,
         rng,
         area: nearArea,
         heightAt: terrain.heightAt,
@@ -548,13 +514,30 @@ export default {
           const d = Math.abs(u - pathU(v));
           return d > path.half + 0.25 && d < 16 && v < 10 && noise.noise(x / 6 - ox, z / 6) > -0.3;
         },
-        minScale: 0.45,
+        minScale: 0.4,
         maxScale: 0.95,
         tilt: 0.1,
         sink: 0.02,
         shade: dapple,
       }),
     );
+    {
+      const blades = [];
+      const ga = lin(P.leaf, 0.8);
+      const gb = lin(P.leafHi, 0.8);
+      for (let tries = 0; tries < 40000 && blades.length < 9000; tries++) {
+        const v = 8 - Math.pow(rng.next(), 1.5) * 34;
+        const off = path.half * 0.9 + Math.pow(rng.next(), 1.6) * (2.5 + (8 - v) * 0.4);
+        const [x, z] = toWorld(pathU(v) + rng.sign() * off, v);
+        if (noise.noise(x / 2.4 + ox, z / 2.4) + 0.5 * noise.noise(x / 0.8, z / 0.8 - ox) < 0.12) continue; // tufts and gaps
+        const an = rng.range(0, 6.283);
+        const lum = dapple(x, z) * rng.range(0.7, 1.1);
+        blades.push({ x, y: terrain.heightAt(x, z) - 0.01, z, seed: rng.next(), lx: Math.cos(an) * 0.5, lz: Math.sin(an) * 0.5, h: rng.range(0.08, 0.3), w: 0.005 + 0.0009 * (8 - v), c: mix3(ga, gb, rng.next()).map((q) => q * lum) });
+      }
+      const grass = createStalks({ atmo, spots: blades, kind: 'grass', foot: lin(P.leaf, 0.35), sun: lin(P.sun, 0.9), sky: lin(P.fill, 0.75), segments: 2, gust: [side.x, side.z, 0.1, 0.7], glow: 1.4, facing: 0.6 });
+      scene.add(grass.object);
+      addUpdater(grass.update);
+    }
 
     // Dry leaves lying about, thick between the stalks and thin on the path; and new shoots.
     {
@@ -622,7 +605,7 @@ export default {
       post: {
         exposure: P.exposure,
         bloom: [0.4, 0.6, 1.2],
-        godRays: { strength: 0.65, threshold: 1.6, tint: P.beam },
+        godRays: { strength: 0.55, threshold: 1.7, tint: P.beam },
         vignette: 0.42,
         grade: P.grade,
       },

@@ -177,7 +177,9 @@ function floraMaterial(atmo, P, { additive = false } = {}) {
       varying vec3 vLocal;
       varying float vSeed;
       varying vec3 vViewPos;
+      varying vec3 vNormalV;
       void main() {
+        vNormalV = mat3(viewMatrix) * (mat3(modelMatrix) * (mat3(instanceMatrix) * normal));
         float h = aSeed;
         vec3 p = position;
         p.x += sin(uTime * (0.5 + 0.3 * h) + h * 20.0) * 0.03 * p.y * p.y;
@@ -205,13 +207,36 @@ function floraMaterial(atmo, P, { additive = false } = {}) {
       varying vec3 vLocal;
       varying float vSeed;
       varying vec3 vViewPos;
+      varying vec3 vNormalV;
       void main() {
-        // Glowing spots on the caps; where they would shrink below a pixel they fade to their
-        // average brightness instead of shimmering.
-        vec3 sp = vLocal * 15.0 + vSeed * 41.0;
-        float sharp = smoothstep(0.58, 0.72, dsNoise3(sp));
-        float spot = vSpot * mix(0.12, sharp, smoothstep(0.7, 0.25, length(fwidth(sp))));
-        vec3 col = vBase + vGlow * (vGlowAmt + spot * 2.2);
+        vec3 col = vBase + vGlow * vGlowAmt;
+        #ifndef ADDITIVE
+          // how squarely this point faces us: 1 in the middle of a stalk or a cap, 0 at its outline
+          vec3 n = vNormalV / max(length(vNormalV), 1e-4);
+          float facing = abs(dot(n, vViewPos)) / max(length(vViewPos), 1e-3);
+          float around = atan(vLocal.z, vLocal.x + 1e-5);
+          float fw = length(fwidth(vLocal));
+          float near = smoothstep(0.03, 0.006, fw);
+          if (vSpot > 0.5) {
+            // Glowing spots on the caps, big ones and freckles, brightest in their middles; where they
+            // would shrink below a pixel they fade to their average instead of shimmering.
+            vec3 sp = vLocal * 17.0 + vSeed * 41.0;
+            float a = dsNoise3(sp);
+            float b = dsNoise3(sp * 2.3 + 7.0);
+            float sharp = smoothstep(0.62, 0.7, a) * (0.55 + 3.0 * max(a - 0.62, 0.0)) + 0.6 * smoothstep(0.7, 0.76, b);
+            float spot = mix(0.14, sharp, smoothstep(0.7, 0.25, length(fwidth(sp))));
+            // light shines through the thin flesh in faint ribs, and gathers at the outline
+            float ribs = 0.5 + 0.5 * sin(around * 38.0 + vSeed * 9.0);
+            float rim = 1.0 - facing;
+            col += vGlow * (spot * 2.2 + rim * rim * 0.55 + 0.12 * ribs * near) + vBase * (facing - 0.5) * 0.8;
+          } else {
+            // stalks: round, fibrous, their skin lit from inside where it is thinnest
+            float fibre = dsNoise(vec2(around * 6.0 + vSeed * 30.0, vLocal.y * 5.0)) * 0.6 + dsNoise(vec2(around * 15.0, vLocal.y * 14.0 + vSeed * 9.0)) * 0.4;
+            float roundness = 0.3 + 0.85 * facing;
+            col *= roundness * mix(1.0, 0.55 + 0.9 * fibre, near);
+            col += vGlow * near * smoothstep(0.66, 0.85, fibre) * 0.22 * vGlowAmt;
+          }
+        #endif
         #ifdef ADDITIVE
           // Pure added light: the mist only dims it (fogging black gives the fog's own share).
           gl_FragColor = vec4(atmoFog(col, vViewPos) - atmoFog(vec3(0.0), vViewPos), 1.0);
@@ -372,7 +397,7 @@ export default {
       aurora: { strength: 0 },
       moon: { dir: moonDir, color: [P.moon, 1.5], sizeDeg: rng.range(2.0, 2.6), phase: rng.range(0.55, 0.85) },
     });
-    scene.add(moonHalo(moonDir, lin(P.moon, 0.1)));
+    scene.add(moonHalo(moonDir, lin(P.moon, 0.055)));
 
     // --- Ground: soft hills around a valley that runs ahead of us, with a pond in it.
     // The camera drifts along the valley floor towards the pond (`along` -110 .. -20).
@@ -435,7 +460,9 @@ export default {
           float wa = 0.006 + fw * 0.03;
           float wb = 0.009 + fw * 0.07;
           float net = (1.0 - smoothstep(0.0, wa, a)) * 0.006 / wa + 0.6 * (1.0 - smoothstep(0.0, wb, b)) * 0.009 / wb;
-          float halo = exp(-a * 60.0) * 0.12 + exp(-b * 45.0) * 0.06;
+          // the threads come and go, like roots dipping under the soil
+          net *= smoothstep(0.38, 0.72, dsNoise(p * 0.16 + 31.0) * 0.65 + dsNoise(p * 0.55 + 3.0) * 0.35) * 1.5;
+          float halo = exp(-a * 60.0) * 0.07 + exp(-b * 45.0) * 0.05;
           float pulse = 0.3 + 1.5 * pow(max(0.5 + 0.5 * sin(dsNoise(p * 0.03) * 24.0 + (p.x + p.y) * 0.05 - uTime * 0.7), 0.0), 5.0);
           vec3 hue = mix(uThreadA, uThreadB, smoothstep(0.35, 0.65, dsNoise(p * 0.021 + 3.0)));
           diffuseColor.rgb += hue * (net * 0.8 + halo) * pulse * keep * smoothstep(0.25, 0.55, dsNoise(p * 0.035 + 19.0));
@@ -587,7 +614,7 @@ export default {
         const x = fwd.x * a + side.x * c;
         const z = fwd.z * a + side.z * c;
         const n = noise.noise(x / 24 + ox, z / 24 - 8);
-        if (n < -0.18 + rng.range(-0.2, 0.2) || inPond(x, z)) continue;
+        if (n < -0.42 + rng.range(-0.25, 0.25) || inPond(x, z)) continue;
         const an = rng.range(0, 6.283);
         const hue = smoothstep(-0.35, 0.35, noise.noise(x / 44 - ox, z / 44));
         const k = rng.range(0.05, 0.36) * (rng.next() < 0.05 ? 3 : 1);
