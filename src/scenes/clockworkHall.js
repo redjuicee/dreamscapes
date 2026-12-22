@@ -1266,6 +1266,7 @@ function cat(k, part, [x, y, z]) {
     pts.push([0.1 + 0.52 * u - 0.08 * u * u, 0.045 + 0.13 * Math.max(u - 0.55, 0) ** 1.4 * 4, 0.1 + 0.05 * Math.sin(u * 5)]);
     rad.push(0.046 - 0.016 * u);
   }
+  k.pen({ part: 0 });
   k.path(pts.slice(0, 9), rad, 8);
   const tip = pts[8];
   k.pen({ part: part([x + tip[0], y + tip[1], z + tip[2]], [0, 0, 1], (t) => 0.3 * Math.max(Math.sin(t * 0.9) + 0.5 * Math.sin(t * 2.3), 0) * (0.5 + 0.5 * Math.sin(t * 0.21))) });
