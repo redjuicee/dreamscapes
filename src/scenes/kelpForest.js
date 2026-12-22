@@ -86,17 +86,17 @@ const MOODS = {
   },
   night: {
     zenith: ['#3e74b0', 0.55],
-    horizon: '#05182c',
+    horizon: '#0a2644',
     ground: '#01060c',
-    fogTint: ['#082036', 0.5],
+    fogTint: ['#0c2a46', 0.45],
     fog: 0.04,
     sun: ['#b4ccff', 0.5],
     elev: 62,
     window: ['#6a9ad8', 0.95],
     deep: ['#0a2236', 0.4],
-    amb: ['#2a4a70', 0.4],
+    amb: ['#3a5a88', 0.5],
     shafts: 0.8,
-    pitch: 0.36,
+    pitch: 0.47,
     jellies: 12,
     sparks: 260,
     shaftTint: '#9cc0ff',
@@ -104,7 +104,7 @@ const MOODS = {
     plankton: 3200,
     kelp: ['#2e3020', '#4a4a2c', '#5e6036'],
     glow: ['#7aa8ff', 0.5],
-    exposure: 1.2,
+    exposure: 1.3,
     bloom: [0.7, 0.55, 0.75],
     godRays: null,
     grade: { contrast: 1.1, saturation: 1.1, lift: '#00040c', gain: '#eef4ff' },
@@ -1444,7 +1444,7 @@ export default {
       mesh.frustumCulled = false;
       mesh.renderOrder = 6;
       const list = [];
-      for (let i = 0; i < count; i++) list.push({ ahead: rng.range(0.06, 0.5), side: rng.sign() * rng.range(3, 9), h: rng.range(2, 18), s: rng.range(0.5, 1.1), ph: rng.range(0, 6.28), rise: rng.range(0.03, 0.08) });
+      for (let i = 0; i < count; i++) list.push({ ahead: rng.range(0, 0.7), side: rng.sign() * rng.range(3, 9), h: rng.range(2, 18), s: rng.range(0.5, 1.1), ph: rng.range(0, 6.28), rise: rng.range(0.03, 0.08) });
       const m = new THREE.Matrix4();
       const q = new THREE.Quaternion();
       const e = new THREE.Euler();
@@ -1452,7 +1452,9 @@ export default {
       const sc = new THREE.Vector3();
       addUpdater((t) => {
         list.forEach((j, i) => {
-          const a = camA0 + j.ahead + t * speed * 0.6;
+          // they drift slower than the camera: once one falls behind, it comes round again ahead
+          const rel = ((((j.ahead - t * speed * 0.4) % 0.7) + 0.7) % 0.7) - 0.15;
+          const a = camA0 + t * speed + rel;
           const [px, pz] = pathAt(a);
           const [tx, tz] = tangentAt(a);
           const side = j.side + 1.5 * Math.sin(t * 0.05 + j.ph);
@@ -1462,7 +1464,8 @@ export default {
           e.set(Math.sin(t * 0.3 + j.ph) * 0.15, j.ph, Math.cos(t * 0.27 + j.ph) * 0.15);
           q.setFromEuler(e);
           const fadeIn = smoothstep(0, 1.5, (j.h + t * j.rise) % 20) * (1 - smoothstep(17, 20, (j.h + t * j.rise) % 20));
-          sc.setScalar(j.s * Math.max(fadeIn, 0.001));
+          const fadeA = smoothstep(-0.15, -0.06, rel) * (1 - smoothstep(0.46, 0.55, rel));
+          sc.setScalar(j.s * Math.max(fadeIn * fadeA, 0.001));
           m.compose(p, q, sc);
           mesh.setMatrixAt(i, m);
         });
