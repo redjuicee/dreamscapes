@@ -377,7 +377,7 @@ export default {
     // the big island, with a flat meadow for the sheep and a level spot for the cottage
     const R = light ? 14 : 15.5;
     const meadow = { x: rng.range(-3, 3), z: rng.range(2, 5), r: 4.6, h: 3 };
-    const houseAt = { x: -meadow.x * 0.5 + rng.sign() * 6.5, z: -6.5, r: 4.2, h: 4 };
+    const houseAt = { x: -meadow.x * 0.4 + rng.sign() * 4.5, z: -8.5, r: 4.2, h: 4 };
     island(0, 0, 0, R, 7, 22, 0, [meadow, houseAt]);
 
     // a pond spilling through a channel over the rim: the lip is where the waterfall starts
@@ -449,7 +449,7 @@ export default {
       const x = Math.round(Math.cos(a) * r);
       const z = Math.round(Math.sin(a) * r);
       if (Math.hypot(x - meadow.x, z - meadow.z) < meadow.r + 1.5) continue;
-      if (Math.hypot(x - houseAt.x, z - houseAt.z) < houseAt.r + 4) continue;
+      if (Math.hypot(x - houseAt.x, z - houseAt.z) < houseAt.r + 6.5) continue;
       if (Math.hypot(x - P.lip[0], z - P.lip[2]) < 3) continue;
       if (trees.some((t) => Math.hypot(t[0] - x, t[2] - z) < 4.5)) continue;
       if (tree(x, z)) planted++;
