@@ -37,24 +37,24 @@ const IRON = 0, GLASS = 1, STONE = 2, TILE = 3, SOIL = 4, LEAF = 5, TRUNK = 6, F
 
 const MOODS = {
   morning: {
-    sun: ['#fff2dc', 3.4], az: 18, el: 44, sky: { zenith: ['#4f8ad0', 1.0], horizon: ['#cfe2ec', 1.1], ground: ['#7c8a70', 0.6] },
+    sun: ['#fff2dc', 3.4], az: -38, el: 38, sky: { zenith: ['#4f8ad0', 0.85], horizon: ['#cfe2ec', 0.95], ground: ['#7c8a70', 0.6] },
     clouds: { cover: 0.42, scale: 1.4, lit: ['#ffffff', 1.25], shade: ['#9fb4cc', 0.85], opacity: 0.9, height: 0.3, wind: [0.004, 0.0015] },
-    amb: ['#d4e4dc', 0.62], bounce: ['#a8a070', 0.2], haze: ['#dce6d4', 0.6], hazeK: 0.006, air: 0.035, mist: 0.24, wet: 0.25,
+    amb: ['#d4e4dc', 0.5], bounce: ['#a8a070', 0.2], haze: ['#d4e0cc', 0.5], hazeK: 0.006, air: 0.05, mist: 0.24, wet: 0.25,
     water: '#16382e', iron: '#f0ede4', leafTint: [1, 1, 1],
-    post: { exposure: 1.0, bloom: [0.36, 0.6, 0.92], vignette: 0.38, grade: { contrast: 1.07, saturation: 1.1, lift: '#020604', gain: '#fffdf6' } },
+    post: { exposure: 0.95, bloom: [0.32, 0.6, 0.95], vignette: 0.38, grade: { contrast: 1.1, saturation: 1.12, lift: '#020604', gain: '#fffdf6' } },
   },
   golden: {
     sun: ['#ffbe74', 4.0], az: -58, el: 17, sky: { zenith: ['#5b7cba', 0.95], horizon: ['#ffd0a0', 1.15], ground: ['#6a5a44', 0.55] },
     clouds: { cover: 0.32, scale: 1.3, lit: ['#ffe0c0', 1.3], shade: ['#8a7c9c', 0.8], opacity: 0.85, height: 0.28, wind: [0.004, 0.001] },
-    amb: ['#e8d4b4', 0.42], bounce: ['#b08850', 0.24], haze: ['#f0cc98', 0.6], hazeK: 0.008, air: 0.06, mist: 0.2, wet: 0.2,
+    amb: ['#e8d4b4', 0.42], bounce: ['#b08850', 0.24], haze: ['#f0cc98', 0.6], hazeK: 0.008, air: 0.08, mist: 0.2, wet: 0.2,
     water: '#1c3428', iron: '#f2e8dc', leafTint: [1.04, 1.0, 0.9],
     post: { exposure: 0.98, bloom: [0.42, 0.62, 0.9], vignette: 0.42, grade: { contrast: 1.08, saturation: 1.12, lift: '#060402', gain: '#fff8ec' } },
   },
   rain: {
     rain: true,
-    sun: ['#e0ecea', 0.5], az: -20, el: 62, sky: { zenith: ['#6e7e84', 0.85], horizon: ['#aeb9b6', 0.95], ground: ['#4e5a50', 0.5] },
+    sun: ['#e0ecea', 0.16], az: -20, el: 62, sky: { zenith: ['#6e7e84', 0.85], horizon: ['#aeb9b6', 0.95], ground: ['#4e5a50', 0.5] },
     clouds: { cover: 0.98, scale: 1.1, lit: ['#bcc6c6', 0.95], shade: ['#5e6a70', 0.65], opacity: 1, height: 0.3, wind: [0.012, 0.004] },
-    amb: ['#c4d4cc', 0.95], bounce: ['#7c8a6c', 0.18], haze: ['#a8b8b0', 0.75], hazeK: 0.02, air: 0.012, mist: 0.42, wet: 0.85,
+    amb: ['#c4d4cc', 1.05], bounce: ['#7c8a6c', 0.2], haze: ['#a8b8b0', 0.7], hazeK: 0.018, air: 0.03, mist: 0.42, wet: 0.85,
     water: '#142c26', iron: '#e4e6e0', leafTint: [0.9, 1.02, 0.96],
     post: { exposure: 1.06, bloom: [0.3, 0.6, 0.95], vignette: 0.44, grade: { contrast: 1.06, saturation: 0.96, lift: '#030605', gain: '#f6fffa' } },
   },
@@ -551,16 +551,16 @@ function fanLeaf(G, rng, { base, az, rise, stalk, radius, color, sway, phase }) 
   G.tube([base, [lerp(base[0], hub[0], 0.5), lerp(base[1], hub[1], 0.5) + 0.1, lerp(base[2], hub[2], 0.5)], hub], 0.035, 3, (q) => sway * q * 0.6);
   const across = [-Math.sin(az), 0, Math.cos(az)];
   const fwd = [Math.cos(az), 0, Math.sin(az)];
-  const tilt = rise * 0.8 + rng.range(-0.2, 0.2);
+  const tilt = rise * 0.9 + 0.25 + rng.range(-0.2, 0.2);
   const plane = [fwd[0] * Math.cos(tilt), Math.sin(tilt), fwd[2] * Math.cos(tilt)];
   const nrm = [-fwd[0] * Math.sin(tilt), Math.cos(tilt), -fwd[2] * Math.sin(tilt)];
   const segs = 26;
   G.pen({ kind: LEAF, color, phase });
   const pt = (kk, r) => {
-    const ph = lerp(-1.35, 1.35, kk / segs);
+    const ph = lerp(-1.5, 1.5, kk / segs);
     const dx = Math.cos(ph), dy = Math.sin(ph);
-    const fold = (Math.round(kk) % 2 ? 1 : -1) * r * 0.06 * radius;
-    const hang = r > 0.62 ? (r - 0.62) * (r - 0.62) * 2.2 * radius : 0;
+    const fold = (Math.round(kk) % 2 ? 1 : -1) * r * 0.09 * radius;
+    const hang = r * r * 0.35 * radius + (r > 0.62 ? (r - 0.62) * (r - 0.62) * 2.6 * radius : 0);
     return [0, 1, 2].map((c) => hub[c] + (plane[c] * dx + across[c] * dy) * r * radius + nrm[c] * (fold - hang));
   };
   for (let k = 0; k < segs; k++) {
@@ -578,7 +578,8 @@ function fanLeaf(G, rng, { base, az, rise, stalk, radius, color, sway, phase }) 
   }
 }
 
-function palm(G, rng, crowns, { x, z, h, lean = 0, kind = 'feather', color }) {
+function palm(G, rng, crowns, { x, z, h, lean = 0, kind = 'feather', color, small = false }) {
+  const sc = small ? 0.65 : 1;
   const phase = rng.range(0, 60);
   const la = rng.range(0, TAU);
   const bend = rng.range(0.02, 0.06);
@@ -589,20 +590,21 @@ function palm(G, rng, crowns, { x, z, h, lean = 0, kind = 'feather', color }) {
   });
   const top = trunk[12];
   G.pen({ kind: TRUNK, color: kind === 'fan' ? [0.42, 0.36, 0.3] : [0.56, 0.5, 0.42], phase, occ: 0.85 });
-  G.tube(trunk, (q) => lerp(kind === 'fan' ? 0.27 : 0.26, kind === 'fan' ? 0.21 : 0.16, q) * (q < 0.04 ? 1.3 : 1), 10);
+  G.tube(trunk, (q) => lerp(kind === 'fan' ? 0.27 : 0.26, kind === 'fan' ? 0.21 : 0.16, q) * (q < 0.04 ? 1.3 : 1) * sc, 10);
   // old leaf bases round the top
-  G.pen({ kind: TRUNK, color: [0.38, 0.3, 0.2], phase, occ: 0.6 });
-  G.lathe(top[0], top[1] - 0.9, top[2], [[0.24, 0], [0.36, 0.35], [0.4, 0.7], [0.3, 1.0], [0.1, 1.1]], 10);
-  const base = [top[0], top[1] + 0.9, top[2]];
+  G.pen({ kind: TRUNK, color: kind === 'fan' ? [0.4, 0.34, 0.26] : [0.42, 0.44, 0.26], phase, occ: 0.6 });
+  const r0 = kind === 'fan' ? 0.21 : 0.16;
+  G.lathe(top[0], top[1] - 0.9 * sc, top[2], [[r0, 0], [r0 * 1.15, 0.35], [r0 * 1.3, 0.75], [r0 * 1.1, 1.0], [0.05, 1.1]].map(([r, y]) => [r * sc, y * sc]), 10);
+  const base = [top[0], top[1] + 0.9 * sc, top[2]];
   if (kind === 'fan') {
-    const n = 16;
+    const n = 26;
     for (let i = 0; i < n; i++) {
       const ring_ = i / n;
-      fanLeaf(G, rng, { base, az: i * 2.39996 + rng.range(-0.2, 0.2), rise: lerp(1.25, 0.05, ring_) + rng.range(-0.15, 0.15), stalk: lerp(1.2, 2.0, ring_), radius: rng.range(1.2, 1.6), color: green(rng, color), sway: 0.05, phase: phase + i });
+      fanLeaf(G, rng, { base, az: i * 2.39996 + rng.range(-0.2, 0.2), rise: lerp(1.35, -0.5, ring_) + rng.range(-0.12, 0.12), stalk: lerp(0.9, 1.5, ring_) * sc, radius: rng.range(0.95, 1.25) * sc, color: green(rng, color), sway: 0.05, phase: phase + i });
     }
-    crowns.push({ c: [base[0], base[1] + 0.6, base[2]], r: 3.4, spokes: 18, density: 0.75, fine: 2 });
+    if (crowns) crowns.push({ c: [base[0], base[1] + 0.6, base[2]], r: 3.4, spokes: 18, density: 0.75, fine: 2 });
   } else {
-    const n = 16;
+    const n = 20;
     for (let i = 0; i < n; i++) {
       const ring_ = i / n;
       frond(G, rng, {
@@ -610,7 +612,7 @@ function palm(G, rng, crowns, { x, z, h, lean = 0, kind = 'feather', color }) {
         leaflet: rng.range(0.8, 1.0), width: 0.04, color: green(rng, color), tip: green(rng, color.map((c, k) => c * [1.1, 1.08, 0.75][k])), sway: 0.07, phase: phase + i * 1.7, hang: 1.1,
       });
     }
-    crowns.push({ c: [base[0], base[1] + 0.3, base[2]], r: 4.0, spokes: 16, density: 0.8, fine: 1 });
+    if (crowns) crowns.push({ c: [base[0], base[1] + 0.3, base[2]], r: 4.0, spokes: 16, density: 0.8, fine: 1 });
   }
 }
 
@@ -621,8 +623,8 @@ function treeFern(G, rng, crowns, { x, z, h, color }) {
     const t = i / 12;
     return [x + lean[0] * t * h * 0.3, h * t, z + lean[1] * t * h * 0.3];
   });
-  G.pen({ kind: FERN, color: [0.24, 0.17, 0.12], phase, occ: 0.8 });
-  G.tube(trunk, (q) => lerp(0.24, 0.17, q) * (1 + 0.08 * Math.sin(q * 40)), 9);
+  G.pen({ kind: FERN, color: [0.36, 0.27, 0.19], phase, occ: 0.8 });
+  G.tube(trunk, (q) => lerp(0.2, 0.15, q) * (1 + 0.08 * Math.sin(q * 40)), 9);
   const top = trunk[12];
   const n = 16;
   for (let i = 0; i < n; i++) {
@@ -647,19 +649,19 @@ function treeFern(G, rng, crowns, { x, z, h, color }) {
 }
 
 // Big paddle leaves on soft stems, torn along their veins.
-function banana(G, rng, crowns, { x, z, h, color }) {
+function banana(G, rng, crowns, { x, z, h, color, stems = 3, scale = 1 }) {
   const phase = rng.range(0, 60);
-  for (let s = 0; s < 3; s++) {
-    const sx = x + rng.range(-0.5, 0.5), sz = z + rng.range(-0.5, 0.5);
+  for (let s = 0; s < stems; s++) {
+    const sx = x + rng.range(-0.5, 0.5) * scale, sz = z + rng.range(-0.5, 0.5) * scale;
     const hh = h * rng.range(0.7, 1.05);
     G.pen({ kind: TRUNK, color: [0.46, 0.5, 0.3], phase, occ: 0.8 });
-    G.tube([[sx, 0, sz], [sx, hh * 0.5, sz], [sx, hh, sz]], (q) => lerp(0.17, 0.11, q), 8);
+    G.tube([[sx, 0, sz], [sx, hh * 0.5, sz], [sx, hh, sz]], (q) => lerp(0.17, 0.11, q) * scale, 8);
     const leaves = 7;
     for (let i = 0; i < leaves; i++) {
       const az = i * 2.39996 + s;
       const ring_ = i / leaves;
-      const len = rng.range(1.9, 2.5);
-      const wide = rng.range(0.32, 0.42);
+      const len = rng.range(1.9, 2.5) * scale;
+      const wide = rng.range(0.32, 0.42) * scale;
       const rise = lerp(1.2, 0.35, ring_);
       const dir = [Math.cos(az), 0, Math.sin(az)];
       const across = [-dir[2], 0, dir[0]];
@@ -671,7 +673,7 @@ function banana(G, rng, crowns, { x, z, h, color }) {
         const e = rise - 1.6 * t * t * (0.6 + ring_);
         spine.push({ p: p.slice(), e });
         const d = [dir[0] * Math.cos(e), Math.sin(e), dir[2] * Math.cos(e)];
-        const step = k === 0 ? 0.6 : len / steps;
+        const step = k === 0 ? 0.6 * scale : len / steps;
         p = [p[0] + d[0] * step, p[1] + d[1] * step, p[2] + d[2] * step];
       }
       G.pen({ kind: LEAF, color: green(rng, color), phase: phase + i * 2 });
@@ -703,7 +705,7 @@ function banana(G, rng, crowns, { x, z, h, color }) {
       }
     }
   }
-  crowns.push({ c: [x, h * 0.95, z], r: 2.4, spokes: 7, density: 0.85, fine: 0 });
+  if (crowns) crowns.push({ c: [x, h * 0.95, z], r: 2.4, spokes: 7, density: 0.85, fine: 0 });
 }
 
 // A clump of heart-shaped leaves on long stalks, low in the beds.
@@ -877,6 +879,12 @@ function garden(G, rng, P) {
   const ferns = [[9.6, -2.5, 3.4], [-9.4, 3.5, 2.8], [9.2, -13, 3.8], [-9.8, -15.5, 3.2], [2.8, 5.2, 2.6], [-2.9, -15.5, 2.4], [9.5, 8.5, 3.0], [-9.2, -27, 3.6], [9.4, -31, 3.0], [2.6, -28.5, 2.2], [-9.6, 11, 3.4]];
   for (const [x, z, h] of ferns) treeFern(G, rng, crowns, { x: x * flip, z, h: h * rng.range(0.9, 1.1), color: fernGreen });
   for (const [x, z, h] of [[-9.2, -6.5, 3.6], [9.0, -21.5, 3.9], [-9.4, -38, 3.4], [9.3, 4.6, 3.2]]) banana(G, rng, crowns, { x: x * flip, z, h, color: banGreen });
+  // more tree ferns and young palms filling the beds
+  const more = [[3.2, -21.5], [-3.0, -26.0], [5.6, -30.5], [-5.6, -36.5], [3.0, -34.5], [-2.8, 4.2], [5.8, 6.8], [-6.0, -16.5], [5.9, -12.5], [-9.0, -21.0], [9.8, -26.5], [-9.6, -32.0], [9.7, -36.5], [-9.9, 7.8], [9.6, 12.0], [-3.2, -39.5]];
+  more.forEach(([x, z], i) => {
+    if (i % 3 === 2) palm(G, rng, null, { x: x * flip, z, h: rng.range(3.2, 4.6), lean: 0.04, kind: 'fan', color: fanGreen, small: true });
+    else treeFern(G, rng, crowns, { x: x * flip, z, h: rng.range(1.8, 3.6), color: fernGreen });
+  });
   // the beds' undergrowth
   const inBed = (x, z) => {
     const ax = Math.abs(x);
@@ -891,7 +899,8 @@ function garden(G, rng, P) {
     if (!inBed(x, z)) continue;
     n++;
     const pick = rng.next();
-    if (pick < 0.42) aroid(G, rng, { x, z, size: rng.range(0.7, 1.4), color: aroidGreen });
+    if (pick < 0.08) banana(G, rng, null, { x, z, h: rng.range(1.1, 1.7), color: C([0.3, 0.5, 0.2]), stems: 2, scale: 0.5 });
+    else if (pick < 0.42) aroid(G, rng, { x, z, size: rng.range(0.7, 1.4), color: aroidGreen });
     else if (pick < 0.88) {
       const ph = rng.range(0, 60);
       const k = 5 + Math.floor(rng.next() * 3);
@@ -1152,21 +1161,21 @@ void main() {
     float tree = 0.03 + 0.09 * dsNoise(vec2(az * 9.0, 1.0)) + 0.05 * dsNoise(vec2(az * 31.0, 2.0));
     float outside = 1.0 - smoothstep(tree - 0.01, tree + 0.01, rd.y);
     sky = mix(sky, mix(uHaze.rgb * 0.55, vec3(0.05, 0.09, 0.04) + uAmb * 0.25, 0.55), outside * 0.85);
-    vec2 cell = end ? vec2(floor(g.x / 1.2), floor((g.y - 0.9) / 2.5)) : vec2(floor(g.x / ${f(BAR)}), floor(g.y / 0.6) + part * 37.0);
+    vec2 cell = end ? vec2(floor(g.x / 0.6), floor((g.y - 0.9) / 0.625) + 900.0) : vec2(floor(g.x / ${f(BAR)}), floor(g.y / 0.6) + part * 37.0);
     float k = dsHash12(cell);
     float k2 = dsHash12(cell + 17.0);
     vec3 c = sky;
     float toward = max(dot(rd, L), 0.0);
     vec3 milk = uAmb * 1.0 + uSun * (0.08 + 1.0 * pow(toward, 6.0)) * (1.0 - uRainy * 0.6);
     float fogged = dsFbm(g * vec2(1.4, 2.2) + cell * 3.0);
-    if (k < uMist) c = mix(sky, milk, 0.4 + 0.25 * fogged);
+    if (k < uMist) c = mix(sky, milk, 0.3 + 0.2 * fogged);
     else if (k > 0.92) c *= vec3(0.6, 0.86, 0.64);
-    else c = mix(c, milk, 0.1 + 0.18 * fogged * fogged);
+    else c = mix(c, milk, 0.05 + 0.12 * fogged * fogged);
     // condensation beads
     float bead = smoothstep(0.72, 0.9, dsNoise(g * vec2(9.0, 5.0) + cell * 7.0)) * (0.4 + 0.6 * uWet);
     c = mix(c, milk * 1.1, bead * 0.35);
     // a crack, here and there
-    vec2 pf = end ? fract(vec2(g.x / 1.2, (g.y - 0.9) / 2.5)) : fract(vec2(g.x / ${f(BAR)}, g.y / 0.6));
+    vec2 pf = end ? fract(vec2(g.x / 0.6, (g.y - 0.9) / 0.625)) : fract(vec2(g.x / ${f(BAR)}, g.y / 0.6));
     if (k2 > 0.965) {
       vec2 cf = pf - 0.5;
       float line = abs(cf.y - cf.x * (k2 - 0.98) * 30.0 - 0.1 * sin(cf.x * 13.0));
@@ -1185,9 +1194,10 @@ void main() {
     c *= 0.86 + 0.14 * smoothstep(0.0, 0.18, edge);
     // the glazing bars, and the laps where one pane overlaps the next
     float pxz = fwidth(g.x) + 1e-4, pxy = fwidth(g.y) + 1e-4;
-    float bz = end ? 1.2 : ${f(BAR)};
+    float bz = ${f(BAR)};
+    float by = end ? 0.625 : 0.6;
     float dz = abs(fract(g.x / bz + 0.5) - 0.5) * bz;
-    float dy = abs(fract(g.y / 0.6 + 0.5) - 0.5) * 0.6;
+    float dy = abs(fract((g.y - (end ? 0.9 : 0.0)) / by + 0.5) - 0.5) * by;
     float bar = (1.0 - smoothstep(0.022 - pxz, 0.022 + pxz, dz)) * min(1.0, 0.03 / pxz);
     float lap = (1.0 - smoothstep(0.004, 0.004 + pxy * 1.5, dy)) * 0.4 * min(1.0, 0.01 / pxy);
     vec3 ironCol = uIron * (uAmb * 0.55 + uBounce * 1.2 + lamps(vP, n, 0.5) * 0.4);
@@ -1196,7 +1206,7 @@ void main() {
 #ifdef NIGHT
     // the lamps caught in the glass
     vec3 rr = reflect(rd, n);
-    for (int i = 0; i < uN.y; i++) c += uLamp * 0.05 * pow(max(dot(rr, normalize(uLampPos[i] - vP)), 0.0), 900.0);
+    for (int i = 0; i < uN.y; i++) c += uLamp * 0.06 * pow(max(dot(rr, normalize(uLampPos[i] - vP)), 0.0), 8000.0);
 #endif
     col = c;
   } else if (kind == ${LAMP}) {
@@ -1228,7 +1238,7 @@ void main() {
     vec3 hv = normalize(L + v);
     col += uSun * pow(max(dot(wn, hv), 0.0), 900.0) * 60.0 * sunVis(vP, 0.0);
 #ifdef NIGHT
-    for (int i = 0; i < uN.y; i++) col += uLamp * 0.5 * pow(max(dot(r, normalize(uLampPos[i] - vP)), 0.0), 600.0);
+    for (int i = 0; i < uN.y; i++) col += uLamp * 0.25 * pow(max(dot(r, normalize(uLampPos[i] - vP)), 0.0), 2500.0);
 #endif
   } else {
     vec2 uv = vU;
