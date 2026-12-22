@@ -321,12 +321,12 @@ function createCountry({ atmo, rng, noise, P, uniforms }) {
   scene.add(createSky(atmo));
   const mats = landMaterials(atmo, uniforms);
   const C = P.land;
-  const light = { sunDir: atmo.uniforms.uSunDir.value, sun: P.sunLight.map((v) => v * 1.0), sky: P.skyLight.map((v) => v * 0.95), ground: P.skyLight.map((v, i) => v * [0.42, 0.46, 0.3][i]) };
+  const light = { sunDir: atmo.uniforms.uSunDir.value, sun: P.sunLight.map((v) => v * 0.8), sky: P.skyLight.map((v) => v * 0.8), ground: P.skyLight.map((v, i) => v * [0.42, 0.46, 0.3][i]) };
   const wood = { rng, light, bark: C.bark, dark: C.leafDark, leaf: C.leaf, tip: C.leafTip };
   const trees = [
-    leafyTree({ ...wood, cards: 620, cardSize: 0.13, limbs: 5, puffs: 12 }),
-    leafyTree({ ...wood, cards: 560, cardSize: 0.12, limbs: 5, puffs: 12, crown: { y: 0.6, r: 0.27, h: 0.36 }, fork: 0.24 }),
-    leafyTree({ ...wood, cards: 520, cardSize: 0.14, limbs: 5, puffs: 10, crown: { y: 0.66, r: 0.5, h: 0.23 }, leaf: C.leaf2, tip: C.leafTip }),
+    leafyTree({ ...wood, cards: 700, cardSize: 0.14, limbs: 6, puffs: 15, crown: { y: 0.58, r: 0.4, h: 0.38 }, fork: 0.2, puffSize: [0.12, 0.19] }),
+    leafyTree({ ...wood, cards: 620, cardSize: 0.12, limbs: 5, puffs: 15, crown: { y: 0.55, r: 0.25, h: 0.43 }, fork: 0.16, puffSize: [0.1, 0.16] }),
+    leafyTree({ ...wood, cards: 660, cardSize: 0.15, limbs: 6, puffs: 14, crown: { y: 0.55, r: 0.5, h: 0.34 }, fork: 0.19, puffSize: [0.13, 0.2], leaf: C.leaf2, tip: C.leafTip }),
   ];
   const bush = leafyShrub({ rng, light, dark: C.leafDark, leaf: C.leaf, tip: C.leafTip, puffs: 4, cards: 30, cardSize: 0.36, spread: 0.36 });
   const near = leafyShrub({ rng, light, dark: C.leafDark, leaf: C.leaf2, tip: C.leafTip, puffs: 6, cards: 150, cardSize: 0.19, spread: 0.34 });
@@ -411,15 +411,15 @@ function createCountry({ atmo, rng, noise, P, uniforms }) {
       const x = 20 + i * 40;
       const y = canon(-6.8);
       b.home();
-      b.box(x, y + 3.6, -6.8, 0.24, 7.4, 0.24, C.pole, 1);
-      for (const a of [3.62, 4.12]) {
+      b.box(x, y + 3.2, -6.8, 0.2, 7.2, 0.2, C.pole, 1);
+      for (const a of [4.35, 4.8]) {
         b.box(x, y + a, -6.8, 0.12, 0.13, 1.5, C.pole, 1);
         for (const zz of [-0.62, -0.28, 0.28, 0.62]) b.box(x, y + a + 0.14, -6.8 + zz, 0.09, 0.14, 0.08, [0.75, 0.8, 0.78], 1);
       }
-      for (const a of [3.82, 4.32]) {
-        for (const zz of [-0.62, -0.28, 0.28, 0.62]) {
-          const pts = Array.from({ length: 9 }, (_, k) => [x + k * 5, y + a - 0.62 * (1 - Math.pow(k / 4 - 1, 2)), -6.8 + zz]);
-          b.rod(pts, 0.011, [0.09, 0.09, 0.1], 1, 0, 3);
+      for (const a of [4.55, 5.0]) {
+        for (const zz of [-0.62, 0.62]) {
+          const pts = Array.from({ length: 9 }, (_, k) => [x + k * 5, y + a - 0.4 * (1 - Math.pow(k / 4 - 1, 2)), -6.8 + zz]);
+          b.rod(pts, 0.008, [0.09, 0.09, 0.1], 1, 0, 3);
         }
       }
     }
@@ -428,7 +428,7 @@ function createCountry({ atmo, rng, noise, P, uniforms }) {
       for (const a of [0.45, 0.75, 1.05]) b.box(L / 2, canon(-9.8) + a, -9.8, L, 0.035, 0.03, C.post, 1);
     }
     if (kind === 'wall') {
-      for (let x = 0; x < L; x += 2) b.box(x + 1, h(x + 1, -13) + 0.45, -13 + 0.2 * Math.sin(x * 0.12), 2.02, 1.2 + 0.1 * hash(x), 0.55, mix3(C.stone, [0.2, 0.2, 0.18], 0.4 * hash(x + 3)), 1);
+      for (let x = 0; x < L; x += 2) b.box(x + 1, h(x + 1, -13) + 0.25, -14 + 0.2 * Math.sin(x * 0.12), 2.02, 1.0 + 0.16 * hash(x), 0.55, mix3(C.stone, mix3(C.verge, [0.12, 0.12, 0.1], 0.5), 0.25 + 0.6 * hash(x + 3)), 1);
     }
     parts.push(b.geometry());
     const bushes = [];
@@ -626,10 +626,10 @@ function createCountry({ atmo, rng, noise, P, uniforms }) {
   const RANGE = 26000;
   const peak = (x, z) => {
     const a = (x / RANGE) * Math.PI * 2;
-    const u = Math.cos(a) * 3.1;
-    const w = Math.sin(a) * 3.1;
+    const u = Math.cos(a) * 2.4;
+    const w = Math.sin(a) * 2.4;
     const body = smoothstep(-4200, -6800, z) * (1 - 0.55 * smoothstep(-7600, -9600, z));
-    return 120 + body * (P.peaks * (0.25 + 0.95 * ridged2(noise, u + z * 0.00016, w + z * 0.00021, 5)) * (0.75 + 0.5 * noise.noise(u * 0.7 + 5, w * 0.7)));
+    return 120 + body * P.peaks * (0.42 + 0.3 * fbm2(noise, u * 1.6 + 5, w * 1.6 + z * 0.0001, 2) + 0.5 * ridged2(noise, u * 1.5 + z * 0.00013, w * 1.5 + z * 0.0002, 4));
   };
   const range = groundGrid(steps(0, RANGE, 260), steps(-4200, -9600, 20), peak, (x, z) => {
     const y = peak(x, z);
@@ -832,10 +832,10 @@ function createPane(uniforms, W, bottom, top) {
         vec2 p = vP.xy;
         vec3 drop = vec3(0.0);
         if (uRain > 0.0) {
-          drop = runningDrops(p, 26.0, 1.5);
-          if (drop.z <= 0.0) drop = runningDrops(p + 3.7, 41.0, 1.1);
-          if (drop.z <= 0.0) drop = restingDrops(p, 52.0, 0.55 * uRain);
-          if (drop.z <= 0.0) drop = restingDrops(p + 1.3, 110.0, 0.7 * uRain);
+          drop = runningDrops(p, 15.0, 1.25);
+          if (drop.z <= 0.0) drop = runningDrops(p + 3.7, 27.0, 1.0);
+          if (drop.z <= 0.0) drop = restingDrops(p, 34.0, 0.5 * uRain);
+          if (drop.z <= 0.0) drop = restingDrops(p + 1.3, 78.0, 0.7 * uRain);
         }
         vec3 clear = vec3(0.0);
         // a thin wet film softens everything a little and ripples it
@@ -1155,8 +1155,6 @@ function createRoom(uniforms, P, narrow, W, bottom, top) {
       const y = 0.5 + cyy * ((h - 0.0) / 2 + 0.08) * lerp(0.94, 1, round);
       return s > 0 ? [x, y, z] : [x, y, z];
     }, C.plush, 3, s));
-    // piping along the top front edge
-    b.rod(Array.from({ length: 20 }, (_, i) => [inner + s * 0.018, 0.5 + 0.64 * 0.965, lerp(0.12, 1.1, i / 19)]), 0.006, C.cord, 0, 0, 6);
     // cushion
     b.box(inner - s * 0.18, 0.4, 0.6, 0.4, 0.14, 1.02, C.plush, 3, s);
   }
@@ -1251,7 +1249,7 @@ function createRoom(uniforms, P, narrow, W, bottom, top) {
           l /= sqrt(d2);
           sum += max(dot(n, l), 0.0) * max(-l.z, 0.0) / d2 * (k.y > 0.0 ? 1.25 : 0.75);
         }
-        return uSkyLight * uDay * sum * uOpening.x * 0.17;
+        return uSkyLight * uDay * sum * uOpening.x * 0.36;
       }
 
       float sunThrough(vec3 p) {
@@ -1510,21 +1508,21 @@ const MOODS = {
     sunLight: [1.75, 1.6, 1.3],
     skyLight: [0.42, 0.56, 0.78],
     lamp: [0.42, 0.26, 0.11],
-    roomLight: [0.085, 0.068, 0.052],
+    roomLight: [0.2, 0.165, 0.13],
     patches: [0.62, 0.0052, 0.1, 0.5],
     rain: 0,
     showers: 1,
-    peaks: 1250,
-    snowline: 1150,
+    peaks: 1150,
+    snowline: 900,
     atmo: {
       zenith: ['#2a6cc0', 0.8], horizon: ['#b4d6ea', 0.95], ground: '#8fa88c', skyCurve: 0.7, sunColor: ['#fff2d8', 1], glow: [0.5, 9, 10, 0.8], horizonGlow: 0.15,
       fog: { density: 0.00014, falloff: 0.0006, base: 0 },
       clouds: { cover: 0.56, scale: 0.85, lit: ['#fffaf0', 1.05], shade: ['#8fa8c4', 0.75], opacity: 0.95, height: 0.3, wind: [-0.006, 0.002] },
     },
     land: {
-      fields: [lin('#4c8a2c'), lin('#76a838'), lin('#a4bc50'), lin('#8ab048'), lin('#6a7a40')],
-      verge: lin('#5e9230'), straw: lin('#b8b468'), ballast: lin('#6a645c'), shore: lin('#a09868'), rock: lin('#6c7278'),
-      leaf: lin('#6aa030'), leaf2: lin('#86b044'), leafDark: lin('#1c3c14'), leafTip: lin('#c0d868'), bark: lin('#4a3c2e'),
+      fields: [lin('#456f2c'), lin('#64883a'), lin('#8c9c4c'), lin('#749446'), lin('#66683c')],
+      verge: lin('#527830'), straw: lin('#a8a060'), ballast: lin('#6a645c'), shore: lin('#a09868'), rock: lin('#6c7278'),
+      leaf: lin('#4c7828'), leaf2: lin('#64883a'), leafDark: lin('#16300f'), leafTip: lin('#8aa444'), bark: lin('#4a3c2e'),
       stone: lin('#a8a290'), pole: lin('#4a3a2c'), post: lin('#7a6a54'), wool: lin('#e8e2d0'),
       walls: [lin('#d8cdb4'), lin('#f0ebdc'), lin('#b8a488')], roofs: [lin('#6c5a58'), lin('#5a6068'), lin('#94543c')], door: lin('#2c5a4c'),
       water: [0.03, 0.09, 0.09],
@@ -1537,7 +1535,7 @@ const MOODS = {
     sunLight: [0.12, 0.13, 0.13],
     skyLight: [0.52, 0.6, 0.64],
     lamp: [1.15, 0.66, 0.26],
-    roomLight: [0.085, 0.06, 0.04],
+    roomLight: [0.19, 0.135, 0.09],
     patches: [0.3, 0.004, 0.2, 0.5],
     rain: 1,
     peaks: 900,
@@ -1548,7 +1546,7 @@ const MOODS = {
       clouds: { cover: 0.78, scale: 0.8, lit: ['#b8c4c8', 0.78], shade: ['#6c7c86', 0.62], opacity: 0.8, height: 0.3, wind: [-0.008, 0.002] },
     },
     land: {
-      fields: [lin('#3c6c34'), lin('#5c8440'), lin('#7c9450'), lin('#6c8c48'), lin('#50583c')],
+      fields: [lin('#46683c'), lin('#5f7c48'), lin('#7c8a58'), lin('#6c8250'), lin('#565c44')],
       verge: lin('#4c7634'), straw: lin('#94945c'), ballast: lin('#4c4c4a'), shore: lin('#747458'), rock: lin('#545c62'),
       leaf: lin('#4c7c34'), leaf2: lin('#648a40'), leafDark: lin('#183020'), leafTip: lin('#86a458'), bark: lin('#322a24'),
       stone: lin('#7c7c74'), pole: lin('#342a22'), post: lin('#544a40'), wool: lin('#c4c0b4'),
@@ -1563,7 +1561,7 @@ const MOODS = {
     sunLight: [2.1, 1.55, 0.92],
     skyLight: [0.44, 0.5, 0.6],
     lamp: [0.36, 0.22, 0.09],
-    roomLight: [0.105, 0.075, 0.048],
+    roomLight: [0.23, 0.17, 0.115],
     patches: [0.35, 0.004, 0.12, 0.56],
     rain: 0,
     peaks: 900,
@@ -1574,9 +1572,9 @@ const MOODS = {
       clouds: { cover: 0.42, scale: 0.9, lit: ['#fff2d8', 1.05], shade: ['#b0a8ac', 0.8], opacity: 0.9, height: 0.3, wind: [-0.004, 0.002] },
     },
     land: {
-      fields: [lin('#8c9440'), lin('#d0a848'), lin('#e8c868'), lin('#dcb050'), lin('#8c7c44')],
+      fields: [lin('#74803a'), lin('#b89444'), lin('#d4b05c'), lin('#c89c48'), lin('#80703e')],
       verge: lin('#a89c48'), straw: lin('#e8cc80'), ballast: lin('#7c7060'), shore: lin('#b4a070'), rock: lin('#80766c'),
-      leaf: lin('#6c8430'), leaf2: lin('#8c9438'), leafDark: lin('#28381a'), leafTip: lin('#c8b858'), bark: lin('#4c3c2c'),
+      leaf: lin('#58702a'), leaf2: lin('#747c30'), leafDark: lin('#1e2c14'), leafTip: lin('#a09440'), bark: lin('#4c3c2c'),
       stone: lin('#b8a888'), pole: lin('#54422e'), post: lin('#8c7452'), wool: lin('#ece0c4'),
       walls: [lin('#dcc8a0'), lin('#f0e4c8'), lin('#b8946c')], roofs: [lin('#a45c3c'), lin('#7c6058'), lin('#b47048')], door: lin('#34545c'),
       water: [0.04, 0.08, 0.08],
@@ -1589,7 +1587,7 @@ const MOODS = {
     sunLight: [0.95, 0.85, 0.72],
     skyLight: [0.5, 0.62, 0.82],
     lamp: [1.0, 0.58, 0.23],
-    roomLight: [0.105, 0.068, 0.042],
+    roomLight: [0.22, 0.15, 0.1],
     patches: [0.35, 0.004, 0.15, 0.5],
     rain: 0,
     frost: 0.75,
@@ -1798,10 +1796,10 @@ export default {
     return {
       post: P.post,
       cameraAt(t, pos, look) {
-        const back = lerp(1.62, 2.28, narrow);
+        const back = lerp(1.4, 2.12, narrow);
         const y = lerp(1.2, 1.34, narrow);
         pos.set(0.05 * Math.sin(t * 0.043 + 1) * (1 - 0.6 * narrow) + 0.0016 * rock(t * 0.9), y + 0.025 * Math.sin(t * 0.031) + 0.0012 * jolt(t), back + 0.05 * Math.sin(t * 0.027));
-        look.set(0.04 * Math.sin(t * 0.037), y - 0.045 + 0.018 * Math.sin(t * 0.029 + 2), 0);
+        look.set(0.04 * Math.sin(t * 0.037), y - lerp(0.03, 0.045, narrow) + 0.018 * Math.sin(t * 0.029 + 2), 0);
       },
     };
   },
