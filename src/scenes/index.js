@@ -39,6 +39,16 @@ import stormFront from './stormFront.js';
 import jellyfishBloom from './jellyfishBloom.js';
 import balloonMorning from './balloonMorning.js';
 import winterVillage from './winterVillage.js';
+import prismSpring from './prismSpring.js';
+import roseWindow from './roseWindow.js';
+import paperValley from './paperValley.js';
+import murmuration from './murmuration.js';
+import clockworkHall from './clockworkHall.js';
+import inkMountains from './inkMountains.js';
+import stillBaths from './stillBaths.js';
+import dewdropWeb from './dewdropWeb.js';
+import cloudWhales from './cloudWhales.js';
+import windowSeat from './windowSeat.js';
 
 export const SCENES = [
   goldenSea,
@@ -82,4 +92,14 @@ export const SCENES = [
   jellyfishBloom,
   balloonMorning,
   winterVillage,
+  prismSpring,
+  roseWindow,
+  paperValley,
+  murmuration,
+  clockworkHall,
+  inkMountains,
+  stillBaths,
+  dewdropWeb,
+  cloudWhales,
+  windowSeat,
 ];
