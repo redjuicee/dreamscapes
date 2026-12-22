@@ -301,7 +301,93 @@ export function firTree({ rng, light, bark, dark, leaf, snow = null, whorls = 17
   return g;
 }
 
+// A plant made of long arching leaves springing from one point: ferns (use shape 'spray') or big
+// tropical leaves (shape 'paddle'). About one unit from heart to leaf tip. Give it a stem height to
+// make a tree fern or a small palm.
+export function frondPlant({ rng, light, dark, leaf, bark = [0.1, 0.07, 0.05], fronds = 12, rings = 2, width = 0.16, rise = [0.5, 1.2], arch = 1.5, steps = 5, stem = 0, stemR = 0.05, fold = 0.35, translucency = 0.5, spread = 1 }) {
+  const L = light.sunDir.clone().normalize();
+  const out = { pos: [], nor: [], col: [], card: [] };
+  const heart = new THREE.Vector3(0, stem, 0);
+  for (let r = 0; r < rings; r++) {
+    const inner = rings > 1 ? r / (rings - 1) : 0; // the inner leaves are younger and stand up more
+    const count = Math.round(fronds / rings);
+    for (let i = 0; i < count; i++) {
+      const az = ((i + r * 0.5) / count) * Math.PI * 2 * spread + rng.range(-0.25, 0.25);
+      const len = rng.range(0.8, 1.08) * (1 - 0.25 * inner);
+      const e0 = rng.range(rise[0], rise[1]) * (1 - inner) + 1.3 * inner;
+      const bend = arch * rng.range(0.8, 1.2) * (1 - 0.35 * inner);
+      const dir = new THREE.Vector3(Math.cos(az), 0, Math.sin(az));
+      const across = new THREE.Vector3(-dir.z, 0, dir.x);
+      const spine = [heart.clone()];
+      const ups = [];
+      for (let k = 0; k <= steps; k++) {
+        const e = e0 - bend * ((k + 0.5) / steps);
+        const d = dir.clone().multiplyScalar(Math.cos(e)).add(new THREE.Vector3(0, Math.sin(e), 0));
+        ups.push(dir.clone().multiplyScalar(-Math.sin(e)).add(new THREE.Vector3(0, Math.cos(e), 0)));
+        if (k < steps) spine.push(spine[k].clone().addScaledVector(d, len / steps));
+      }
+      const seed = rng.next();
+      const j = rng.range(0.82, 1.16);
+      const shade = (k, side) => {
+        const t = k / steps;
+        const n = ups[k].clone().addScaledVector(across, side * fold).normalize();
+        const d = n.dot(L);
+        const direct = (Math.max(0, d) * (1 - translucency) + (d * 0.5 + 0.5) * translucency) * (0.25 + 0.75 * smoothstep(0, 0.5, t));
+        const amb = 0.3 + 0.7 * smoothstep(0, 0.6, t);
+        const alb = mix3(dark, leaf, 0.2 + 0.8 * smoothstep(0, 0.7, t));
+        return [0, 1, 2].map((c) => j * alb[c] * (light.sun[c] * direct + (light.ground[c] + (light.sky[c] - light.ground[c]) * (n.y * 0.5 + 0.5)) * amb));
+      };
+      const pt = (k, side) => spine[k].clone().addScaledVector(across, side * width).addScaledVector(ups[k], -Math.abs(side) * width * fold);
+      for (let k = 0; k < steps; k++) {
+        for (const side of [-1, 1]) {
+          for (const [kk, ss] of [[k, 0], [k + 1, 0], [k + 1, side], [k, 0], [k + 1, side], [k, side]]) {
+            const p = pt(kk, ss);
+            const n = ups[kk];
+            out.pos.push(p.x, p.y, p.z);
+            out.nor.push(n.x, n.y, n.z);
+            out.col.push(...shade(kk, side));
+            out.card.push(kk / steps, ss * 0.5 + 0.5, seed);
+          }
+        }
+      }
+    }
+  }
+  const parts = [cardsGeometry(out)];
+  if (stem > 0) {
+    parts.push(woodPart(new THREE.Vector3(0, -0.08, 0), new THREE.Vector3(0, stem * 0.5, 0), stemR * 1.3, stemR, 7, bark, light, [], 1));
+    parts.push(woodPart(new THREE.Vector3(0, stem * 0.5, 0), new THREE.Vector3(0, stem * 1.02, 0), stemR, stemR * 0.85, 7, bark, light, [], 1));
+  }
+  const g = mergeGeometries(parts);
+  parts.forEach((p) => p.dispose());
+  return g;
+}
+
+// Hanging creepers: strands one unit long, dropping from y = 0, each a string of small leaf cards.
+export function creepers({ rng, light, dark, leaf, strands = 7, wide = 0.35, cards = 9, cardSize = 0.13 }) {
+  const out = { pos: [], nor: [], col: [], card: [] };
+  const L = light.sunDir.clone().normalize();
+  for (let s = 0; s < strands; s++) {
+    const x = rng.range(-wide, wide);
+    const len = rng.range(0.45, 1);
+    const n = Math.max(3, Math.round(cards * len));
+    for (let i = 0; i < n; i++) {
+      const t = (i + rng.range(0, 0.6)) / n;
+      const p = new THREE.Vector3(x + 0.03 * Math.sin(t * 7 + s), -t * len, rng.range(0.0, 0.05));
+      const nor = new THREE.Vector3(rng.range(-0.5, 0.5), 0.45, 1).normalize();
+      const j = rng.range(0.75, 1.15);
+      pushCard(out, p, nor, cardSize * rng.range(0.7, 1.2) * (1 - 0.35 * t), rng, () => {
+        const alb = mix3(dark, leaf, rng.next());
+        const d = Math.max(0, nor.dot(L)) * 0.6 + 0.2;
+        return [0, 1, 2].map((c) => j * alb[c] * (light.sun[c] * d + light.sky[c] * 0.8));
+      });
+    }
+  }
+  return cardsGeometry(out);
+}
+
 const SHAPES = {
+  // one big smooth leaf with a pale midrib and curved side veins (use cells: 1)
+  paddle: '',
   // one bough of needles filling the whole card (use cells: 1)
   spray: '',
   // five-petalled blossoms with a deeper eye
@@ -322,19 +408,19 @@ const SHAPES = {
 
 // The material for leafyTree and leafyShrub. `shape` is 'blossom' or 'leaf', `cells` how many of
 // them sit across a card. Pass a material already patched with withSway as `base` to let it sway.
-export function foliageMaterial(atmo, { shape = 'leaf', cells = 3, glow = null, base = null } = {}) {
+export function foliageMaterial(atmo, { shape = 'leaf', cells = 3, glow = null, base = null, teeth = 9 } = {}) {
   const material = base || new THREE.MeshBasicMaterial({ vertexColors: true });
   material.side = THREE.DoubleSide;
   material.alphaToCoverage = true;
   withSurface(material, atmo, {
     base: !!base,
-    key: `foliage-${shape}-${cells}-${glow ? 1 : 0}`,
+    key: `foliage-${shape}-${cells}-${teeth}-${glow ? 1 : 0}`,
     uniforms: glow ? { uLeafGlow: { value: new THREE.Color(glow[0], glow[1], glow[2]) } } : {},
     pars: /* glsl */ `
       varying vec3 vCard;
       ${glow ? 'uniform vec3 uLeafGlow;' : ''}
       // signed inside-ness of the nearest leaf or blossom, and its brightness
-      ${shape === 'spray' ? '' : `vec2 leafCluster(vec2 uv, float seed) {
+      ${SHAPES[shape] === '' ? '' : `vec2 leafCluster(vec2 uv, float seed) {
         vec2 q = uv * ${cells.toFixed(1)} - 0.5;
         vec2 base = floor(q);
         vec2 best = vec2(-1.0, 1.0);
@@ -362,11 +448,19 @@ export function foliageMaterial(atmo, { shape = 'leaf', cells = 3, glow = null, 
           shape === 'spray'
             ? `
         float ny = abs(vCard.y - 0.5) * 2.0;
-        float saw = abs(fract(vCard.x * 9.0 - ny * 2.6 + vCard.z * 3.0) - 0.5) * 2.0;
+        float saw = abs(fract(vCard.x * ${teeth.toFixed(1)} - ny * 2.6 + vCard.z * 3.0) - 0.5) * 2.0;
         float wide = 0.98 * pow(max(1.0 - vCard.x, 0.0), 0.55) * (0.45 + 0.55 * smoothstep(0.0, 0.25, vCard.x));
         vec2 lc = vec2((wide * (0.42 + 0.58 * saw) - ny) * 0.5, 0.78 + 0.4 * saw);
         far = 0.0;`
-            : `vec2 lc = far < 1.0 ? leafCluster(vCard.xy, vCard.z) : vec2(0.0, 1.0);`
+            : shape === 'paddle'
+              ? `
+        float ny = abs(vCard.y - 0.5) * 2.0;
+        float wide = 0.98 * sqrt(max(vCard.x * (1.0 - vCard.x) * 4.0, 0.0)) * mix(0.8, 1.0, vCard.x);
+        float vein = abs(fract(vCard.x * 13.0 - ny * 1.6) - 0.5) * 2.0;
+        float rib = 1.0 - smoothstep(0.02, 0.07, ny);
+        vec2 lc = vec2((max(wide, 0.05) - ny) * 0.5, (0.86 + 0.2 * smoothstep(0.0, 0.35, vein)) * (1.0 + 0.5 * rib) * (0.94 + 0.12 * step(0.5, vCard.y)));
+        far = 0.0;`
+              : `vec2 lc = far < 1.0 ? leafCluster(vCard.xy, vCard.z) : vec2(0.0, 1.0);`
         }
         float blob = 0.4 - length(vCard.xy - 0.5) + (dsNoise(vCard.xy * 5.0 + vCard.z * 63.0) - 0.5) * 0.3;
         float s = mix(lc.x, blob * ${cells.toFixed(1)}, far);
@@ -571,7 +665,7 @@ export function createFlutter({ rng, count, box, colors, size, velocity = [0, -0
         }
         vec4 mv = viewMatrix * vec4(p + o, 1.0);
         vec3 rel = abs(p - uCenter) / (uBox * 0.5);
-        vFade = (1.0 - smoothstep(0.75, 1.0, max(rel.x, max(rel.y, rel.z)))) * smoothstep(0.6, 1.6, -mv.z);
+        vFade = (1.0 - smoothstep(0.75, 1.0, max(rel.x, max(rel.y, rel.z)))) * smoothstep(${fly ? '1.6, 3.6' : '0.6, 1.6'}, -mv.z);
         vQ = position.xy * 2.0;
         vCol = aCol * (0.75 + 0.35 * abs(sin(t * (1.1 + h) * uSpin + h * 50.0)));
         gl_Position = projectionMatrix * mv;
