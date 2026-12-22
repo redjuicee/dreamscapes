@@ -910,7 +910,7 @@ export default {
       // so far in front of the sky, a shadow would be a smudge with no cloud near it
       mesh.userData.caster.visible = false;
       const seen = (24 - z) * 0.79 * lerp(1, 0.3, narrow);
-      mesh.position.set(u * side * seen, 26, z);
+      mesh.position.set((u === -0.3 ? lerp(u, -0.85, narrow) : u) * side * seen, 26, z); // on a tall screen that one would cover the sun
       clouds.push({ mesh, a: rng.range(0, 6), s: rng.range(0.24, 0.36), x: mesh.position.x });
     }
 
