@@ -61,7 +61,7 @@ function billowTexture(rng) {
 // The big shape of one cloud: a heap of spheres in a -1..1 tile, flat underneath.
 function heap(rng, kind) {
   const out = [];
-  const put = (x, y, z, r) => out.length < BLOBS && out.push(new THREE.Vector4(x, y, z, r));
+  const put = (x, y, z, r) => out.length < BLOBS && out.push(new THREE.Vector4(x * 0.88, y, z, r * 0.96));
   if (kind === 'tower') {
     // a wide foot, a leaning trunk and a crown of turrets
     const lean = rng.range(-0.22, 0.22);
@@ -137,7 +137,7 @@ function bakeClouds(renderer, rng, sun) {
           float d = coarse(p);
           if (d < 0.07) d = fine(p, d);
           if (d < 0.0) {
-            float a = 1.0 - exp(-clamp(-d * 60.0, 0.05, 1.0) * 0.75);
+            float a = 1.0 - exp(-clamp(-d * 80.0, 0.05, 1.0) * 0.95);
             float tau = 0.0;
             float s = 0.012;
             for (int j = 0; j < 6; j++) {
@@ -145,13 +145,13 @@ function bakeClouds(renderer, rng, sun) {
               float e = coarse(q);
               if (j < 4 && abs(e) < 0.08) e = fine(q, e);
               tau += clamp(-e * 14.0, 0.0, 1.0) * s;
-              s *= 1.85;
+              s *= 2.05;
             }
             // light that has scattered many times still gets through where the direct beam is gone
-            float sun = 0.74 * exp(-tau * 26.0) + 0.26 * exp(-tau * 5.0);
+            float sun = 0.84 * exp(-tau * 24.0) + 0.16 * exp(-tau * 4.0);
             float open = clamp(0.5 + fine(p + vec3(0.0, 0.07, 0.05), coarse(p + vec3(0.0, 0.07, 0.05))) * 6.0, 0.0, 1.0);
             float below = clamp(0.35 + coarse(p + vec3(0.0, -0.13, 0.04)) * 5.0, 0.0, 1.0);
-            light += (1.0 - cover) * a * vec3(sun, open * (0.7 + 0.3 * smoothstep(-0.6, 0.5, p.y)), below);
+            light += (1.0 - cover) * a * vec3(sun, open * (0.55 + 0.45 * smoothstep(-0.6, 0.5, p.y)), below);
             cover += (1.0 - cover) * a;
             p.z -= 0.009;
           } else p.z -= max(d * 0.72, 0.006);
@@ -308,7 +308,7 @@ function whaleGeometry(rng) {
         const a = v * Math.PI * 2;
         const chord = lerp(0.062, 0.034, Math.pow(u, 1.2)) * Math.sqrt(Math.max(1 - Math.pow(u, 7), 0)) * (0.8 + 0.2 * smoothstep(0, 0.12, u)) + 0.0006;
         const k = u * 11 + 0.3;
-        const bump = Math.pow(Math.abs(Math.sin(k * Math.PI)), 0.8) * 0.0065 * knob[Math.min(11, Math.floor(k))] * smoothstep(0.06, 0.16, u) * (1 - 0.4 * u);
+        const bump = Math.pow(Math.abs(Math.sin(k * Math.PI)), 0.8) * 0.0095 * knob[Math.min(11, Math.floor(k))] * smoothstep(0.06, 0.16, u) * (1 - 0.4 * u);
         const c = Math.cos(a);
         const x = (c > 0 ? c * (chord * 0.42 + bump) : c * chord * 0.58) - 0.13 * u * u - 0.03 * u;
         const y = Math.sin(a) * lerp(0.0125, 0.0028, u) * (c > 0 ? 1 : 1 + 0.75 * c) * Math.sqrt(Math.max(1 - Math.pow(u, 9), 0.0004));
@@ -437,7 +437,7 @@ function createPod(atmo, rng, count, P) {
           s = ${FIN.s.toFixed(3)};
         } else if (aPart.x > 1.5) {
           // flukes: hinge on the tail stock and flex at the tips, always a little behind the stroke
-          float a = -0.5 * aSwim.y * cos(aSwim.x - 4.35) - 0.35 * u * aSwim.y * cos(aSwim.x - 4.9);
+          float a = -0.85 * aSwim.y * cos(aSwim.x - 4.35) - 0.4 * u * aSwim.y * cos(aSwim.x - 4.9);
           p.xy = mat2(cos(a), sin(a), -sin(a), cos(a)) * (p.xy - vec2(0.02, 0.0)) + vec2(0.02, 0.0);
           n.xy = mat2(cos(a), sin(a), -sin(a), cos(a)) * n.xy;
           s = 0.985;
@@ -503,20 +503,23 @@ function createPod(atmo, rng, count, P) {
         float ang = vPart.z > 3.14159 ? 6.28318 - vPart.z : vPart.z; // 0 along the back, pi along the belly
 
         float big = dsFbm3(q * vec3(6.0, 9.0, 9.0));
-        float mid = dsNoise3(q * 34.0);
+        float mid = dsNoise3(q * 34.0) * 0.7 + dsNoise3(q * 71.0) * 0.3;
         float fine = dsNoise3(q * 130.0);
+        float grit = dsNoise3(q * vec3(210.0, 260.0, 260.0));
 
         // slate back, darker over the head, clouded with paler blotches
-        vec3 col = uBack * (0.62 + 1.0 * smoothstep(0.3, 0.66, big) * (0.7 + 0.6 * mid));
+        vec3 col = uBack * (0.62 + 1.0 * smoothstep(0.34, 0.6, big) * (0.55 + 0.9 * mid));
         col = mix(col, uBack * vec3(1.9, 1.75, 1.6), smoothstep(0.6, 0.78, mid) * smoothstep(0.42, 0.6, big) * 0.6);
-        col *= 0.86 + 0.28 * fine * near;
-        vec3 pale = vec3(0.80, 0.79, 0.74);
+        col *= 0.74 + 0.34 * fine * near + 0.18 * grit * near;
+        // freckles, and worn patches where old barnacles let go
+        col = mix(col, uBack * vec3(2.3, 2.1, 1.9), smoothstep(0.76, 0.84, fine * 0.75 + mid * 0.35) * near * 0.55);
+        vec3 pale = vec3(0.72, 0.71, 0.66);
         float belly;
         float relief = 0.0;
         float crease = 1.0;
         if (body) {
           float edge = 1.75 + 0.35 * smoothstep(0.5, 0.75, s) - 0.25 * (1.0 - smoothstep(0.05, 0.3, s));
-          belly = smoothstep(edge - 0.14, edge + 0.22, ang + (big - 0.47) * 1.9 + (mid - 0.5) * 0.35);
+          belly = smoothstep(edge - 0.05, edge + 0.1, ang + (big - 0.47) * 1.7 + (mid - 0.5) * 0.7 + (fine - 0.5) * 0.25 * near);
         } else {
           // flippers and flukes are white below, and frayed white along the leading edge
           float under = smoothstep(0.1, -0.25, vUp + (big - 0.5) * 0.9);
@@ -560,9 +563,10 @@ function createPod(atmo, rng, count, P) {
           float er = length(e * vec2(1.0, 1.35));
           float ring = smoothstep(0.007, 0.0095, er) * (1.0 - smoothstep(0.0095, 0.016, er));
           crease *= 1.0 - 0.45 * ring;
-          col = mix(col, uBack * 1.5, (1.0 - smoothstep(0.014, 0.024, er)) * 0.6);
-          float ball = 1.0 - smoothstep(0.0055, 0.0072, er);
-          col = mix(col, vec3(0.006, 0.006, 0.009), ball);
+          col = mix(col, uBack * 0.75, 1.0 - smoothstep(0.009, 0.022, er + (mid - 0.5) * 0.008));
+          float lid = smoothstep(-0.0035, -0.0012, 0.0028 - e.y - er * er * 60.0); // the upper lid hoods it
+          float ball = (1.0 - smoothstep(0.0048, 0.0062, er)) * lid;
+          col = mix(col, vec3(0.008, 0.007, 0.007), ball);
           // a shadow where the flipper joins
           float root = length(vec2(vRest.x - (0.5 - ${FIN.s.toFixed(3)} - 0.008), (vRest.y - ${FIN.y.toFixed(3)}) * 1.6));
           crease *= 0.55 + 0.45 * smoothstep(0.02, 0.075, root);
@@ -573,7 +577,7 @@ function createPod(atmo, rng, count, P) {
 
         // old scrapes: thin pale threads
         float line = abs(dsNoise3(q * vec3(9.0, 30.0, 30.0) + big * 3.0) - 0.5);
-        float thread = (1.0 - smoothstep(0.006, 0.022, line)) * smoothstep(0.52, 0.62, dsNoise3(q * 7.0 + 9.0));
+        float thread = (1.0 - smoothstep(0.004, 0.016, line)) * smoothstep(0.6, 0.72, dsNoise3(q * 13.0 + 9.0));
         col = mix(col, vec3(0.42, 0.47, 0.5), thread * 0.55 * near * (1.0 - belly));
 
         // barnacles in clusters: chin, flipper edges, fluke tips, a few on the flanks
@@ -610,7 +614,7 @@ function createPod(atmo, rng, count, P) {
         vec3 H = unit(uSunDir + view);
         float nh = max(dot(N, H), 0.0);
         float fres = pow(clamp(1.0 - dot(N, view), 0.0, 1.0), 4.0);
-        c += uSun * (pow(nh, 38.0) * 0.16 + pow(nh, 9.0) * 0.045) * sunny * step(0.0, nl) * crease * (0.6 + 0.8 * relief);
+        c += uSun * (pow(nh, 38.0) * 0.2 + pow(nh, 7.0) * 0.07) * sunny * step(0.0, nl) * crease * (0.6 + 0.8 * relief);
         c += mix(uBounce, uSkyFill, smoothstep(-0.4, 0.5, N.y)) * fres * 0.5 * crease;
 
         if (uGlow.a > 0.0) {
@@ -887,7 +891,7 @@ function createPuffs(uniforms, count) {
           if (r > 1.0) discard;
           vec2 q = vP * vec2(vInfo.z, 1.0) * 1.7 + vInfo.y;
           float n = dsFbm(q + dsNoise(q * 1.3 + uTime * 0.06));
-          float a = smoothstep(0.3, 0.75, n + 0.28 * (1.0 - r * 1.7)) * (1.0 - smoothstep(0.35, 1.0, r));
+          float a = smoothstep(0.4, 0.82, n + 0.3 * (1.0 - r * 1.8)) * (1.0 - smoothstep(0.3, 0.95, r));
           gl_FragColor = vec4(mix(uShadeCol, uLit, 0.45 + 0.4 * n + 0.2 * vP.y), a * vInfo.x);
         }`,
       transparent: true,
@@ -1050,56 +1054,56 @@ function createGulls(uniforms, rng, count) {
 
 const MOODS = {
   noon: {
-    sunAt: [0.5, 0.66, 0.5],
-    sun: [1.55, 1.46, 1.28],
-    skyFill: [0.24, 0.42, 0.72],
+    sunAt: [0.72, 0.62, 0.2],
+    sun: [1.75, 1.62, 1.4],
+    skyFill: [0.16, 0.32, 0.62],
     bounce: [0.52, 0.5, 0.46],
-    lit: lin('#fff4e0', 1.12),
-    shade: lin('#8db4e4', 0.62),
-    under: lin('#e8d6c0', 0.12),
-    haze: lin('#bcdcf0', 0.98),
+    lit: lin('#fff0d8', 1.06),
+    shade: lin('#6a9ade', 0.56),
+    under: lin('#e8d6c0', 0.1),
+    haze: lin('#a4cdec', 0.8),
     hazeFar: 15000,
-    back: lin('#4a6a86', 0.8),
+    back: lin('#56738c', 0.8),
     glow: [0, 0, 0, 0],
-    atmo: { zenith: ['#0b4aa8', 0.8], horizon: ['#8cc6ee', 0.95], ground: '#8fb6cc', skyCurve: 1.5, sunColor: ['#fff2d8', 1], glow: [0.5, 14, 30, 0.8], horizonGlow: 0.1 },
+    atmo: { zenith: ['#063c9c', 0.7], horizon: ['#6fb4ea', 0.85], ground: '#8fb6cc', skyCurve: 1.5, sunColor: ['#fff2d8', 1], glow: [0.5, 14, 30, 0.8], horizonGlow: 0.1 },
     land: ['#5f8a3a', '#a9b45c', '#cdb573', '#1c6b8c'],
     cirrus: 0.6,
-    post: { exposure: 0.92, bloom: [0.22, 0.6, 1.0], vignette: 0.22, grade: { contrast: 1.07, saturation: 1.16, gain: [1, 0.995, 0.98] } },
+    post: { exposure: 0.95, bloom: [0.1, 0.6, 1.1], vignette: 0.22, grade: { contrast: 1.07, saturation: 1.16, gain: [1, 0.995, 0.98] } },
   },
   pastel: {
     sunAt: [0.74, 0.4, 0.42],
     sun: [1.55, 1.2, 0.98],
     skyFill: [0.34, 0.52, 0.56],
     bounce: [0.62, 0.46, 0.42],
-    lit: lin('#ffdcc2', 1.16),
-    shade: lin('#93c4c4', 0.6),
-    under: lin('#ffb8a0', 0.2),
-    haze: lin('#ffe0cc', 1.0),
+    lit: lin('#ffd2b4', 0.92),
+    shade: lin('#7fbdc0', 0.5),
+    under: lin('#ffb8a0', 0.14),
+    haze: lin('#ffd9c2', 0.86),
     hazeFar: 11000,
     back: lin('#5a7488', 0.85),
     glow: [0, 0, 0, 0],
     atmo: { zenith: ['#4fb0ac', 0.82], horizon: ['#ffd8bc', 0.96], ground: '#d9c0b0', skyCurve: 1.25, sunColor: ['#ffd2a8', 1], glow: [0.6, 8, 26, 0.9], horizonGlow: 0.25 },
     land: ['#6f9c70', '#b9bf86', '#e0b894', '#5fa7a6'],
     cirrus: 0.8,
-    post: { exposure: 0.95, bloom: [0.26, 0.7, 0.95], vignette: 0.2, grade: { contrast: 1.05, saturation: 1.12, gain: [1, 0.99, 0.98] } },
+    post: { exposure: 0.95, bloom: [0.12, 0.7, 1.05], vignette: 0.2, grade: { contrast: 1.05, saturation: 1.12, gain: [1, 0.99, 0.98] } },
   },
   rain: {
-    sunAt: [-0.34, 0.4, 0.85],
+    sunAt: [-0.5, 0.42, 0.72],
     sun: [1.35, 1.3, 1.2],
     skyFill: [0.36, 0.44, 0.54],
     bounce: [0.42, 0.44, 0.46],
-    lit: lin('#f6f2ea', 1.05),
-    shade: lin('#8fa3b8', 0.6),
-    under: lin('#c8ccd4', 0.1),
-    haze: lin('#d3dde2', 0.92),
+    lit: lin('#f8f0e4', 0.72),
+    shade: lin('#7f98b6', 0.46),
+    under: lin('#c8ccd4', 0.08),
+    haze: lin('#bccdd8', 0.72),
     hazeFar: 9500,
-    back: lin('#44586a', 0.8),
+    back: lin('#44586a', 0.62),
     glow: [0, 0, 0, 0],
     atmo: { zenith: ['#4f7da8', 0.72], horizon: ['#c4d6de', 0.88], ground: '#93a8ac', skyCurve: 1.3, sunColor: ['#fff4e0', 1], glow: [0.3, 10, 20, 0.8], horizonGlow: 0.1 },
     land: ['#4c8048', '#8da765', '#b0a878', '#4a7d8c'],
     cirrus: 0.4,
     rainbow: 0.3,
-    post: { exposure: 0.95, bloom: [0.22, 0.7, 1.0], vignette: 0.24, grade: { contrast: 1.07, saturation: 1.14 } },
+    post: { exposure: 0.95, bloom: [0.1, 0.7, 1.05], vignette: 0.24, grade: { contrast: 1.07, saturation: 1.14 } },
   },
   night: {
     sunAt: [0.5, 0.6, 0.35],
@@ -1111,7 +1115,7 @@ const MOODS = {
     under: lin('#4060a0', 0.06),
     haze: lin('#22406e', 0.62),
     hazeFar: 11000,
-    back: lin('#466a90', 0.8),
+    back: lin('#466a90', 0.62),
     glow: [0.18, 0.95, 1.0, 1.5],
     atmo: { zenith: ['#071434', 0.6], horizon: ['#28497c', 0.62], ground: '#0c1a30', skyCurve: 1.6, sunColor: ['#a8c4f0', 0.3], glow: [0.2, 10, 0, 0.5], horizonGlow: 0.05, stars: 1.1, milkyWay: 0.9 },
     land: ['#24405a', '#34506a', '#40586c', '#0c2a48'],
@@ -1198,7 +1202,7 @@ export default {
     const heads = [];
     const whale = (o) => heads.push({ phase: rng.range(0, 6.3), rate: 0.62, sway: rng.range(0, 6.3), yaw: 0.42, gain: 1, wander: 5, ...o });
     const far = lerp(1, 1.75, narrow);
-    whale({ size: 112, at: [-12 * dir * (1 - narrow), 9 + 26 * narrow, -152 * far], yaw: lerp(0.42, 0.75, narrow), rate: 0.6, phase: 1.2 });
+    whale({ size: 112, at: [-12 * dir * (1 - narrow), 9 + 26 * narrow, -152 * far], yaw: lerp(0.42, 0.75, narrow), rate: 0.6, phase: 1.2, lean: 0.14 });
     whale({ size: 45, at: [-30 * dir * (1 - 0.4 * narrow), -22 - 14 * narrow, -128 * far], yaw: lerp(0.42, 0.7, narrow), rate: 0.95, phase: 3.0, wander: 4 });
     whale({ size: 104, at: [150 * dir * (1 - 0.5 * narrow), 92, -380 * far], yaw: 0.3, rate: 0.55, wander: 10 });
     whale({ size: 98, at: [-250 * dir * (1 - 0.6 * narrow), 150, -640 * far], yaw: 0.5, rate: 0.55, wander: 14 });
@@ -1225,7 +1229,7 @@ export default {
     scene.add(gulls.mesh);
     const flock = Array.from({ length: 26 }, (_, i) => {
       const near = i < 9;
-      return { at: near ? [rng.range(-46, 60) * dir, rng.range(16, 44), rng.range(-150, -108)] : [rng.range(-150, 190) * dir, rng.range(-60, 90), rng.range(-420, -190)], k: rng.range(0, 6.3), size: rng.range(1.5, 2.1) };
+      return { at: near ? [rng.range(-46, 60) * dir, rng.range(16, 44), rng.range(-150, -108)] : [rng.range(-150, 190) * dir, rng.range(-60, 90), rng.range(-420, -190)], k: rng.range(0, 6.3), size: rng.range(2.0, 2.9) };
     });
 
     // Where the nest cloud is along its lane at time t, and how far its whale has got (0..1)
@@ -1288,7 +1292,7 @@ export default {
         } else {
           placeOf(h, t, pose.pos);
           const climb = 0.06 * Math.cos(t * 0.061 + h.sway * 2);
-          const lean = 0.1 * Math.sin(t * 0.053 + h.sway);
+          const lean = dir * (h.lean ?? 0) + 0.12 * Math.sin(t * 0.053 + h.sway);
           pose.m.copy(pod.set(i, pose.pos, h.size, turnTo(h.yaw + 0.07 * Math.cos(t * 0.047 + h.sway)), climb, lean, tail, h.gain, beat, 1));
         }
       });
@@ -1309,8 +1313,8 @@ export default {
               else placeOf(h, t - back, v);
               return { x: tip.x + v.x - course.x * speed * back * (k === diver ? 0.4 : 1), y: tip.y + v.y, z: tip.z + v.z - course.z * speed * back };
             },
-            h.size * 0.0055,
-            k === diver ? 0.75 * smoothstep(0.05, 0.25, progress(t)) * (1 - smoothstep(0.85, 1, progress(t))) : 0.42,
+            h.size * (k === diver ? 0.014 : 0.006),
+            k === diver ? 0.4 * smoothstep(0.05, 0.25, progress(t)) * (1 - smoothstep(0.85, 1, progress(t))) : 0.34,
           );
         }
       });
@@ -1337,7 +1341,7 @@ export default {
         const len = 460 * far;
         const o = mod(((i + a * 0.6) / WISPS) * len + speed * 1.15 * t, len) - len * 0.42;
         puffs.where.setXYZW(PUFFS + i, -course.x * o, -30 + 62 * c, -D * far - course.z * o, 26 + 16 * a);
-        puffs.info.setXYZ(PUFFS + i, 0.34 * smoothstep(-0.42, -0.3, o / len) * (1 - smoothstep(0.42, 0.55, o / len)), a * 90, 2.4);
+        puffs.info.setXYZ(PUFFS + i, 0.2 * smoothstep(-0.42, -0.3, o / len) * (1 - smoothstep(0.42, 0.55, o / len)), a * 90, 2.4);
       }
       puffs.where.needsUpdate = true;
       puffs.info.needsUpdate = true;
