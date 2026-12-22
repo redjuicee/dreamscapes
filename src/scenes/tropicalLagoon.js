@@ -181,7 +181,7 @@ function createLagoonWater(atmo, { depthTex, rect, P, windAngle, segments, exten
         // calmer, glassier water over the shallow sand
         vec2 gr = rippleSlope(vWorld.xz, dist, max(fw.x, fw.y), mix(0.035, 0.02, shallow));
         vec3 N = normalize(vNormalW + vec3(-gr.x, 0.0, -gr.y));
-        float NdV = max(dot(N, V), 0.0);
+        float NdV = clamp(dot(N, V), 0.0, 1.0);
         float fres = 0.02 + 0.98 * pow(1.0 - NdV, 5.0);
         vec3 R = reflect(-V, N);
         R.y = abs(R.y) + 0.002;

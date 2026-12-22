@@ -181,7 +181,7 @@ function spaceSky(atmo, opts) {
           float den = mix(ringDensity(rs, 0.0), avg, smoothstep(0.01, 0.05, w / (uRing.y - uRing.x)));
           if (t > 0.0) sh = 1.0 - 0.85 * den;
         }
-        float mu = max(dot(N, -rd), 0.0);
+        float mu = clamp(dot(N, -rd), 0.0, 1.0);
         vec3 col = alb * uSunColor * uSunGain * day * sh * (0.5 + 0.5 * pow(mu, 0.35));
         col += alb * uRingA * 0.035 * (1.0 - day); // ringshine on the night side
         col += uRimCol * pow(1.0 - mu, 3.0) * smoothstep(-0.2, 0.4, ndl) * 1.3;
