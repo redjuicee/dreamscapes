@@ -82,6 +82,8 @@ python3 -m http.server 8000
 - `src/beams.js`: daylight falling through arched windows and doorways, drawn on surfaces and in the haze.
 - `src/builder.js`: a small mesh builder for streets and towns, which merges thousands of boxes, rods and turned shapes into one mesh.
 - `src/rock.js`: bedding, cracks and turf drawn per pixel on cliffs.
+- `src/snow.js`: wind ripples and glints on near snow, ribs and gullies on far peaks, lit from the same side as the baked light.
+- `src/main.js`: loads scenes, runs the camera and the interface. It draws the sky after everything solid, so hidden sky costs nothing, and compiles each shader once, for the target the frames are really drawn into.
 - `src/post.js`: light shafts, a per-scene colour grade, vignette and film grain, on top of three.js bloom and ACES tone mapping. It also drops broken pixels (NaN), so one bad division in a shader can't blank the frame.
 - `src/natureKit.js`, `src/flora.js`: broadleaf trees, bushes, flowers and grasses, and instanced scattering for the gardens, fields and reef.
 - `src/scenes/*.js`: one file per scene. A scene's `build()` gets a seeded random generator and returns its post settings (`exposure`, `bloom`, `godRays`, `vignette` and `grade`) and a camera path. Adding a scene means adding a file and listing it in `src/scenes/index.js`.
