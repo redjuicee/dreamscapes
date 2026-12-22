@@ -55,6 +55,16 @@ Pick a scenery and watch it come alive. Every scene is drawn live in your browse
 | | **Dewdrop Web** | A spider's web at first light, with the meadow upside down in every drop |
 | | **Cloud Whales** | A pod of whales swimming between sunlit cloud towers, high above the fields |
 | | **Window Seat** | Tea by the window of an old railway carriage, with the country rolling past forever |
+| | **Palm House** | Inside a sunlit Victorian glasshouse, with palms and tree ferns, giant lily pads on a round pool and haze under a thousand panes |
+| | **Empty Theatre** | An old opera house with nobody in it: red velvet, carved gilt balconies and one light left burning on the stage |
+| | **Kelp Forest** | Drifting between towering kelp, with sun shafts from the surface, a turning school of fish and an otter floating far above |
+| | **Storm Sea** | A lone fishing boat climbing grey-green swells in a gale, with spray torn off the crests |
+| | **Night Fair** | A fairground in a field at dusk, with a turning big wheel, a carousel and strings of bulbs |
+| | **Firefly Creek** | A slow summer stream at night under leaning trees, with thousands of fireflies and their reflections |
+| | **Rainy Window** | Right up against a rainy window at night, with drops running down the glass and the city melted into light |
+| | **Washing Lines** | Sheets and shirts drying over the old rooftops of a hill town, high above the sea |
+| | **Desert Highway** | An empty road running dead straight into the heat, with power poles, mesas and a mirage |
+| | **Block Isle** | A toy island of cubes drifting through the sky, with a cottage, sheep and a waterfall falling off the edge |
 
 Each scene has endless variations. Press **R** (or *New variation*) to roll a new one; the address bar keeps the scene and its seed (`#aurora-lake/1234`), so you can share a favourite.
 
