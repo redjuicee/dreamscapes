@@ -1248,7 +1248,7 @@ export default {
       huddle(middle, { x: X(-14), z: -170, high: 50, count: 3, spread: 14, dens: 0.42, soft: 0.6, mist: 9, deep: 1.6 });
     }
     const front = [
-      { tile: 'bank', x: X(gate ? -13 : -15.5), y: gate ? -3.3 : -2.4, z: -27, size: gate ? 14 : 17.5, flip: side < 0, dens: 1.1, sway: 0.05 },
+      { tile: 'bank', x: X(gate ? -15.5 : -17.5), y: gate ? -3.3 : -2.4, z: -27, size: gate ? 14 : 17.5, flip: side < 0, dens: 1.1, sway: 0.05 },
       { tile: 'reeds', x: X(17), y: -1.9, z: -25, size: 7.0, flip: side > 0, dens: 1.0, sway: 0.14 },
       { tile: 'reeds', x: X(21.5), y: -2.4, z: -23, size: 8.6, flip: side < 0, dens: 1.15, sway: 0.16 },
     ];
@@ -1347,7 +1347,7 @@ export default {
     return {
       post: { exposure: 1, bloom: [0, 0.1, 10], vignette: 0.06, grade: {} },
       cameraAt(t, pos, target) {
-        const x = 9.5 * Math.sin(t * 0.021 + drift) * (1 - 0.35 * narrow);
+        const x = 8 * Math.sin(t * 0.021 + drift) * (1 - 0.35 * narrow);
         const z = 4 * Math.sin(t * 0.013 + 1);
         pos.set(x, 7.4 + 0.9 * Math.sin(t * 0.017), z);
         target.set(x * 0.42, 17.5 + 6 * narrow + 0.8 * Math.sin(t * 0.011), -80);
