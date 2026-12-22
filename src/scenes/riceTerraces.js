@@ -509,7 +509,7 @@ export default {
       return built;
     };
 
-    const far = layer(7400, 240, toWorld(0, 2500), (x, z, h) => h - smoothstep(0, 30, inside(MID, x, z)) * 16);
+    const far = layer(7400, 210, toWorld(0, 2500), (x, z, h) => h - smoothstep(0, 30, inside(MID, x, z)) * 16);
     const mid = layer(MID.size, 220, MID.center, (x, z, h) => h - smoothstep(0, 30, inside(NEAR, x, z)) * 12);
     // Around you the steps are real: the ground is cut into level paddies with steep banks between them,
     // exactly where the shader paints them.
@@ -523,7 +523,7 @@ export default {
       const m = smoothstep(0.3, 0.7, t) * smoothstep(0, 14, inside(NEAR, x, z));
       return h + (cut - h) * m;
     };
-    const near = layer(NEAR.size, 370, NEAR.center, stepped);
+    const near = layer(NEAR.size, 330, NEAR.center, stepped);
     const finest = (x, z) => (inside(NEAR, x, z) > 2 ? near : inside(MID, x, z) > 2 ? mid : far);
     const shadowAt = (x, z) => Math.min(finest(x, z).shadowAt(x, z), far.shadowAt(x, z));
     const groundAt = (x, z) => finest(x, z).heightAt(x, z);
@@ -573,7 +573,7 @@ export default {
       geometry: tree,
       material: leaves('terrace-tree'),
       spin: false,
-      count: 600,
+      count: 460,
       rng,
       area: [-1000, 1000, -1400, 150],
       heightAt: groundAt,
@@ -592,7 +592,7 @@ export default {
     const ridgeTrees = scatterInstances({
       geometry: clump,
       material: plain('terrace-clump'),
-      count: 1400,
+      count: 1100,
       rng,
       area: [-2800, 2800, -4300, -1100],
       heightAt: far.heightAt,
@@ -648,7 +648,7 @@ export default {
       const blades = [];
       const ga = lin(P.bund, 1.1);
       const gb = lin(P.riceA, 0.9);
-      for (let tries = 0; tries < 160000 && blades.length < 28000; tries++) {
+      for (let tries = 0; tries < 160000 && blades.length < 22000; tries++) {
         const w = 10 + 150 * dice.next() ** 1.5;
         const u = dice.range(-1, 1) * (w * 0.95 + 14);
         const [x, z] = toWorld(u, w);

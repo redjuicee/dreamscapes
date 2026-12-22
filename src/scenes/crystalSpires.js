@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { NOISE_GLSL, ATMO_GLSL } from '../atmosphere.js';
-import { addRockDetail } from '../rock.js';
+
 import { buildTerrain } from '../terrain.js';
 import { createParticles } from '../particles.js';
 import { DEG, fbm2, heading, lin, mix3, ridged2, smoothstep, sunDirection } from '../util.js';
@@ -256,6 +256,13 @@ function addSaltCrust(material, { glowMap, glowArea, glowGain, mirror }) {
         /* glsl */ `{
           vec2 w = vSalt.xz;
           float px = length(fwidth(w));
+          // strata and clefts on the mesas
+          float cliff = smoothstep(4.0, 24.0, vSalt.y);
+          if (cliff > 0.0) {
+            float beds = dsNoise(vec2(vSalt.y * 0.09 + dsNoise(w * 0.004) * 3.0, dot(w, vec2(0.002, 0.003))));
+            float clefts = dsNoise3(vSalt * vec3(0.022, 0.006, 0.022));
+            gl_FragColor.rgb *= mix(1.0, (0.7 + 0.65 * beds) * mix(0.6, 1.1, smoothstep(0.25, 0.5, clefts)), cliff);
+          }
           // distance to the nearest cell edge of a jittered grid (2-3 m cells)
           vec2 g = w / 2.6;
           vec2 i0 = floor(g);
@@ -366,7 +373,7 @@ export default {
     const terrain = buildTerrain({
       atmo,
       size: 9000,
-      segments: 440,
+      segments: 380,
       center: [0, 0],
       height,
       albedo: (x, z, h, nx, ny) => {
@@ -524,14 +531,14 @@ export default {
     glowMap.needsUpdate = true;
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
     const mirror = new Reflector(new THREE.PlaneGeometry(1, 1), {
-      textureWidth: Math.max(256, Math.floor(size.x * 0.5)),
-      textureHeight: Math.max(256, Math.floor(size.y * 0.5)),
+      textureWidth: Math.max(256, Math.floor(size.x * 0.42)),
+      textureHeight: Math.max(256, Math.floor(size.y * 0.42)),
       clipBias: 0.002,
       multisample: 0,
     });
     mirror.rotation.x = -Math.PI / 2;
     mirror.updateMatrixWorld();
-    addRockDetail(terrain.mesh.material, { scale: 0.04, strength: 0.8 }); // strata on the mesas
+
     addSaltCrust(terrain.mesh.material, { glowMap, glowArea: area, glowGain: P.sunEl[1] < 3 ? 0.5 : 0.32, mirror });
     // just before the salt is drawn, take its mirror image of everything that stands on it
     terrain.mesh.onBeforeRender = (r, s, camera) => {

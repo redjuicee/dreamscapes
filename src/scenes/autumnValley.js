@@ -602,7 +602,7 @@ export default {
     const insideHere = (x, z) => Math.min(HERE.size / 2 - Math.abs(x - HERE.center[0]), HERE.size / 2 - Math.abs(z - HERE.center[1]));
     const near = buildTerrain({ ...common, size: NEAR.size, segments: 300, center: NEAR.center, height: (x, z) => H(x, z) - smoothstep(0, 12, insideHere(x, z)) * 4, shadowReach: 0.6, aoRadius: 6 });
     const detail = (x, z) => H(x, z) + smoothstep(0, 12, insideHere(x, z)) * smoothstep(0.1, 1.0, H(x, z)) * (0.16 * noise.noise(x / 2.3 + ox, z / 2.3) + 0.07 * noise.noise(x / 0.9, z / 0.9 + ox));
-    const here = buildTerrain({ ...common, size: HERE.size, segments: 210, center: HERE.center, height: detail, shadowReach: 0.4, aoRadius: 3, aoStrength: 0.3 });
+    const here = buildTerrain({ ...common, size: HERE.size, segments: 180, center: HERE.center, height: detail, shadowReach: 0.4, aoRadius: 3, aoStrength: 0.3 });
     {
       // it is too small to know about the shadows of the valley walls: borrow them from its neighbour
       const pos = here.mesh.geometry.attributes.position;
@@ -650,7 +650,7 @@ export default {
     const leaves = (k) => foliageMaterial(atmo, { shape: 'leaf', cells: 3, glow: lin(P.sun, 0.9), base: sway(k) });
     const crown = { rng, light, bark, translucency: 0.6, crown: { y: 0.57, r: 0.36, h: 0.4 }, fork: 0.24, reach: 0.62, up: 0.05, droop: 0.5 };
     const maple = (a, b, tip) => ({
-      near: leafyTree({ ...crown, dark: deep(a), leaf: b, tip, cards: 500, cardSize: 0.145, puffs: 14, puffSize: [0.1, 0.17], density: 5, sides: 4 }),
+      near: leafyTree({ ...crown, dark: deep(a), leaf: b, tip, cards: 420, cardSize: 0.155, puffs: 14, puffSize: [0.1, 0.17], density: 5, sides: 4 }),
       far: leafyTree({ ...crown, dark: deep(a), leaf: b, tip, cards: 46, cardSize: 0.32, limbs: 3, puffs: 7, puffSize: [0.13, 0.19], sides: 3, density: 5 }),
       leafy: true,
       weight: 0.3,
@@ -754,7 +754,7 @@ export default {
         const lum = rng.range(0.75, 1.15) * (0.5 + 0.5 * near.shadowAt(x, z));
         crowns.push({ x, z, y: h - 1, k: rng.range(8, 13), yaw: rng.range(-0.5, 0.5), w: rng.range(0.9, 1.25), tint: col.map((c) => c * lum) });
       }
-      const canopy = leafyShrub({ rng, light, dark: [0.42, 0.36, 0.4], leaf: [1, 1, 1], tip: [1.25, 1.2, 1.05], puffs: 3, spread: 0.2, size: [0.26, 0.34], tall: 0.5, cards: 15, cardSize: 0.52, density: 2.6, translucency: 0.55 });
+      const canopy = leafyShrub({ rng, light, dark: [0.42, 0.36, 0.4], leaf: [1, 1, 1], tip: [1.25, 1.2, 1.05], puffs: 3, spread: 0.2, size: [0.26, 0.34], tall: 0.5, cards: 12, cardSize: 0.58, density: 2.6, translucency: 0.55 });
       const forest = plant(canopy, foliageMaterial(atmo, { shape: 'leaf', cells: 4, glow: lin(P.sun, 0.7) }), crowns, groundAt, { rng, sink: 0 });
       scene.add(forest);
     }

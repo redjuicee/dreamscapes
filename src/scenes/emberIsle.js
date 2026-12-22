@@ -182,15 +182,17 @@ function addLava(material, { map, texture, hot, warm, crack, crust, skyLight }) 
           // metres per pixel here: fine detail fades to its average before it can shimmer
           float mpp = max(length(fwidth(p)), 1e-3);
           // Rough basalt: a little per-pixel grain on the baked rock, fading out with distance.
-          float grain = dsNoise(p * 0.35) * 0.6 + dsNoise(p * 1.1) * 0.4;
           float fine = 1.0 - smoothstep(0.2, 1.8, mpp);
-          gl_FragColor.rgb *= 1.0 + (grain - 0.5) * 0.7 * fine;
-          // ropes and slabs of cooled lava catch the light on one side
-          vec2 lean = normalize(uSunDir.xz + 1e-4);
-          float r0 = dsNoise(p * 0.11 + 2.0 * dsNoise(p * 0.04)) + 0.35 * dsNoise(p * 0.5);
-          vec2 pl = p - lean * 1.6;
-          float r1 = dsNoise(pl * 0.11 + 2.0 * dsNoise(pl * 0.04)) + 0.35 * dsNoise(pl * 0.5);
-          gl_FragColor.rgb *= clamp(1.0 + (r1 - r0) * 4.5 * fine, 0.25, 2.6);
+          if (fine > 0.0) {
+            float grain = dsNoise(p * 0.35) * 0.6 + dsNoise(p * 1.1) * 0.4;
+            gl_FragColor.rgb *= 1.0 + (grain - 0.5) * 0.7 * fine;
+            // ropes and slabs of cooled lava catch the light on one side
+            vec2 lean = normalize(uSunDir.xz + 1e-4);
+            float r0 = dsNoise(p * 0.11 + 2.0 * dsNoise(p * 0.04)) + 0.35 * dsNoise(p * 0.5);
+            vec2 pl = p - lean * 1.6;
+            float r1 = dsNoise(pl * 0.11 + 2.0 * dsNoise(pl * 0.04)) + 0.35 * dsNoise(pl * 0.5);
+            gl_FragColor.rgb *= clamp(1.0 + (r1 - r0) * 4.5 * fine, 0.25, 2.6);
+          }
           // further off, on the cone: gullies, ribs and old flows that the mesh is too coarse for,
           // picked out by the light of the sky on one side
           float broad = smoothstep(0.9, 2.2, mpp) * (1.0 - smoothstep(14.0, 40.0, mpp));
@@ -613,7 +615,7 @@ export default {
     const terrain = buildTerrain({
       atmo,
       size: 8400,
-      segments: 480,
+      segments: 440,
       center: [fwd.x * 2200, fwd.z * 2200],
       height,
       albedo,

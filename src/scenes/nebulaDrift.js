@@ -96,6 +96,14 @@ function nebulaSky(atmo, opts) {
         for (int i = 0; i < 5; i++) { v += a * dsNoise3(p); p = m * p + 1.7; a *= 0.5; }
         return v / 0.96875;
       }
+      // The same with an octave less, for where the finest one would not show.
+      float gas4(vec3 p) {
+        float v = 0.0;
+        float a = 0.5;
+        mat3 m = mat3(0.0, 1.6, 1.2, -1.6, 0.72, -0.96, -1.2, -0.96, 1.28);
+        for (int i = 0; i < 4; i++) { v += a * dsNoise3(p); p = m * p + 1.7; a *= 0.5; }
+        return v / 0.9375;
+      }
       // Thin bright sheets where a noise field folds through its middle value: the filaments and
       // shock fronts that give a real nebula its lace.
       float filaments(vec3 p) {
@@ -115,7 +123,8 @@ function nebulaSky(atmo, opts) {
       vec4 nebula(vec3 rd) {
         float ang = acos(clamp(dot(rd, uNebDir), -1.0, 1.0));
         float fall = exp(-ang * ang / (uNebSpread * uNebSpread));
-        if (fall < 0.004) return vec4(0.0);
+        if (fall < 0.012) return vec4(0.0);
+        fall -= 0.012; // so that it fades out exactly where it stops
         vec3 p = rd * 2.5 + uSeed;
         // domain warp: soft billows folded into each other, gently enough not to smear
         vec3 w = vec3(dsNoise3(p * 1.4 + 1.7), dsNoise3(p * 1.4 + 9.2), dsNoise3(p * 1.4 + 5.1)) - 0.5;
@@ -123,10 +132,10 @@ function nebulaSky(atmo, opts) {
         // a second, finer fold breaks the billows into curls and wisps instead of long smears
         q += (vec3(dsNoise3(q * 5.1 + 3.3), dsNoise3(q * 5.1 + 11.7), dsNoise3(q * 5.1 + 7.9)) - 0.5) * 0.12;
         float n = gas(q * 1.15);
-        float fine = gas(q * 4.6 + 3.0);
+        float fine = gas4(q * 4.6 + 3.0);
         float lace = filaments(q * 2.6 + fine * 0.5);
         // dust: dark clouds with ragged edges, in front of the glow
-        float dn = gas(q * 1.9 - 2.0 + w * 0.5);
+        float dn = gas4(q * 1.9 - 2.0 + w * 0.5);
         float dust = smoothstep(0.5, 0.64, dn + (fine - 0.5) * 0.22);
         float rim = smoothstep(0.4, 0.5, dn + (fine - 0.5) * 0.22) * (1.0 - dust);
         float dens = smoothstep(0.3, 0.72, n + (fall - 0.5) * 0.4);
@@ -167,8 +176,10 @@ function nebulaSky(atmo, opts) {
         vec3 stars = starLayer(rd, 90.0, 0.976, 1.0, pix);
         stars += starLayer(rd, 210.0, 0.984 - band * 0.03, 0.5, pix);
         stars += starLayer(rd, 420.0, 0.975 - band * 0.06, 0.4, pix) * (0.15 + 0.6 * band);
-        float mw = dsFbm3(rd * 4.5 + uSeed);
-        stars += mix(vec3(0.16, 0.2, 0.42), vec3(0.7, 0.6, 0.52), smoothstep(0.45, 0.8, mw)) * band * (0.08 + mw * mw) * 0.25;
+        if (band > 0.02) {
+          float mw = dsFbm3(rd * 4.5 + uSeed);
+          stars += mix(vec3(0.16, 0.2, 0.42), vec3(0.7, 0.6, 0.52), smoothstep(0.45, 0.8, mw)) * (band - 0.02) * (0.08 + mw * mw) * 0.25;
+        }
         col += stars * (1.0 - 0.9 * neb.a) + neb.rgb;
         for (int i = 0; i < 6; i++) col += spikes(rd, uBright[i], pix) * (1.0 - 0.8 * neb.a);
         gl_FragColor = vec4(col, 1.0);
