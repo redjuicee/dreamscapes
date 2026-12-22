@@ -332,7 +332,7 @@ const PondShader = {
       uv.xy += rip * uv.w * 0.025 * exp(-dist / 600.0);
       vec3 refl = texture2DProj(tDiffuse, uv).rgb;
       vec3 V = normalize(cameraPosition - vWorld);
-      float fres = 0.04 + 0.96 * pow(1.0 - max(V.y, 0.0), 5.0);
+      float fres = 0.04 + 0.96 * pow(1.0 - clamp(V.y, 0.0, 1.0), 5.0);
       vec3 col = refl * mix(0.6, 0.95, fres) + color;
       gl_FragColor = vec4(atmoFog(col, vViewPos), 1.0);
     }`,
@@ -436,7 +436,7 @@ export default {
           float wb = 0.009 + fw * 0.07;
           float net = (1.0 - smoothstep(0.0, wa, a)) * 0.006 / wa + 0.6 * (1.0 - smoothstep(0.0, wb, b)) * 0.009 / wb;
           float halo = exp(-a * 60.0) * 0.12 + exp(-b * 45.0) * 0.06;
-          float pulse = 0.3 + 1.5 * pow(0.5 + 0.5 * sin(dsNoise(p * 0.03) * 24.0 + (p.x + p.y) * 0.05 - uTime * 0.7), 5.0);
+          float pulse = 0.3 + 1.5 * pow(max(0.5 + 0.5 * sin(dsNoise(p * 0.03) * 24.0 + (p.x + p.y) * 0.05 - uTime * 0.7), 0.0), 5.0);
           vec3 hue = mix(uThreadA, uThreadB, smoothstep(0.35, 0.65, dsNoise(p * 0.021 + 3.0)));
           diffuseColor.rgb += hue * (net * 0.8 + halo) * pulse * keep * smoothstep(0.25, 0.55, dsNoise(p * 0.035 + 19.0));
         }

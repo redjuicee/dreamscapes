@@ -50,7 +50,7 @@ const CAUSTICS_GLSL = /* glsl */ `
     q += 0.6 * vec2(dsNoise(q * 0.6 + vec2(t, 0.0)), dsNoise(q * 0.6 + vec2(3.7, -t)));
     float a = lagoonRidge(q + vec2(t * 0.6, t * 0.4));
     float b = lagoonRidge(q * 1.43 + vec2(-t * 0.5, t * 0.7) + 5.1);
-    return pow(a, 8.0) + pow(b, 8.0) * 0.8;
+    return pow(max(a, 0.0), 8.0) + pow(max(b, 0.0), 8.0) * 0.8;
   }
 `;
 
@@ -437,7 +437,7 @@ function createPalmShadows(atmo, spots, { sunDir, groundAt, tint }) {
     varying float vDist;
     void main() {
       float r = length(vP);
-      float a = atan(vP.y, vP.x);
+      float a = atan(vP.y, abs(vP.x) < 1e-5 ? 1e-5 : vP.x);
       // a ring of narrow frond lobes, each frayed into leaflets, with sun leaking between them
       float sway = sin(uTime * 0.7 + vSeed * 9.0) * 0.05;
       float n = 13.0;

@@ -99,7 +99,8 @@ function withLavenderGround(material, atmo, u) {
           float near = 1.0 - smoothstep(${(BUSH_V - 25).toFixed(1)}, ${BUSH_V.toFixed(1)}, v) + step(${(ROW * BUSH_ROWS).toFixed(1)}, abs(u));
           vec3 col = mix(quilt, lavenderRows(u, v, 1.0, clamp(near, 0.0, 1.0)), inMain);
           // steep banks show bare soil
-          vec3 n = normalize(cross(dFdx(p), dFdy(p)));
+          vec3 n = cross(dFdx(p), dFdy(p));
+          n /= max(length(n), 1e-12);
           return mix(uTrack * 0.8, col, smoothstep(0.75, 0.9, abs(n.y)));
         }`,
       )

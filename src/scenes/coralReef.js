@@ -289,7 +289,7 @@ const CAUSTICS_GLSL = /* glsl */ `
     q += 0.6 * vec2(dsNoise(q * 0.6 + vec2(t, 0.0)), dsNoise(q * 0.6 + vec2(3.7, -t)));
     float a = reefRidge(q + vec2(t * 0.6, t * 0.4));
     float b = reefRidge(q * 1.43 + vec2(-t * 0.5, t * 0.7) + 5.1);
-    return pow(a, 9.0) + pow(b, 9.0) * 0.8;
+    return pow(max(a, 0.0), 9.0) + pow(max(b, 0.0), 9.0) * 0.8;
   }
 `;
 
@@ -341,7 +341,8 @@ function withCaustics(material, { add, mul, sand = false }) {
           }`
               : ''
           }
-          vec3 cn = normalize(cross(dFdx(vReefWorld), dFdy(vReefWorld)));
+          vec3 cn = cross(dFdx(vReefWorld), dFdy(vReefWorld));
+          cn /= max(length(cn), 1e-12);
           float c = reefCaustics(vReefWorld) * smoothstep(0.3, 0.8, abs(cn.y));
           gl_FragColor.rgb += (uSunColor * uCaustic.x + gl_FragColor.rgb * uCaustic.y) * c;
         }
@@ -385,7 +386,7 @@ function createSurface(atmo, surfaceY, windowCol, deepCol) {
         float n2 = dsNoise(q * 2.7 + vec2(-t * 0.31, t * 0.24) + 7.0);
         float h = n1 * 0.65 + n2 * 0.35;
         // bright seams where wave facets meet, like the caustics on the sand
-        float seam = pow(1.0 - abs(h * 2.0 - 1.0), 6.0);
+        float seam = pow(max(1.0 - abs(h * 2.0 - 1.0), 0.0), 6.0);
         float edge = 0.66 + (h - 0.5) * 0.14;
         float inWindow = smoothstep(edge - 0.05, edge + 0.06, rd.y);
         // the sun, bent towards straight up by refraction

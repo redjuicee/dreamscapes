@@ -292,7 +292,7 @@ function ashPlume({ atmo, base, width, height, wind, glow, smoke, moon }) {
       varying float vBend;
       varying vec3 vViewPos;
       void main() {
-        float v = clamp(vUv.y, 0.0, 1.0); // edge samples can fall just outside
+        float v = clamp(vUv.y, 0.0, 1.0); // never a hair below zero, which pow() cannot take
         float up = v * uSize.y;
         // Work in metres: the column swells as it climbs and the wind bends it over, so higher up
         // it trails away downwind as a long drifting cloud.

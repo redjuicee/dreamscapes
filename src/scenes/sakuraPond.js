@@ -87,7 +87,7 @@ const PondShader = {
       float over = max(l - 2.0, 0.0);
       refl *= (1.0 + over * 0.15) / (1.0 + over);
       vec3 V = normalize(cameraPosition - vWorld);
-      float fres = 0.05 + 0.95 * pow(1.0 - max(V.y, 0.0), 5.0);
+      float fres = 0.05 + 0.95 * pow(1.0 - clamp(V.y, 0.0, 1.0), 5.0);
       vec3 col = refl * mix(0.55, 0.92, fres) + color;
 
       // Petals gather in drifts.
