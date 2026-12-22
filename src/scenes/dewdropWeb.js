@@ -101,6 +101,8 @@ vec3 meadow(vec2 p) {
   float v = max(h - p.y, 0.0);
   vec2 g = vec2(p.x / (v + 0.16), 1.0 / (v + 0.12));
   float patchy = dsNoise(g * vec2(1.1, 0.9)) * 0.65 + dsNoise(g * vec2(2.7, 1.7) + 7.0) * 0.35;
+  // blurred, the rows near the horizon run together
+  patchy = mix(patchy, dsNoise(p * vec2(2.6, 3.4) + 21.0), (1.0 - k) * 0.85);
   vec3 field = mix(uFarCol, uNear, smoothstep(0.0, 0.42, v + 0.16 * (patchy - 0.5)));
   field = mix(field, uDeep, smoothstep(0.3, 1.0, v));
   field = mix(field, uBloom, smoothstep(0.5, 0.78, patchy) * 0.6 * exp(-v * 1.4));
@@ -224,7 +226,7 @@ function ribbons() {
                 c *= vein * fold * (0.45 + 0.35 * dsNoise(vec2(vS.z * 6.0, 3.0)) + 1.0 * back);
                 c += vCol * rib * 0.5 + uSunCol * back * 0.16;
                 c += (uSunCol * 0.5 * back + uHigh * 0.16) * smoothstep(0.72, 0.98, x) * fine;
-                float rime = uIce * (0.35 + 0.65 * smoothstep(0.35, 1.0, x)) * smoothstep(0.3, 0.75, dsNoise(vP.xy * 26.0) * 0.6 + dsNoise(vP.xy * 9.0) * 0.5);
+                float rime = uIce * fine * (0.35 + 0.65 * smoothstep(0.35, 1.0, x)) * smoothstep(0.3, 0.75, dsNoise(vP.xy * 26.0) * 0.6 + dsNoise(vP.xy * 9.0) * 0.5);
                 c = mix(c, vec3(0.82, 0.9, 1.0) * (0.65 + 0.7 * back), rime * 0.75);
               } else if (vS.w < 1.5) {
                 // silk catches the light in short lengths, with a breath of colour
@@ -684,12 +686,6 @@ export default {
       const tone = mixc(P.near, leaf, rng.range(0.2, 0.9), rng.range(0.8, 1.15));
       const pts = curve([x, -13, z], [x + bend * 0.2, h - 2, z], [x + bend, h, z], 14);
       behind.add(pts, taper(rng.range(0.08, 0.26)), mixc(tone, P.low, clamp(-z / 34, 0, 0.5)), 0);
-      if (rng.next() < 0.35) {
-        // a soft flower head
-        const c = rng.next() < 0.6 ? P.bloom : dry;
-        const e = pts[14];
-        behind.add([[e[0], e[1] - 0.32, z], [e[0], e[1], z], [e[0] + 0.05, e[1] + 0.34, z]], (u) => 0.34 * Math.sin(Math.PI * clamp(u, 0.06, 0.94)), c, 2);
-      }
     }
     // a feathery grass that carries the web on the left
     const plume = (foot, bow, top, size, n) => {
@@ -716,6 +712,10 @@ export default {
     plume([-5.2, -11, -1.0], [-5.95, -2.5, -1.0], [-7.7, 2.9, -1.2], 0.26, 30);
     const holder = curve([5.7, -11, 1.4], [5.0, -1, 1.4], [4.3, 6.4, 1.3], 24);
     held.add(holder, (u) => 0.085 * (1 - 0.6 * u), leaf, 2);
+    for (let i = 0; i < 46; i++) {
+      const q = holder[Math.floor(rng.range(11, 24))];
+      beads.push({ p: [q[0] + rng.sign() * 0.055, q[1] + rng.range(-0.35, 0.35), q[2]], r: rng.range(0.03, 0.08), seed: rng.next() });
+    }
     const low = curve([-2.2, -10, -0.2], [-1.6, -5.2, -0.1], [2.4, -4.85, 0.6], 18);
     held.add(low, taper(0.2), mixc(leaf, P.near, 0.3), 0);
     // the arching blade with the great drops
@@ -764,10 +764,10 @@ export default {
     // ---- drops: those that stay, the great ones, and a few that run
     const RUN = 7;
     const small = drops(uniforms, beads, RUN, 5);
-    const G = 0.72;
+    const G = 0.86;
     const heroes = [
       { p: [TIP[0] - 0.02, TIP[1] - G * 1.55, TIP[2]], r: G, seed: 0.62, stretch: 1.06, kind: 1 },
-      { p: [arch[27][0] - 0.02, arch[27][1] - 0.6, arch[27][2]], r: 0.36, seed: 0.2, stretch: 1.06, kind: 1 },
+      { p: [arch[27][0] - 0.02, arch[27][1] - 0.66, arch[27][2]], r: 0.42, seed: 0.2, stretch: 1.06, kind: 1 },
       { p: [arch[20][0], arch[20][1] - 0.62, arch[20][2]], r: 0.25, seed: 0.85, stretch: 1.05, kind: 1 },
     ];
     const great = drops(uniforms, heroes, 1, 7);
@@ -777,6 +777,7 @@ export default {
     const downhill = spokes.map((s, i) => [i, Math.sin(s.a)]).filter(([i, d]) => d < -0.25 && !torn(i, 0.7)).map(([i]) => i);
     const runners = [];
     for (let i = 0; i < RUN; i++) runners.push({ spoke: rng.pick(downhill), size: rng.range(0.1, 0.16), rate: 1 / rng.range(17, 31), at: rng.next() });
+    const LEAD = 26;
     const run = (t) => {
       runners.forEach((q, i) => {
         const u = (t * q.rate + q.at) % 1;
@@ -796,19 +797,19 @@ export default {
       small.howA.needsUpdate = true;
 
       // the great drop fills for most of a minute, then falls, and the blade springs up
-      const T = 58;
-      const c = (t + 14) % T;
-      const fill = smoothstep(2.5, 40, c);
+      const T = 76;
+      const c = (t + LEAD) % T;
+      const fill = smoothstep(2, 34, c);
       const r = G * (0.3 + 0.7 * fill ** 0.6);
-      const swell = 1.04 + 0.1 * smoothstep(48, T, c);
+      const swell = 1.04 + 0.1 * smoothstep(60, T, c);
       great.at.set([TIP[0] - 0.02, TIP[1] - r * 1.6 * swell, TIP[2], c < 1.2 ? 0 : r * smoothstep(1.2, 3.2, c)], 0);
       great.how[0] = swell;
       const y = TIP[1] - G * 1.75 - c * c * 13;
-      great.at.set([TIP[0] - 0.02, y, TIP[2], t + 14 < T || y < -9 ? 0 : G], great.first * 4);
+      great.at.set([TIP[0] - 0.02, y, TIP[2], t + LEAD < T || y < -9 ? 0 : G], great.first * 4);
       great.how.set([1.14 * Math.exp(-c * 2) + (1 - Math.exp(-c * 2)) * (1 + 0.1 * Math.sin(c * 30) * Math.exp(-c * 2)), 0.62, c < 0.12 ? 1 : 0, 0], great.first * 4);
       great.atA.needsUpdate = true;
       great.howA.needsUpdate = true;
-      uniforms.uSpring.value = 0.02 * fill * -8 + (t + 14 < T ? 0 : 0.42 * Math.exp(-c * 0.9) * Math.sin(c * 7 + 0.4));
+      uniforms.uSpring.value = 0.02 * fill * -8 + (t + LEAD < T ? 0 : 0.42 * Math.exp(-c * 0.9) * Math.sin(c * 7 + 0.4));
     };
 
     // ---- bodies: spider and ladybird
