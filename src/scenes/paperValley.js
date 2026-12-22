@@ -14,7 +14,7 @@ const PALETTES = [
     trees: ['#58b98c', '#8fd08a', '#f59a86', '#f7c667', '#2f9f8c', '#ffd7c9'], trunk: '#b98a62',
     walls: ['#fffaf0', '#fff0d2', '#ffe3d6'], roofs: ['#f47c62', '#f6b14c', '#3fa9a0'], window: '#ffd766',
     accent: ['#f2654f', '#ffc857', '#2f9f9a'], cloud: '#ffffff', bird: ['#ffffff', '#ff9d86', '#ffd36b'], flower: ['#ff8f7c', '#ffd15c', '#ffffff'],
-    key: ['#fff2de', 0.62], fill: ['#f3e9e6', 0.5], lamp: ['#ffe2a0', 0.25], glow: 0, lit: 0.95,
+    key: ['#fff2de', 0.66], fill: ['#f3e9e6', 0.5], lamp: ['#ffe2a0', 0.25], glow: 0, lit: 0.95, dusk: '#ffe6df',
   },
   {
     // deep sea-blue and white, one spot of gold
@@ -25,7 +25,7 @@ const PALETTES = [
     trees: ['#ffffff', '#cfe5f3', '#6fabd6', '#2f74b0', '#e9f4fb', '#1b5590'], trunk: '#e4eef5',
     walls: ['#ffffff', '#eef6fb', '#dcebf6'], roofs: ['#1f5f9d', '#3c86c2', '#154a82'], window: '#ffcf57',
     accent: ['#e9523f', '#ffc94f', '#ffffff'], cloud: '#ffffff', bird: ['#ffffff', '#ffffff', '#ffd05a'], flower: ['#ffffff', '#bfe0f3', '#ffd05a'],
-    key: ['#fff3e2', 0.64], fill: ['#d8e8f8', 0.48], lamp: ['#fff0c8', 0.18], glow: 0, lit: 0.95,
+    key: ['#fff3e2', 0.64], fill: ['#d8e8f8', 0.48], lamp: ['#fff0c8', 0.18], glow: 0, lit: 0.95, dusk: '#cfe2fa',
   },
   {
     // autumn in craft paper, orange and teal
@@ -36,18 +36,18 @@ const PALETTES = [
     trees: ['#f08a2f', '#d9572b', '#f6b84a', '#2f8f8c', '#b5442a', '#f3d27e'], trunk: '#7d5236',
     walls: ['#fff2da', '#f4dcb4', '#e9c795'], roofs: ['#1f7f84', '#c14f2c', '#8a4a30'], window: '#ffd769',
     accent: ['#1f8a8c', '#f2a03a', '#d8502b'], cloud: '#fff8ea', bird: ['#fff8ea', '#2f9b98', '#f2a03a'], flower: ['#f6b84a', '#fff2da', '#e4632f'],
-    key: ['#ffecd0', 0.67], fill: ['#f0e2d6', 0.47], lamp: ['#ffd896', 0.25], glow: 0, lit: 0.95,
+    key: ['#ffecd0', 0.67], fill: ['#f0e2d6', 0.47], lamp: ['#ffd896', 0.25], glow: 0, lit: 0.95, dusk: '#ffdcc0',
   },
   {
     // the same box after dark: the room lamp is off and small lights hide behind every sheet
     sky: ['#fff2bd', '#ffd27a', '#ffa75e', '#63b7b4', '#2b85a0', '#175a86'],
-    sun: ['#fff6d4', '#ffe6a0'], mountains: ['#3a94a8', '#ffb574'], cap: '#fff1cf',
+    sun: ['#ff9a52', '#ffd884'], mountains: ['#1c6c8c', '#2a8a9e'], cap: '#a6e4dc',
     hills: ['#5cc0b0', '#3aa6a6', '#2288a0', '#176a92', '#114d7c', '#0d3560'], lift: '#9fe0c4',
     river: ['#8fe0da', '#4fc0cc', '#2a98ba', '#1b74a4'], foam: '#dcfaf0',
     trees: ['#49b7a4', '#ffb066', '#2a8ea6', '#ff8a6a', '#1c6f98', '#ffd98c'], trunk: '#2b5f80',
     walls: ['#ffe9c4', '#ffd9a6', '#c8ecdf'], roofs: ['#e8694f', '#1f7c9a', '#f2a24e'], window: '#fff0a8',
-    accent: ['#ff7d5a', '#ffd36b', '#58c9c0'], cloud: '#fdf3dc', bird: ['#fff4d8', '#ffc27a', '#a8efe0'], flower: ['#ffb27a', '#ffe08a', '#8fe6d6'],
-    key: ['#a9c8ff', 0.13], fill: ['#7fa4d8', 0.13], lamp: ['#ffcf7a', 0.75], glow: 1.25, lit: 1.0,
+    accent: ['#ff7d5a', '#ffd36b', '#58c9c0'], cloud: '#bdeae4', bird: ['#fff4d8', '#ffc27a', '#a8efe0'], flower: ['#ffb27a', '#ffe08a', '#8fe6d6'],
+    key: ['#a9c8ff', 0.13], fill: ['#8fb2e4', 0.2], lamp: ['#ffcf7a', 0.6], glow: 2.0, lit: 1.0, dusk: '#ffffff',
   },
 ];
 
@@ -409,6 +409,7 @@ const PAPER_FS = UNTONE_GLSL + /* glsl */ `
   uniform vec3 uFill;
   uniform vec3 uLamp;      // the light behind the sun
   uniform vec3 uLampAt;    // where it is, and how far it reaches
+  uniform vec3 uDusk;     // what colour the shadows lean to
   uniform float uGlow;
   uniform float uLit;
   varying vec3 vWorld;
@@ -417,8 +418,8 @@ const PAPER_FS = UNTONE_GLSL + /* glsl */ `
   varying vec4 vTex;
   const vec2 LAMP = vec2(${LAMP.map((k) => k.toFixed(3)).join(', ')});
 
-  // six places spread over a disc; the first four are spread too
-  const vec2 SPOT[6] = vec2[6](vec2(0.27, 0.0), vec2(-0.34, 0.31), vec2(0.05, -0.6), vec2(0.43, 0.56), vec2(-0.79, -0.14), vec2(0.75, -0.48));
+  // five places spread over a disc; the middle three of them make a triangle round its centre
+  const vec2 SPOT[5] = vec2[5](vec2(0.05, 0.02), vec2(-0.55, 0.42), vec2(-0.12, -0.72), vec2(0.62, 0.24), vec2(0.18, 0.8));
   // how far forward the nearest sheet stands, averaged over a patch: lodOf(patch size) picks the level
   float standing(vec2 at, float lod) { return textureLod(uMap, at, lod).r; }
   float lodOf(float r) { return max(log2(r / uTexel) + 0.3, 0.0); }
@@ -440,10 +441,10 @@ const PAPER_FS = UNTONE_GLSL + /* glsl */ `
     float gap = 0.0;
     float hits = 0.0;
     // nothing but this same flat sheet for some way round: no shadow to look for
-    bool open = abs(standing(q, lodOf(2.4)) + 0.1 - z) < 0.025;
-    float lod = lodOf(0.4);
-    for (int i = 0; i < 4 && !open; i++) {
-      float s = standing(q + SPOT[i] * 0.7 * units, lod) - z;
+    bool open = abs(standing(q, lodOf(1.7)) + 0.1 - z) < 0.025;
+    float lod = lodOf(0.75);
+    for (int i = 0; i < 3 && !open; i++) {
+      float s = standing(q + SPOT[i + 1] * 1.05 * units, lod) - z;
       float w = step(0.06, s);
       gap += s * w;
       hits += w;
@@ -451,14 +452,18 @@ const PAPER_FS = UNTONE_GLSL + /* glsl */ `
     float shade = 0.0;
     if (hits > 0.0) {
       gap = max(gap / hits, 0.12);
-      float r = clamp(gap * 0.17, uTexel * 1.2, 1.1);
-      lod = lodOf(r * 0.55);
-      for (int i = 0; i < 6; i++) shade += clamp((standing(q + SPOT[i] * r * units, lod) - z) / gap, 0.0, 1.0);
-      shade = smoothstep(0.02, 0.98, shade / 6.0);
+      float r = clamp(gap * 0.17, uTexel * 1.2, 0.85);
+      lod = lodOf(r * 0.8);
+      for (int i = 0; i < 5; i++) shade += clamp((standing(q + SPOT[i] * r * units, lod) - z) / gap, 0.0, 1.0);
+      shade = smoothstep(0.02, 0.98, shade / 5.0);
+      shade *= 0.9 - 0.42 * smoothstep(1.5, 11.0, gap); // the lamp is wide: far shadows thin out
     }
     // --- a sheet close in front also shuts out the light of the room
     float near = 0.0;
-    if (!open) near = clamp((standing(q + LAMP * 0.35 * units, lodOf(2.0)) - z) * 0.5, 0.0, 1.0);
+    if (!open) {
+      float d = standing(q + LAMP * 0.35 * units, lodOf(2.0)) - z;
+      near = clamp(d * 0.5, 0.0, 1.0) * (1.0 - smoothstep(3.0, 6.5, d));
+    }
 
     vec3 L = normalize(vec3(LAMP, 1.0));
     float face = clamp(dot(n, L) / L.z, 0.0, 1.35);
@@ -468,6 +473,7 @@ const PAPER_FS = UNTONE_GLSL + /* glsl */ `
     vec3 col = paper * light;
     // light bounces between coloured sheets, so their shadows are richer, not greyer
     col = mix(col, col * (0.5 + 0.72 * paper / max(max(paper.r, paper.g), max(paper.b, 0.05))), 0.8 * shade);
+    col *= mix(vec3(1.0), uDusk, shade);
 
     if (kind < 0.5) {
       // the lip of the cut catches the light
@@ -477,7 +483,7 @@ const PAPER_FS = UNTONE_GLSL + /* glsl */ `
       float through = exp(-away * away) * smoothstep(-24.0, -31.0, vWorld.z);
       col += paper * uLamp * through * (0.75 + 0.5 * card.r);
       // after dark: strips of light hidden behind the sheet in front wash up this one
-      col += paper * uGlow * (0.07 + 0.62 * near * (0.35 + 0.65 * near) + 0.1 * exp(-max(vTex.z, 0.0) * 0.6)) * (0.8 + 0.4 * card.r);
+      col += paper * uGlow * (0.11 + 0.62 * near * (0.35 + 0.65 * near) + 0.17 * smoothstep(0.1, 1.4, vTex.z)) * (0.8 + 0.4 * card.r);
     } else if (kind > 1.5 && kind < 2.5) {
       col = mix(col, vCol * (0.8 + 0.4 * card.r), uLit);
     }
@@ -579,16 +585,15 @@ function addHouse(kit, rng, P, w, h) {
 }
 
 // A sheep: a scalloped fleece on four strips, with its head down in the grass.
-function addSheep(kit, rng, P, s, turn) {
-  const dark = colour(P.hills[5]);
-  const f = turn;
+function addSheep(kit, s, turn) {
+  const dark = colour('#4b4650');
   for (const x of [-0.42, -0.2, 0.22, 0.42]) kit.cut([[x - 0.05, -0.35], [x + 0.05, -0.35], [x + 0.05, 0.3], [x - 0.05, 0.3]].map(([a, b]) => [a * s, b * s]), -0.02, 0.03, dark);
   const fleece = circle(0, 0, 1, 72).map(([x, y], i) => {
     const k = 0.86 + 0.14 * Math.abs(Math.sin((i / 72) * Math.PI * 9));
     return [x * k * 0.66 * s, (y * k * 0.44 + 0.46) * s];
   });
   kit.cut(fleece, 0.05, 0.08, colour('#ffffff'));
-  kit.cut(circle(0, 0, 1, 20).map(([x, y]) => [(f * 0.68 + x * 0.17) * s, (0.5 + y * 0.23) * s]), 0.14, 0.05, dark);
+  kit.cut(circle(0, 0, 1, 20).map(([x, y]) => [(turn * 0.68 + x * 0.17) * s, (0.5 + y * 0.23) * s]), 0.14, 0.05, dark);
 }
 
 // A tuft: a few pointed blades cut from one scrap.
@@ -626,7 +631,7 @@ export default {
   title: 'Paper Valley',
   subtitle: 'A whole valley cut and folded from paper, under one warm lamp',
   swatch: ['#ffd9bd', '#48b1da'],
-  seed: 1,
+  seed: 3,
 
   build({ scene, atmo, rng, noise, renderer, camera, addUpdater }) {
     const P = rng.pick(PALETTES);
@@ -648,6 +653,7 @@ export default {
       uFill: { value: new THREE.Color(P.fill[0]).multiplyScalar(P.fill[1]) },
       uLamp: { value: new THREE.Color(P.lamp[0]).multiplyScalar(P.lamp[1]) },
       uLampAt: { value: new THREE.Vector3(sunAt[0], sunAt[1], 15) },
+      uDusk: { value: new THREE.Color(P.dusk) },
       uGlow: { value: P.glow },
       uLit: { value: P.lit },
     };
@@ -803,7 +809,7 @@ export default {
     for (let i = 0; i < 4; i++) {
       const x = flock.bank + flock.s * (1.6 + i * 1.75 + rng.range(-0.3, 0.3)) * lerp(1, 0.8, narrow);
       kit.at(x, onHill(flock, x, 2) + 0.12, flock.z + 1.0, 0, rng.range(-0.08, 0.08), 1, rng);
-      addSheep(kit, rng, P, rng.range(0.8, 1.05), rng.sign());
+      addSheep(kit, rng.range(0.8, 1.05), rng.sign());
     }
     const village = (h, from, count, big) => {
       for (let i = 0; i < count; i++) {
@@ -974,7 +980,7 @@ export default {
     scene.add(keeper);
 
     const span = 34;
-    const trainAt = (t) => ((t * 1.55 + 40) % 130) - span; // runs across, then a pause out of sight
+    const trainAt = (t) => ((t * 1.55 + 36) % 96) - span; // runs across, then a pause out of sight
     addUpdater((t) => {
       sun.rotation.z = t * 0.02;
       for (const c of clouds) {
@@ -1002,7 +1008,7 @@ export default {
       const bz = -4.9;
       boat.position.set(bend(bz) + half(bz) * 0.42 * Math.sin(t * 0.05 + 1), ground(bz) + 0.02 + 0.07 * Math.sin(t * 0.9), bz);
       boat.rotation.set(0, 0.2 * Math.sin(t * 0.05), 0.05 * Math.sin(t * 0.8));
-      const f = ((t * 1.35 + 27) % 84) - 38;
+      const f = ((t * 1.35 + 14) % 80) - 37;
       for (const b of birds) {
         const flap = Math.sin(t * 4.2 + b.a);
         b.uFlap.value.set(0.3 + 0.55 * flap, 0.22 + 0.25 * Math.sin(t * 4.2 + b.a - 1.2), 0, 0);
