@@ -23,6 +23,8 @@ import lanternRiver from './lanternRiver.js';
 import lighthouse from './lighthouse.js';
 import eventHorizon from './eventHorizon.js';
 import orbitDawn from './orbitDawn.js';
+import totality from './totality.js';
+import galaxyRise from './galaxyRise.js';
 import worldTree from './worldTree.js';
 import harbourLights from './harbourLights.js';
 import stormFront from './stormFront.js';
@@ -56,6 +58,8 @@ export const SCENES = [
   lighthouse,
   eventHorizon,
   orbitDawn,
+  totality,
+  galaxyRise,
   worldTree,
   harbourLights,
   stormFront,
