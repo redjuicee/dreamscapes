@@ -31,21 +31,21 @@ const LITE = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coa
 const PALETTES = [
   {
     // ruby and sapphire, noon
-    sun: ['#fff0dc', 17], side: ['#ffe9cc', 8], sky: ['#fff4e6', 2.1], stone: '#b9a68c', ambient: ['#7c86b8', 0.3], bounce: ['#d08a70', 0.3], haze: ['#4c4a72', 0.16], air: 1,
+    sun: ['#fff0dc', 17], side: ['#ffe9cc', 7], sky: ['#fff4e6', 2.7], stone: '#c4b196', ambient: ['#8c90b8', 0.5], bounce: ['#d08a80', 0.6], haze: ['#4c4a72', 0.16], air: 0.85,
     glass: { field: '#0a2ccc', petal: '#d40a1c', heart: '#ffb020', edge: '#ffe2a0', round: '#1c62f0', flower: '#e81430', band: '#ff9a18', outer: '#5a10b0', leaf: '#0c9a58' },
     pale: ['#ffe6b8', '#ffc860', '#5a86ff', '#e84050'],
     candle: 1, grade: { contrast: 1.08, saturation: 1.12, lift: '#0a0812' },
   },
   {
     // emerald and gold, late in the day
-    sun: ['#ffe0a8', 17], side: ['#ffd488', 9], sky: ['#ffe8c0', 2.0], stone: '#bca684', ambient: ['#6c8c80', 0.28], bounce: ['#c89a50', 0.32], haze: ['#4a5040', 0.17], air: 1.1,
+    sun: ['#ffe0a8', 17], side: ['#ffd488', 9], sky: ['#ffe8c0', 2.0], stone: '#c4b08e', ambient: ['#7c988c', 0.44], bounce: ['#c8a050', 0.55], haze: ['#4a5040', 0.17], air: 0.75,
     glass: { field: '#04784a', petal: '#ffb01c', heart: '#ff6a18', edge: '#fff0b0', round: '#0aa070', flower: '#ffc83c', band: '#d8480e', outer: '#0c5a78', leaf: '#8ac020' },
     pale: ['#fff0c0', '#ffd050', '#38b878', '#ff9438'],
     candle: 1, grade: { contrast: 1.08, saturation: 1.1, lift: '#0c0c08' },
   },
   {
     // the moon behind indigo glass, and candles
-    sun: ['#b8ccff', 11], side: ['#a8c4ff', 5], sky: ['#c4d4ff', 1.5], stone: '#9a98a4', ambient: ['#4458a8', 0.26], bounce: ['#5468c8', 0.2], haze: ['#222c60', 0.16], air: 1.1,
+    sun: ['#b8ccff', 11], side: ['#a8c4ff', 5], sky: ['#c4d4ff', 1.5], stone: '#a6a4b0', ambient: ['#4c60b4', 0.42], bounce: ['#5c70d0', 0.42], haze: ['#222c60', 0.16], air: 0.85,
     glass: { field: '#1420a8', petal: '#3c6cff', heart: '#e8f0ff', edge: '#b0d8ff', round: '#5a24c8', flower: '#4cc8ff', band: '#a058ff', outer: '#0c3c98', leaf: '#18a0b8' },
     pale: ['#c8dcff', '#8cb4ff', '#9a78ff', '#58d0f0'],
     candle: 2.2, grade: { contrast: 1.08, saturation: 1.08, lift: '#04061a' },
@@ -53,7 +53,7 @@ const PALETTES = [
   {
     // the roof long gone: a clear morning, ivy and grass
     ruin: true,
-    sun: ['#fff0d8', 15], side: ['#ffeacc', 8], sky: ['#fff2e0', 2.0], stone: '#b4ab98', ambient: ['#8fb0dc', 0.62], bounce: ['#a8a070', 0.3], haze: ['#9cc0e0', 0.5], air: 0.75,
+    sun: ['#fff0d8', 15], side: ['#ffe4bc', 13], sky: ['#fff2e0', 2.3], stone: '#c8bca2', ambient: ['#a8c0e0', 1.15], bounce: ['#a8a070', 0.3], haze: ['#9cc0e0', 0.42], air: 0.55,
     glass: { field: '#0a48c8', petal: '#e0301c', heart: '#ffc020', edge: '#fff0b8', round: '#0c8a68', flower: '#ff8a18', band: '#ffc428', outer: '#3a20b0', leaf: '#58b028' },
     pale: ['#fff0c8', '#ffd468', '#4aa0e8', '#f06048'],
     candle: 0, grade: { contrast: 1.07, saturation: 1.08, lift: '#080a10' },
@@ -359,6 +359,10 @@ function halfBay({ top = null, span = 1 } = {}) {
   // --- the outer wall of the aisle
   m.wall(-B, B, flat(0), (s) => AISLE.y + AISLE.h * arch(s / B) + 0.1, [hole(LOW)], (s, y) => [OUTER, y, s], [-1, 0, 0], 0);
   window_(LOW, OUTER, 0.5);
+  // plain dark sheets behind the walls and over the aisle, so that no gap between stones shows daylight
+  m.grid(1, 1, (u, v) => [OUTER + 0.9, v * 10.6, lerp(-B, B, u), -1, 0, 0], 5);
+  m.grid(1, 1, (u, v) => [lerp(BACK - 0.6, OUTER + 0.9, u), 10.6, lerp(-B, B, v), 0, -1, 0], 5);
+  if (tall > HIGH.top) m.grid(1, 1, (u, v) => [FACE + 1, lerp(10.4, top ? 19.4 : 21.4, v), lerp(-B, B, u), -1, 0, 0], 5);
   course(2.2, OUTER, 0.16);
   m.post(OUTER, -B, bundle(0.1, [[0.2, Math.PI, 0.2], [0.24, Math.PI * 0.62, 0.13], [0.24, Math.PI * 1.38, 0.13]]), 18, [[0, 0.2], [0.5, 0.2], [0.6, 0], [6.5, 0], [6.9, 0.2], [SPRING, 0.2]], 1, Math.PI * 0.4, Math.PI * 1.6);
   return m;
@@ -373,7 +377,7 @@ function lights(w) {
 }
 
 // The end wall: five lancets, the great round opening, and its stone tracery.
-function endWall(D) {
+function endWall(D, ruin) {
   const m = mesher();
   const flat = (v) => () => v;
   const lancets = [-2, -1, 0, 1, 2].map((i) => i * LANCET.step);
@@ -381,7 +385,7 @@ function endWall(D) {
   const holes = lancets.map((c) => ({ c, half: LANCET.half, lo: flat(LANCET.sill - 0.3), hi: arched(c, LANCET.half, spring) }));
   const round = (s) => (x) => ROSE.y + s * Math.sqrt(Math.max(ROSE.r * ROSE.r - x * x, 0));
   holes.push({ c: 0, half: ROSE.r, lo: round(-1), hi: round(1) });
-  m.wall(-FACE, FACE, flat(0), (x) => VAULT.y + VAULT.h * arch(x / FACE), holes, (s, y) => [s, y, 0], [0, 0, 1], 0, 0.45);
+  m.wall(-FACE, FACE, flat(0), ruin ? (x) => Math.floor((20.7 + 2.6 * (1 - Math.abs(x) / FACE) + 0.35 * Math.sin(x * 3.1)) / 0.46) * 0.46 : (x) => VAULT.y + VAULT.h * arch(x / FACE), holes, (s, y) => [s, y, 0], [0, 0, 1], 0, 0.45);
   for (const s of [-1, 1]) m.wall(BACK, OUTER, flat(0), flat(10.5), [], (x, y) => [s * x, y, 0], [0, 0, 1], 0, 0.7);
   const lift = (path, z) => path.map(([x, y, ox, oy]) => ({ p: [x, y, z], o: [ox, oy, 0], b: [0, 0, -1] }));
   const jamb = [[0.26, 0], [0.24, -0.12], [0.14, -0.12], [0.1, 0], [0.03, 0], [0, 0.08], [0, 0.4]];
@@ -437,6 +441,63 @@ function endWall(D) {
 // Half the width of a petal of the rose, t from its foot to its shoulder.
 const petalWidth = (D, t) => D.petal * Math.pow(Math.sin(Math.PI * clamp(t, 0.0001, 0.9999) ** 1.25), 0.75);
 
+// A wrought-iron stand with a ring of candles. The flames are drawn apart, as points.
+function candleStand(m, [x, , z], flames, rng) {
+  const round = (r) => (a) => [Math.cos(a) * r, Math.sin(a) * r, Math.cos(a), Math.sin(a)];
+  m.post(x, z, round(0.02), 8, [[0, 0.3], [0.05, 0.3], [0.09, 0.1], [0.3, 0.02], [0.36, 0.05], [0.42, 0.01], [1.0, 0.005], [1.05, 0.04], [1.1, 0.005], [1.72, 0.005], [1.78, 0.09], [1.84, 0.01], [1.95, 0]], 6);
+  const candle = (cx, cz, y, h) => {
+    m.post(cx, cz, round(0.03), 7, [[y - 0.05, 0.0], [y - 0.02, 0.05], [y, 0.055], [y, 0.0]], 6);
+    m.post(cx, cz, round(0.024), 7, [[y, 0], [y + h, 0.001], [y + h + 0.004, -0.02]], 7);
+    flames.push([cx, y + h + 0.045, cz, rng.next()]);
+  };
+  const ring = (r, y, n, a0) => {
+    m.sweep(circleArc(x, z, r, 0, Math.PI * 2, 22).map(([px, pz, ox, oz]) => ({ p: [px, y, pz], o: [0, 1, 0], b: [ox, 0, oz] })), [[0.03, 0.012], [0.03, -0.012], [-0.02, -0.012], [-0.02, 0.012], [0.03, 0.012]], 6);
+    for (let i = 0; i < n; i++) {
+      const a = a0 + (i / n) * Math.PI * 2;
+      const [cx, cz] = [x + Math.cos(a) * r, z + Math.sin(a) * r];
+      candle(cx, cz, y + 0.06, rng.range(0.14, 0.3));
+      if (i % 2 === 0) m.sweep([[x, z], [cx, cz]].map(([px, pz]) => ({ p: [px, y, pz], o: [0, 1, 0], b: [-Math.sin(a), 0, Math.cos(a)] })), [[0.02, 0.01], [0.02, -0.01], [-0.015, -0.01], [-0.015, 0.01], [0.02, 0.01]], 6);
+    }
+  };
+  ring(0.42, 1.55, 8, rng.next());
+  ring(0.22, 1.85, 5, rng.next());
+  candle(x, z, 2.0, 0.24);
+}
+
+// Blocks that have come down from the walls.
+function rubble(m, rng) {
+  const e = new THREE.Euler();
+  const R = new THREE.Matrix4();
+  const v = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  const block = (x, y, z, w, h, d, turn, tilt, roll) => {
+    R.makeRotationFromEuler(e.set(tilt, turn, roll));
+    for (let axis = 0; axis < 3; axis++) {
+      for (const s of [-1, 1]) {
+        m.grid(2, 2, (a, b) => {
+          const q = [0, 0, 0];
+          q[axis] = s;
+          q[(axis + 1) % 3] = a * 2 - 1;
+          q[(axis + 2) % 3] = b * 2 - 1;
+          // corners knocked off
+          const k = 1 - 0.1 * (Math.abs(q[0] * q[1] * q[2]) + 0.4 * (Math.abs(q[0] * q[1]) + Math.abs(q[1] * q[2]) + Math.abs(q[0] * q[2])));
+          v.set((q[0] * w * k) / 2, (q[1] * h * k) / 2, (q[2] * d * k) / 2).applyMatrix4(R);
+          n.set(q[0] * (axis === 0 ? 1 : 0.35), q[1] * (axis === 1 ? 1 : 0.35), q[2] * (axis === 2 ? 1 : 0.35)).applyMatrix4(R);
+          return [x + v.x, y + v.y, z + v.z, n.x, n.y, n.z];
+        }, 0);
+      }
+    }
+  };
+  for (const [cx, cz, k] of [[-5.2, 19.5, 9], [5.4, 24.5, 6], [-5.6, 9.5, 5], [4.9, 11.5, 5], [-6.2, 26.5, 5]]) {
+    for (let i = 0; i < k; i++) {
+      const h = rng.range(0.28, 0.5);
+      const far = Math.sqrt(rng.next()) * 1.5;
+      const a = rng.range(0, 6.28);
+      block(cx + Math.cos(a) * far, h * (i < 2 ? 1.15 : 0.4), cz + Math.sin(a) * far * 1.3, rng.range(0.5, 1.05), h, rng.range(0.4, 0.7), rng.range(0, 3), rng.range(-0.25, 0.25), rng.range(-0.3, 0.3));
+    }
+  }
+}
+
 // How open the space above a surface is, from a simplified plan of the bay (all lengths in metres).
 function occlusion(x, y, z, end, roof) {
   const ax = Math.abs(x);
@@ -464,7 +525,7 @@ function bakeOcclusion(m, zc, end, roof = true) {
       open += w * clamp((occlusion(x + a * h, y + b * h, z + c * h, end, roof) + 0.06) / h, 0, 1);
       sum += w;
     }
-    inf[i * 2 + 1] = inf[i * 2] === 5 ? 0.06 : 0.1 + 0.9 * (open / sum) ** 1.2;
+    inf[i * 2 + 1] = inf[i * 2] === 5 ? 0.04 : 0.1 + 0.9 * (open / sum) ** 1.2;
   }
 }
 
@@ -516,13 +577,14 @@ function toGeometry(pos, nor, inf, idx, L) {
 
 // Repeat the half bays down both sides of the nave, nearest first so they hide the ones behind.
 // plan: for each bay, the kind of half bay on the sunny side and on the other.
-function nave(D, kinds, plan, L) {
+function nave(D, kinds, plan, L, extra) {
   const built = {};
   const half = (k) => {
     if (!built[k]) bakeOcclusion((built[k] = halfBay(kinds[k])), B, false, !kinds[k].top);
     return built[k];
   };
-  const e = endWall(D);
+  const e = endWall(D, L.ruin);
+  extra(e);
   bakeOcclusion(e, 0, true, !L.ruin);
   const list = [];
   for (let bay = BAYS - 1; bay >= 0; bay--) for (const s of [1, -1]) list.push([half(plan[bay][s < 0 ? 0 : 1]), s, bay]);
@@ -813,7 +875,7 @@ function paint(renderer, w, h, fragmentShader, uniforms, anisotropy = 8) {
 
 const TEXEL = LITE ? 72 : 104; // of the end wall's painting, per metre
 
-const ROOM_GLSL = NOISE_GLSL + /* glsl */ `
+const LIGHT_GLSL = NOISE_GLSL + /* glsl */ `
 uniform float uTime;
 uniform sampler2D uEnd;
 uniform sampler2D uSideMap;
@@ -901,18 +963,22 @@ vec3 direct(vec3 p, vec3 n, float blur) {
       else q = p + uToSide * (p.z / -uToSide.z);
       float open = smoothstep(top - 0.25, top + 0.25, q.y);
       if (p.x > ${f(PIER)}) open *= arcade(p.z, p.y, 0.3) * 0.5;
-      l += uSunSide * a * open * 0.42;
+      l += uSunSide * a * open * 0.62;
     }
     #endif
   }
   return l;
 }
 
+`;
+
+// What only pixels can do.
+const ROOM_GLSL = LIGHT_GLSL + /* glsl */ `
 // Haze with distance, then the shafts. Neighbouring samples of the small picture that lie at a very
 // different depth belong to something else, so they count for less.
 vec3 roomAir(vec3 col, vec3 p) {
   float dist = length(p - cameraPosition);
-  col = mix(uHaze.rgb, col, exp(-dist * 0.012));
+  col = mix(uHaze.rgb, col, exp(-dist * uHaze.w));
   vec2 px = 1.0 / vec2(textureSize(uAir, 0));
   vec2 uv = gl_FragCoord.xy / uRes;
   vec4 sum = vec4(0.0);
@@ -982,9 +1048,14 @@ void main() {
   // the two directions in the surface: u along the courses, v up
   vec3 an = abs(n);
   vec2 q = an.x > an.z ? vP.zy : vP.xy;
+  vec3 px3 = dFdx(vP); // q jumps where the wall turns, so its own derivatives would pick the wrong detail there
+  vec3 py3 = dFdy(vP);
+  vec2 qx = an.x > an.z ? px3.zy : px3.xy;
+  vec2 qy = an.x > an.z ? py3.zy : py3.xy;
   vec3 tu = an.x > an.z ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
   vec3 tv = vec3(0.0, 1.0, 0.0);
   if (kind > 1.5 && kind < 2.5) q = an.x > an.z ? vP.zx * vec2(1.0, 1.3) : vP.xz * vec2(1.0, 1.3);
+  if (kind > 1.5 && kind < 2.5) { qx = px3.xz; qy = py3.xz; }
 
   // courses of blocks: joints fade before they get finer than a pixel
   vec2 cell = kind < 0.5 ? vec2(0.92, 0.46) : kind < 1.5 ? vec2(3.0, 0.62) : kind < 2.5 ? vec2(0.8, 0.26) : vec2(0.7, 0.7);
@@ -994,15 +1065,15 @@ void main() {
   b.x += shift + 0.5 * mod(row, 2.0);
   vec2 id = vec2(floor(b.x), row);
   vec2 fb = (0.5 - abs(fract(b) - 0.5)) * cell;
-  float px = max(max(fwidth(q.x), fwidth(q.y)), 1e-4);
+  float px = max(max(abs(qx.x) + abs(qy.x), abs(qx.y) + abs(qy.y)), 1e-4);
   float joint = kind < 1.5 && kind > 0.5 ? fb.y : min(fb.x, fb.y);
   float wide = 0.011 + 0.004 * shift;
   float seam = (1.0 - smoothstep(wide, wide + 0.012 + px, joint)) * (1.0 - smoothstep(0.02, 0.09, px));
-  if (kind > 2.5) seam = 0.0;
+  if (kind > 2.5) seam = 0.0; else if (kind > 0.5) seam *= 0.32;
   vec2 h2 = vec2(dsHash12(id + kind * 17.0), dsHash12(id + 41.0));
 
-  vec4 g1 = texture2D(uGrain, q * 0.31 + h2 * 0.37 * step(kind, 0.5));
-  vec4 g2 = texture2D(uGrain, q.yx * 1.13 + 0.3);
+  vec4 g1 = textureGrad(uGrain, q * 0.31 + h2 * 0.37 * step(kind, 0.5), qx * 0.31, qy * 0.31);
+  vec4 g2 = textureGrad(uGrain, q.yx * 1.13 + 0.3, qx.yx * 1.13, qy.yx * 1.13);
   vec2 slope = (g1.rg - 0.5) * 0.9 + (g2.rg - 0.5) * 0.7;
   // blocks bulge a little and lose their edges
   vec2 edge = smoothstep(vec2(0.05), vec2(0.0), fb) * sign(fract(b) - 0.5) * (1.0 - smoothstep(0.01, 0.05, px));
@@ -1013,16 +1084,19 @@ void main() {
   vec3 alb = uStone * tone * (0.72 + 0.62 * g1.b) * (0.82 + 0.3 * g2.b);
   // warm and cool blocks, damp stains, soot high up and wear at hand height
   alb *= mix(vec3(1.06, 1.0, 0.9), vec3(0.93, 1.0, 1.08), h2.y);
-  float stain = texture2D(uGrain, q * vec2(0.07, 0.035) + 0.7).a;
+  float stain = textureGrad(uGrain, q * vec2(0.07, 0.035) + 0.7, qx * 0.05, qy * 0.05).a;
   alb *= mix(vec3(0.62, 0.6, 0.58), vec3(1.05), smoothstep(0.25, 0.62, stain));
   alb *= 1.0 - 0.6 * seam;
   float ao = 1.0;
   // carved leaves on the capitals
-  if (kind > 0.5 && kind < 1.5 && vP.y > 6.12 && vP.y < 6.8) {
-    float a = atan(n.z, n.x + 1e-4) * 6.0;
-    float leaf = abs(fract(a + 0.25 * sin(vP.y * 9.0)) - 0.5) * 2.0;
-    float k = smoothstep(0.15, 0.5, leaf) * (0.55 + 0.45 * smoothstep(0.0, 0.35, abs(vP.y - 6.45)));
-    ao *= 0.45 + 0.65 * k;
+  if (kind > 0.5 && kind < 1.5 && vP.y > 6.12 && vP.y < 6.8 && abs(vP.x) < 9.0) {
+    vec2 c = vec2(abs(vP.x) - ${f(PIER)}, vP.z - floor(vP.z / BAY + 0.5) * BAY);
+    float tier = step(6.42, vP.y);
+    float a = atan(c.y, c.x + 1e-4) * 2.546479 + 0.5 * tier;   // sixteen leaves to a tier
+    float up = tier > 0.5 ? (vP.y - 6.42) / 0.38 : (vP.y - 6.12) / 0.3;
+    float w = abs(fract(a) - 0.5) * 2.0;
+    float edge_ = w - (1.0 - up * up * 0.75);
+    ao *= mix(1.12 - 0.35 * smoothstep(0.12, 0.0, w), 0.3, smoothstep(-0.05, 0.12, edge_)) * (0.65 + 0.45 * up);
   }
   #ifdef RUIN
   // moss where rain lies, and creeping up from the ground
@@ -1031,6 +1105,14 @@ void main() {
   #endif
   // the relief tips the soft light as well as the sun
   float relief = clamp(1.0 + slope.y * 1.1 + slope.x * 0.4, 0.3, 1.7) * ao * (1.0 - 0.35 * seam);
+  if (kind > 5.5) {
+    vec3 v = normalize(cameraPosition * vec3(uFlip, 1.0, 1.0) - vP);
+    float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+    vec3 c = kind < 6.5 ? vec3(0.012) * (1.0 + 30.0 * vL.rgb) + (vL.rgb * 0.25 + vec3(0.12, 0.05, 0.015) * uFire) * rim + vec3(0.02, 0.009, 0.003) * uFire
+                        : vec3(0.9, 0.42, 0.14) * uFire * (0.12 + 0.7 * smoothstep(2.0, 2.3, vP.y)) + vL.rgb * 0.5;
+    gl_FragColor = vec4(roomAir(c, vP), 1.0);
+    return;
+  }
   vec3 l = (vL.rgb + vec3(1.0, 0.5, 0.18) * vL.a * uFire) * relief + direct(vP, nn, 0.0) * mix(0.6, 1.0, ao);
   gl_FragColor = vec4(roomAir(alb * l, vP), 1.0);
 }`;
@@ -1052,7 +1134,7 @@ void main() {
   vec2 q = flat_ > 0.5 ? vP.xz : vec2(vP.x, vP.y + 40.0);
 
   // flagstones in rows of different depth, each cut to its own length
-  float rw = 1.05;
+  float rw = 1.25;
   float ry = q.y / rw;
   float row = floor(ry);
   float len = 1.0 + 1.1 * dsHash12(vec2(row, 7.0));
@@ -1067,10 +1149,10 @@ void main() {
   }
   float pz = max(fwidth(q.y), 1e-4);
   float px = max(fwidth(q.x), 1e-4);
-  vec4 g1 = texture2D(uGrain, q * 0.23 + h2);
+  vec4 g1 = textureGrad(uGrain, q * 0.23 + h2, dFdx(q) * 0.23, dFdy(q) * 0.23);
   vec4 g2 = texture2D(uGrain, q * 0.9);
   float wob = (g2.b - 0.4) * 0.016;
-  float gap = max(1.0 - smoothstep(0.012, 0.026 + px, fb.x + wob), 1.0 - smoothstep(0.012, 0.026 + pz, fb.y + wob));
+  float gap = max(1.0 - smoothstep(0.004, 0.014 + px, fb.x + wob), 1.0 - smoothstep(0.004, 0.014 + pz, fb.y + wob));
   gap *= 1.0 - smoothstep(0.05, 0.22, pz);
   float worn = smoothstep(0.34, 0.6, texture2D(uGrain, q * 0.045).a); // paths polished by feet
   worn = mix(worn, 1.0, 0.5 * exp(-vP.x * vP.x * 0.12));
@@ -1080,7 +1162,7 @@ void main() {
   vec2 tip = (h2 - 0.5) * 0.028 + (fract(vec2(cx, ry)) - 0.5) * 0.02;
   vec3 nn = normalize(n + (vec3(slope.x, 0.0, slope.y) * 0.5 + vec3(tip.x, 0.0, tip.y)) * flat_);
 
-  vec3 alb = uStone * mix(vec3(0.5, 0.48, 0.47), vec3(0.8, 0.78, 0.74), h2.x * 0.6 + g1.b * 0.5) * (0.85 + 0.25 * g2.b);
+  vec3 alb = uStone * mix(vec3(0.46, 0.44, 0.43), vec3(0.92, 0.9, 0.86), h2.x * 0.6 + g1.b * 0.5) * (0.85 + 0.25 * g2.b);
   alb *= mix(vec3(1.05, 1.0, 0.92), vec3(0.92, 1.0, 1.06), h2.y);
   alb *= 1.0 - 0.72 * gap;
   float polish = 1.0;
@@ -1112,7 +1194,7 @@ void main() {
       sum += endGlass(at, log2(1.0 + t * rough * 0.34 * ${f(TEXEL)})) * w * step(0.0, at.y);
       tw += w;
     }
-    vec3 mirror = sum / tw * uGlow * 9.0;
+    vec3 mirror = sum / tw * uGlow * 15.0;
     // rays that leave the nave before they reach the end meet the arcade instead
     float s = (${f(FACE)} - abs(vP.x)) / max(abs(r.x), 1e-3);
     float side = abs(vP.x) < ${f(FACE)} ? smoothstep(-2.0, 2.0, s * max(-r.z, 0.0) - vP.z) : 0.0;
@@ -1164,12 +1246,173 @@ void main() {
   for (int i = 0; i < STEPS; i++) {
     vec3 p = ro + rd * (t0 + (float(i) + 0.5) * dt);
     float dust = 0.35 + 1.5 * textureLod(uGrain, p.xy * 0.028 + p.z * vec2(0.017, 0.011) + uTime * vec2(0.0012, -0.0009), 1.0).a;
-    vec3 l = uSun * (0.35 + 1.5 * fe) * throughEnd(p, 0.35) * smoothstep(0.0, 3.0, p.z);
+    vec3 l = uSun * (0.35 + 1.5 * fe) * throughEnd(p, 0.16) * smoothstep(0.0, 3.0, p.z);
     if (p.x < ${f(PIER)}) l += uSunSide * (0.5 + 1.3 * fs) * throughSide(p, 0.25);
     sum += l * dust;
   }
   gl_FragColor = vec4(sum * dt * uAirK * 0.0042, dist / 100.0);
 }`;
+
+const FLAME_VS = /* glsl */ `
+uniform float uTime;
+uniform float uScale;
+uniform float uFlip;
+uniform float uSize;
+attribute float aSeed;
+varying float vA;
+varying float vS;
+void main() {
+  vec4 mv = viewMatrix * vec4(position * vec3(uFlip, 1.0, 1.0), 1.0);
+  gl_PointSize = clamp(uSize * uScale / max(-mv.z, 0.5), 2.0, 200.0);
+  vA = 0.86 + 0.14 * sin(uTime * 7.0 + aSeed * 90.0) * sin(uTime * 4.3 + aSeed * 31.0);
+  vS = sin(uTime * 2.1 + aSeed * 50.0) * 0.5 + sin(uTime * 3.7 + aSeed * 20.0) * 0.5;
+  gl_Position = projectionMatrix * mv;
+}`;
+const FLAME_FS = /* glsl */ `
+varying float vA;
+varying float vS;
+void main() {
+  vec2 q = gl_PointCoord * 2.0 - 1.0;
+  float halo = max(1.0 - length(q), 0.0);
+  vec2 k = vec2((q.x + vS * 0.05 * max(-q.y, 0.0)) * 11.0, (q.y + 0.03) * 5.0);
+  k.x *= 1.0 + 0.9 * smoothstep(0.3, -1.0, k.y);
+  float body = smoothstep(1.0, 0.45, length(k));
+  gl_FragColor = vec4((vec3(1.0, 0.5, 0.16) * halo * halo * halo * 0.35 + vec3(3.2, 1.9, 0.75) * body) * vA, 1.0);
+}`;
+
+// Dust close enough to see: each mote takes the colour of the light it is drifting through.
+const MOTE_VS = LIGHT_GLSL + /* glsl */ `
+uniform float uScale;
+attribute float aSeed;
+varying vec3 vC;
+void main() {
+  vec3 box = vec3(12.0, 13.0, 26.0);
+  vec3 p = position * box;
+  p += vec3(sin(uTime * 0.23 + aSeed * 40.0) * 0.5, -uTime * (0.03 + 0.04 * aSeed), cos(uTime * 0.19 + aSeed * 23.0) * 0.5 + uTime * 0.02);
+  p = mod(p, box) + vec3(-6.0, 0.1, 4.0);
+  vC = (uSun * throughEnd(p, 0.15) + uSunSide * throughSide(p, 0.15)) * 0.16 * (0.6 + 0.4 * sin(uTime * (0.7 + aSeed) + aSeed * 60.0));
+  vec4 mv = viewMatrix * vec4(p * vec3(uFlip, 1.0, 1.0), 1.0);
+  float px = (0.018 + 0.03 * aSeed * aSeed) * uScale / max(-mv.z, 0.5);
+  vC *= min(px / 1.8, 1.0) * smoothstep(1.0, 4.0, -mv.z);
+  gl_PointSize = max(px, 1.8);
+  gl_Position = projectionMatrix * mv;
+}`;
+const MOTE_FS = `
+varying vec3 vC;
+void main() {
+  float d = max(1.0 - length(gl_PointCoord - 0.5) * 2.0, 0.0);
+  gl_FragColor = vec4(vC * d * d * 2.0, 1.0);
+}`;
+
+// White doves. aWing: signed distance out along the wing.
+const DOVE_VS = LIGHT_GLSL + /* glsl */ `
+attribute float aWing;
+attribute float aPhase;
+varying vec3 vP;
+varying vec3 vC;
+void main() {
+  vec3 p = position;
+  vec3 n = normal;
+  // a few beats, then a glide
+  float beat = sin(uTime * 11.0 + aPhase * 6.0);
+  float glide = smoothstep(-0.2, 0.5, sin(uTime * 0.7 + aPhase * 9.0));
+  float a = mix(0.16, 0.1 + 0.75 * beat, glide);
+  float w = abs(aWing);
+  float s = aWing < 0.0 ? -1.0 : 1.0;
+  if (w > 0.0) {
+    float lag = mix(0.0, 0.5 * sin(uTime * 11.0 + aPhase * 6.0 - 1.1), glide) * smoothstep(0.35, 1.0, w);
+    float t = a + lag;
+    p = vec3(position.x * cos(t), position.y + w * sin(t), position.z);
+    n = vec3(-s * sin(t), cos(t), 0.0);
+  }
+  vec4 q = instanceMatrix * vec4(p, 1.0);
+  vP = q.xyz;
+  n = mat3(instanceMatrix) * n;
+  n /= max(length(n), 1e-4);
+  vec3 e = uSun * throughEnd(vP, 0.1);
+  vec3 sd = uSunSide * throughSide(vP, 0.1);
+  float thin = w > 0.0 ? 0.45 : 0.1;       // light comes through the spread feathers
+  vC = e * (abs(dot(n, uToEnd)) * mix(1.0, thin, step(dot(n, uToEnd), 0.0)) + 0.12);
+  vC += sd * (abs(dot(n, uToSide)) * mix(1.0, thin, step(dot(n, uToSide), 0.0)) + 0.12);
+  vC += uAmbient * (0.9 + 0.3 * n.y) + uGlow * 1.2;
+  vC = vC * 0.7 / (1.0 + 0.28 * max(vC.r, max(vC.g, vC.b)));
+  gl_Position = projectionMatrix * viewMatrix * vec4(vP * vec3(uFlip, 1.0, 1.0), 1.0);
+}`;
+const PLAIN_FS = ROOM_GLSL + /* glsl */ `
+varying vec3 vP;
+varying vec3 vC;
+void main() { gl_FragColor = vec4(roomAir(vC, vP), 1.0); }`;
+
+function doveGeometry() {
+  const m = mesher();
+  const wing = [];
+  const tag = (fn) => {
+    const from = m.pos.length / 3;
+    fn();
+    for (let i = from; i < m.pos.length / 3; i++) wing.push(0);
+  };
+  // body, from the beak (-z) to the root of the tail
+  const spine = [[-0.31, 0, 0.012], [-0.28, 0.004, 0.012], [-0.265, 0.01, 0.034], [-0.235, 0.014, 0.045], [-0.2, 0.01, 0.04], [-0.15, 0, 0.058], [-0.06, -0.01, 0.082], [0.04, -0.008, 0.07], [0.13, 0.002, 0.04], [0.18, 0.006, 0.02]];
+  tag(() => m.grid(spine.length - 1, 9, (u, v) => {
+    const [z, y, r] = spine[Math.round(u * (spine.length - 1))];
+    const a = v * Math.PI * 2;
+    return [Math.cos(a) * r, y + Math.sin(a) * r, z, Math.cos(a), Math.sin(a), 0];
+  }, 0));
+  tag(() => m.grid(6, 1, (u, v) => {
+    const a = (u - 0.5) * 1.1;
+    return [Math.sin(a) * v * 0.19, 0.008 - v * 0.01, 0.13 + Math.cos(a) * v * 0.19 - 0.02, 0, 1, 0];
+  }, 0));
+  for (const s of [-1, 1]) {
+    const from = m.pos.length / 3;
+    m.grid(12, 3, (u, v) => {
+      const lead = -0.12 - 0.07 * Math.sin(Math.min(u * 2.4, 1.57)) + 0.2 * u * u;
+      const scallop = 0.02 * Math.abs(Math.sin(u * 22)) * u;
+      const chord = 0.2 * Math.sqrt(Math.max(1 - u ** 3.2, 0)) * (1 - 0.28 * u) + 0.012 - scallop;
+      return [s * (0.03 + u * 0.47), 0.03 - v * 0.012, lead + v * chord, 0, 1, 0];
+    }, 0);
+    for (let i = from; i < m.pos.length / 3; i++) wing.push(s * Math.max(Math.abs(m.pos[i * 3]), 0.001));
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(m.pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(m.nor, 3));
+  g.setAttribute('aWing', new THREE.Float32BufferAttribute(wing, 1));
+  g.setIndex(m.idx);
+  return g;
+}
+
+// Ivy and grass: aTip is 0 at the root and 1 at the tip that sways.
+const PLANT_VS = LIGHT_GLSL + /* glsl */ `
+attribute float aTip;
+attribute vec4 aTint;       // rgb, how open to the sky
+varying vec3 vP;
+varying vec3 vC;
+void main() {
+  vec4 q = instanceMatrix * vec4(position, 1.0);
+  float sway = sin(uTime * 1.1 + q.x * 1.3 + q.z * 0.9) + 0.5 * sin(uTime * 2.3 + q.z * 3.1);
+  q.x += sway * 0.02 * aTip;
+  q.z += sway * 0.012 * aTip;
+  vP = q.xyz;
+  vec3 n = mat3(instanceMatrix) * normal;
+  n /= max(length(n), 1e-4);
+  vec3 l = uAmbient * aTint.a * (0.75 + 0.25 * n.y) * (0.5 + 0.6 * aTip) + uBounce * 0.25;
+  vec3 d = direct(vP, n, 0.05) + 0.55 * direct(vP, -n, 0.05); // leaves let light through
+  vC = aTint.rgb * (l + d * vec3(1.05, 1.1, 0.7));
+  gl_Position = projectionMatrix * viewMatrix * vec4(vP * vec3(uFlip, 1.0, 1.0), 1.0);
+}`;
+
+function plantGeometry(verts, tris) { // verts: [x, y, z, tip]
+  const g = new THREE.BufferGeometry();
+  const pos = [];
+  const tip = [];
+  for (const t of tris) for (const i of t) {
+    pos.push(...verts[i].slice(0, 3));
+    tip.push(verts[i][3]);
+  }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  g.setAttribute('aTip', new THREE.Float32BufferAttribute(tip, 1));
+  return g;
+}
 
 export default {
   id: 'rose-window',
@@ -1178,7 +1421,7 @@ export default {
   swatch: ['#e0263c', '#1c2f8c'],
   seed: 1,
 
-  build({ scene, atmo, rng, renderer, camera, addUpdater }) {
+  build({ scene, atmo, rng, noise, renderer, camera, addUpdater }) {
     const P = rng.pick(PALETTES);
     const flip = rng.sign();
     const D = { n: rng.pick([10, 12, 12]), swirl: rng.pick([0, 0, 0.9, -0.9]), alternate: rng.pick([0, 0.85]), hub: 0.15, ring: 0.62, mid: 0.765, rim: 0.92 };
@@ -1196,6 +1439,7 @@ export default {
     grain.texture.wrapS = grain.texture.wrapT = THREE.RepeatWrapping;
     const air = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType });
 
+    const noise2 = (x, z) => 0.5 + 0.5 * noise.noise(x, z);
     const sky = lin(...P.sky);
     if (!P.ruin) atmo.set({ zenith: P.haze, horizon: P.haze, ground: P.haze, horizonGlow: 0, glow: [0, 8, 0, 0.1], sunColor: '#000000' }); // never seen, but a hairline gap may show it
     else {
@@ -1218,7 +1462,7 @@ export default {
       uAmbient: { value: new THREE.Color(...lin(...P.ambient)) },
       uBounce: { value: new THREE.Color(...lin(...P.bounce)) },
       uGlow: { value: new THREE.Color(...sky.map((c) => c * 0.12)) },
-      uHaze: { value: new THREE.Vector4(...lin(...P.haze), 1) },
+      uHaze: { value: new THREE.Vector4(...lin(...P.haze), P.ruin ? 0.0045 : 0.01) },
       uFire: { value: P.candle },
       uStone: { value: new THREE.Color(P.stone) },
       uAir: { value: air.texture },
@@ -1257,8 +1501,8 @@ export default {
       roofed: {},
       whole: { top: (z) => step(20.3 + 0.8 * Math.sin(z * 1.7 + jag) + 0.5 * Math.sin(z * 4.3)), span: 0.3 },
       spanned: { top: (z) => step(20.6 + 0.6 * Math.sin(z * 1.9 + jag)), span: 1 },
-      broken: { top: (z) => step(15.6 + 1.7 * Math.sin(z * 0.6 + 2.2) + 0.7 * Math.sin(z * 3.7 + jag)), span: 0 },
-      low: { top: (z) => step(11.9 + 0.7 * Math.sin(z * 1.1 + jag) + 0.5 * Math.sin(z * 4.1)), span: 0 },
+      broken: { top: (z) => step(15.6 + 1.7 * Math.sin(z * 0.6 + 2.2) + 0.35 * Math.sin(Math.round(z / 0.8) * 2.7 + jag)), span: 0 },
+      low: { top: (z) => step(11.9 + 0.7 * Math.sin(z * 1.1 + jag) + 0.3 * Math.sin(Math.round(z / 0.8) * 3.1)), span: 0 },
     };
     const order = rng.pick([
       [['whole', 'whole'], ['spanned', 'spanned'], ['broken', 'whole'], ['whole', 'low'], ['spanned', 'spanned'], ['low', 'whole']],
@@ -1267,7 +1511,11 @@ export default {
     const plan = P.ruin ? order : order.map(() => ['roofed', 'roofed']);
     const heights = { roofed: 99, whole: 20.3, spanned: 20.6, broken: 15.6, low: 11.9 };
     uniforms.uTop = { value: plan.map(([k]) => heights[k]) };
-    const stoneGeo = nave(D, kinds, plan, L);
+    const lights_ = [];
+    const stoneGeo = nave(D, kinds, plan, L, (m) => {
+      if (P.ruin) rubble(m, rng);
+      for (const c of stands) candleStand(m, c, lights_, rng);
+    });
     const stone = add(stoneGeo, shader('NaveStone', STONE_VS, STONE_FS, {}, { side: facing }));
 
     // --- floor and the steps up to the end wall
@@ -1336,6 +1584,156 @@ export default {
     floor.dispose = () => {
       for (const x of [end, side, grain, air, airMat, airWide]) x.dispose();
     };
+
+    const scale = { value: 800 };
+    addUpdater((t, cam, height) => {
+      scale.value = height / (2 * Math.tan((cam.fov * DEG) / 2));
+    });
+    const glow = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending };
+    const points = (list, name, vs, fs, extra = {}) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(list.flatMap((q) => q.slice(0, 3)), 3));
+      g.setAttribute('aSeed', new THREE.Float32BufferAttribute(list.map((q) => q[3]), 1));
+      const o = new THREE.Points(g, shader(name, vs, fs, { uScale: scale, ...extra }, glow));
+      o.frustumCulled = false;
+      o.renderOrder = 6;
+      scene.add(o);
+    };
+    if (lights_.length) points(lights_, 'Flames', FLAME_VS, FLAME_FS, { uSize: { value: 0.62 } });
+    points(Array.from({ length: 520 }, () => [rng.next(), rng.next(), rng.next(), rng.next()]), 'Motes', MOTE_VS, MOTE_FS);
+
+    // --- doves, crossing the light in wide loops
+    const doves = Array.from({ length: P.ruin ? 5 : 3 }, (_, i) => ({ ph: rng.range(0, 6.28), sp: rng.range(0.13, 0.17) * (i % 2 ? -1 : 1), y: rng.range(8, 12), rx: rng.range(3, 4.4), rz: rng.range(6, 8.5), z: rng.range(13, 17) }));
+    const doveGeo = doveGeometry();
+    doveGeo.setAttribute('aPhase', new THREE.InstancedBufferAttribute(new Float32Array(doves.map((d) => d.ph)), 1));
+    const flock = new THREE.InstancedMesh(doveGeo, shader('Doves', DOVE_VS, PLAIN_FS, {}, { side: THREE.DoubleSide }), doves.length);
+    flock.frustumCulled = false;
+    scene.add(flock);
+    {
+      const o = new THREE.Object3D();
+      const at = (d, t, v) => {
+        const a = d.ph + t * d.sp;
+        return v.set(0.4 + Math.sin(a) * d.rx, d.y + Math.sin(a * 1.7 + d.ph) * 1.8, d.z + Math.cos(a) * d.rz);
+      };
+      const ahead = new THREE.Vector3();
+      addUpdater((t) => {
+        doves.forEach((d, i) => {
+          at(d, t, o.position);
+          at(d, t - 0.1, ahead); // lookAt points +z forwards, and the birds fly along -z
+          o.lookAt(ahead);
+          o.rotateZ(Math.sign(d.sp) * 0.35);
+          o.scale.setScalar(1.15);
+          o.updateMatrix();
+          flock.setMatrixAt(i, o.matrix);
+        });
+        flock.instanceMatrix.needsUpdate = true;
+      });
+    }
+
+    if (P.ruin) plants();
+    function plants() {
+      const o = new THREE.Object3D();
+      const grow = (geometry, list) => {
+        const mesh = new THREE.InstancedMesh(geometry, shader('Plants', PLANT_VS, PLAIN_FS, {}, { side: THREE.DoubleSide }), list.length);
+        const tint = new Float32Array(list.length * 4);
+        list.forEach((l, i) => {
+          mesh.setMatrixAt(i, l.m);
+          tint.set(l.c, i * 4);
+        });
+        geometry.setAttribute('aTint', new THREE.InstancedBufferAttribute(tint, 4));
+        mesh.frustumCulled = false;
+        scene.add(mesh);
+      };
+      const put = (x, y, z, rx, ry, rz, s) => {
+        o.position.set(x, y, z);
+        o.rotation.set(rx, ry, rz, 'YXZ');
+        o.scale.setScalar(s);
+        o.updateMatrix();
+        return o.matrix.clone();
+      };
+      const greens = ['#3f6b1e', '#56862a', '#2f5a24', '#6d9434'].map((c) => lin(c));
+      // ivy: strands that wander down the walls from the broken tops, and up the piers from the ground
+      const leaf = plantGeometry([[0, 0, 0, 0], [0.5, 0.28, 0.06, 0.6], [0.3, 0.62, 0.1, 0.8], [0, 1, 0, 1], [-0.3, 0.62, 0.1, 0.8], [-0.5, 0.28, 0.06, 0.6], [0, 0.4, 0.16, 0.5]], [[0, 1, 6], [1, 2, 6], [2, 3, 6], [3, 4, 6], [4, 5, 6], [5, 0, 6]]);
+      const ivy = [];
+      const add_ = (x, y, z, face, s, open) => {
+        const c = rng.pick(greens);
+        const k = rng.range(0.7, 1.3);
+        ivy.push({ m: put(x, y, z, rng.range(2.3, 3.1), face + rng.range(-0.7, 0.7), rng.range(-0.8, 0.8), s), c: [c[0] * k, c[1] * k, c[2] * k, open] });
+      };
+      for (let bay = 0; bay < BAYS; bay++) {
+        for (const s of [-1, 1]) {
+          const kind = plan[bay][s < 0 ? 0 : 1];
+          const top = kinds[kind].top;
+          const strands = kind === 'broken' || kind === 'low' ? 9 : 4;
+          for (let i = 0; i < strands; i++) {
+            let z = rng.range(-B, B);
+            let y = top(z) + 0.1;
+            const end = y - rng.range(1.5, 6) * (kind === 'whole' || kind === 'spanned' ? 0.8 : 1);
+            let drift = rng.range(-0.3, 0.3);
+            while (y > end && Math.abs(z) < B) {
+              const wide = 0.12 + 0.3 * clamp((y - end) / 4, 0, 1);
+              // nothing to hold on to inside the arches and windows
+              const inArch = y < arched(0, B - 0.95, SPRING, 0.5)(z);
+              const inWindow = y > HIGH.sill - 0.4 && y < arched(0, HIGH.half, springOf(HIGH), 0.1)(z) && Math.abs(z) < HIGH.half + 0.15;
+              if (!inArch && !inWindow) for (let j = 0; j < 3; j++) add_(s * (FACE - rng.range(0.02, 0.14)), y + rng.range(-0.1, 0.1), (bay + 0.5) * BAY + z + rng.range(-wide, wide), s < 0 ? Math.PI / 2 : -Math.PI / 2, rng.range(0.16, 0.3), 0.8);
+              y -= 0.085;
+              z += drift * 0.1;
+              drift = clamp(drift + rng.range(-0.25, 0.25), -0.8, 0.8);
+            }
+          }
+          // climbing the pier
+          if (rng.next() < 0.75) {
+            const tall = rng.range(2.5, 8);
+            let a = rng.range(-1.4, 1.4);
+            for (let y = 0.1; y < tall; y += 0.05) {
+              const wide = 0.75 * (1 - y / tall) + 0.12;
+              const b = a + rng.range(-wide, wide);
+              const r = 0.88 + (y < 0.8 ? 0.2 : 0) + (y > 6.4 ? 0.25 : 0);
+              // angle 0 faces the nave
+              add_(s * (PIER - Math.cos(b) * r), y, bay * BAY + Math.sin(b) * r, (s < 0 ? 1 : -1) * (Math.PI / 2 - b), rng.range(0.15, 0.28), 0.62);
+              a += rng.range(-0.06, 0.06);
+            }
+          }
+        }
+      }
+      grow(leaf, ivy);
+      // grass in the joints, thicker away from the middle, with a few daisies
+      const blades = [];
+      const tris = [];
+      for (let i = 0; i < 6; i++) {
+        const a = i * 1.05;
+        const r = 0.05 + 0.05 * (i % 3);
+        const [x, z] = [Math.cos(a) * r, Math.sin(a) * r];
+        const h = 0.7 + 0.3 * ((i * 7) % 4) * 0.33;
+        const b = blades.length;
+        blades.push([x - Math.sin(a) * 0.035, 0, z + Math.cos(a) * 0.035, 0], [x + Math.sin(a) * 0.035, 0, z - Math.cos(a) * 0.035, 0], [x * 2.4 + Math.cos(a) * 0.05, h * 0.62, z * 2.4, 0.6], [x * 5, h, z * 5, 1]);
+        tris.push([b, b + 1, b + 2], [b + 1, b + 3, b + 2]);
+      }
+      const grass = [];
+      const daisies = [];
+      for (let i = 0; i < 3000; i++) {
+        const edge = rng.next() < 0.6;
+        const x = edge ? rng.sign() * (6.4 - Math.abs(rng.range(-1, 1) * rng.next()) * 3) : rng.range(-6.4, 6.4);
+        const z = rng.range(6, 31);
+        if (noise2(x * 0.5, z * 0.5) < (edge ? 0.3 : 0.56)) continue;
+        const near = Math.hypot(Math.abs(x) - PIER, z - Math.round(z / BAY) * BAY);
+        if (near < 1.1) continue;
+        const c = rng.pick(greens);
+        const k = rng.range(0.9, 1.7);
+        const size_ = rng.range(0.14, 0.4) * (near < 1.8 || edge ? 1.2 : 0.7);
+        grass.push({ m: put(x, 0, z, 0, rng.range(0, 6), 0, size_), c: [c[0] * k * 1.2, c[1] * k, c[2] * k, 0.9] });
+        if (rng.next() < 0.13) daisies.push({ m: put(x + 0.1, size_ * rng.range(0.7, 1), z, rng.range(-0.3, 0.6), rng.range(0, 6), 0, rng.range(0.05, 0.08)), c: rng.next() < 0.7 ? [0.85, 0.85, 0.8, 1] : [0.9, 0.6, 0.06, 1] });
+      }
+      grow(plantGeometry(blades, tris), grass);
+      const petals = [[0, 0.15, 0, 1]];
+      const fan = [];
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        petals.push([Math.cos(a), 0, Math.sin(a), 1]);
+        fan.push([0, ((i + 1) % 8) + 1, i + 1]);
+      }
+      grow(plantGeometry(petals, fan), daisies);
+    }
 
     const ph = rng.range(0, 6);
     return {
