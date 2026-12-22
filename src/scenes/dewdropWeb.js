@@ -108,12 +108,13 @@ vec3 meadow(vec2 p) {
   if (k > 0.0) {
     float blades = dsNoise(vec2(p.x * 90.0 + p.y * 14.0, p.y * 9.0)) * dsNoise(vec2(p.x * 47.0 - p.y * 9.0, p.y * 5.0 + 3.0));
     field *= 0.6 + 1.5 * blades;
-    vec2 q = g * vec2(9.0, 7.0);
+    vec2 q = g * vec2(5.0, 4.0);
     float dotty = 1.0 - smoothstep(0.1, 0.32, length(fract(q) - 0.5));
     field = mix(field, uBloom * 1.4, dotty * step(0.55, dsHash12(floor(q))) * smoothstep(0.02, 0.1, v) * 0.8);
   }
   float s2 = mix(0.07, 0.006, k);
   c = mix(c, field, 1.0 - smoothstep(h - s2, h + s2, p.y));
+  c = mix(c, c * c * 2.6, 0.6 * k); // the little picture is crisper than the blurred one
   // sunlight spilling over everything near the sun
   c += uSunCol * (0.5 * exp(-sd * sd * 26.0) + 0.3 * exp(-sd * 4.2));
   c += uSunCol * mix(1.3 * exp(-sd * sd * 260.0), 9.0 * (1.0 - smoothstep(0.035, 0.07, sd)), k);
@@ -148,7 +149,7 @@ function ribbons() {
         const c = typeof color === 'function' ? color(u) : color;
         for (const s of [-1, 1]) {
           pos.push(...pts[i]);
-          dir.push((b[0] - a[0]) / l, (b[1] - a[1]) / l, (b[2] - a[2]) / l);
+          dir.push(((b[0] - a[0]) / l) * total, ((b[1] - a[1]) / l) * total, ((b[2] - a[2]) / l) * total); // as long as the strip
           shape.push(s, w, u, kind);
           col.push(...c);
         }
@@ -178,6 +179,7 @@ function ribbons() {
             varying vec4 vS;   // across, softness, along, kind
             varying vec3 vP;
             varying float vThin;
+            varying float vEnd; // how many blur widths to the tip
             void main() {
               vec3 p = position + sway(position);
               vec4 mv = viewMatrix * vec4(p, 1.0);
@@ -192,6 +194,7 @@ function ribbons() {
               vS = vec4(aShape.x * full / max(w, b * 0.5), b / max(w, b * 0.5), aShape.z, aShape.w);
               // a thread thinner than its blur keeps its light but spreads it
               vThin = min(w / (b * 0.72), 1.0);
+              vEnd = (1.0 - aShape.z) * length(aDir) / max(b * 1.7, 1e-4);
               vCol = aCol;
               vP = mv.xyz;
               gl_Position = projectionMatrix * mv;
@@ -202,10 +205,12 @@ function ribbons() {
             varying vec4 vS;
             varying vec3 vP;
             varying float vThin;
+            varying float vEnd;
             void main() {
               float x = abs(vS.x);
               float soft = max(vS.y, 1e-3);
               float a = 1.0 - smoothstep(1.0 - min(soft, 1.0), 1.0 + soft, x);
+              if (vS.w < 0.5 || vS.w > 1.5) a *= mix(1.0, smoothstep(0.0, 1.0, vEnd), smoothstep(0.1, 0.5, soft)) * vThin;
               vec2 at = vP.xy / max(-vP.z, 0.1);
               float sd = length(at - uSunAt);
               float back = exp(-sd * 2.2);
@@ -215,7 +220,7 @@ function ribbons() {
                 float fine = 1.0 - smoothstep(0.05, 0.5, soft);
                 float vein = 0.86 + 0.28 * dsNoise(vec2(vS.x * 15.0, vS.z * 5.0)) * fine;
                 float rib = exp(-vS.x * vS.x * 160.0) * fine;
-                float fold = mix(0.72, 1.12, smoothstep(-0.2, 0.25, vS.x));
+                float fold = mix(1.0, mix(0.72, 1.12, smoothstep(-0.2, 0.25, vS.x)), fine);
                 c *= vein * fold * (0.45 + 0.35 * dsNoise(vec2(vS.z * 6.0, 3.0)) + 1.0 * back);
                 c += vCol * rib * 0.5 + uSunCol * back * 0.16;
                 c += (uSunCol * 0.5 * back + uHigh * 0.16) * smoothstep(0.72, 0.98, x) * fine;
@@ -376,6 +381,11 @@ function drops(uniforms, list, spare, order) {
             vec3 milk = mix(vec3(0.62, 0.78, 0.96), vec3(1.0), needles * 0.7) * (0.55 + 0.35 * n.y + 0.75 * near);
             c = mix(c, milk, 0.42 + 0.25 * needles * q);
           }
+
+          // now and then one of them finds the sun
+          float wink = pow(0.5 + 0.5 * sin(uTime * (0.35 + 0.4 * seed) + seed * 97.0), 40.0);
+          vec2 g = s - away * 0.35;
+          c += uSunCol * wink * 14.0 * exp(-dot(g, g) * 26.0);
 
           // out of focus a drop is just a disc of the light it gathers
           vec3 disc = (uLow * 0.55 + uHigh * 0.35) * 0.8 + uSunCol * near * 1.3;
@@ -736,13 +746,14 @@ export default {
     const legs = ribbons();
     const shell = mixc(dry, [0.12, 0.06, 0.03], 0.45, 0.9);
     for (const e of [-1, 1]) {
+      const k = 1.4;
       const LEGS = [[-0.62, -1.02, -0.3, -0.52], [-0.9, -0.52, -0.42, -0.2], [-0.72, 0.28, -0.36, 0.2], [-0.5, 1.0, -0.33, 0.5]];
       LEGS.forEach(([fx, fy, kx, ky], i) => {
-        const from = [hx + e * 0.05, hy - 0.16 + i * 0.035, hz];
-        const knee = [hx - e * kx * 1.05, hy - 0.05 + ky * 0.92, hz + 0.16];
-        const foot = [hx - e * fx * 0.86, hy - 0.05 + fy * 0.88, hz - 0.08];
+        const from = [hx + e * 0.07, hy - 0.23 + i * 0.05, hz];
+        const knee = [hx - e * kx * 1.05 * k, hy - 0.08 + ky * 0.92 * k, hz + 0.2];
+        const foot = [hx - e * fx * 0.86 * k, hy - 0.08 + fy * 0.88 * k, hz - 0.08];
         const pts = curve(from, knee, foot, 14);
-        legs.add(pts, (u) => 0.03 * (1 - 0.68 * u) + 0.006, (u) => mixc(shell, P.low, Math.sin(u * 19) > 0.35 ? 0.55 : 0.05, 0.85), 2);
+        legs.add(pts, (u) => 0.04 * (1 - 0.68 * u) + 0.008, (u) => mixc(shell, P.low, Math.sin(u * 19) > 0.35 ? 0.4 : 0, 0.6), 2);
       });
     }
 
@@ -805,8 +816,8 @@ export default {
     const next = arch[19];
     const tilt = Math.atan2(next[1] - perch[1], next[0] - perch[0]);
     const bodies = critters(uniforms, [
-      { p: [hx, hy - 0.16, hz + 0.05], s: [0.105, 0.125], a: 0, kind: 0, color: shell },
-      { p: [hx, hy + 0.13, hz + 0.1], s: [0.2, 0.26], a: 0, kind: 1, color: mixc(dry, P.low, 0.25, 0.9) },
+      { p: [hx, hy - 0.23, hz + 0.05], s: [0.145, 0.175], a: 0, kind: 0, color: shell },
+      { p: [hx, hy + 0.17, hz + 0.1], s: [0.28, 0.36], a: 0, kind: 1, color: mixc(dry, P.low, 0.25, 0.9) },
       { p: [perch[0] + 0.12, perch[1] + 0.42, perch[2] + 0.1], s: [0.4, 0.31], a: tilt + Math.PI, kind: 2, color: lin('#e0301a', 0.95) },
     ]);
     bodies.renderOrder = 8;
