@@ -161,9 +161,9 @@ function landMaterials(atmo, uniforms) {
           float fade = 1.0 - smoothstep(60.0, 320.0, d);
           float tuft = dsNoise(g * vec2(0.9, 2.6)) * 0.5 + dsNoise(g * vec2(2.6, 9.0)) * 0.5 * fade;
           float broad = dsNoise(g * vec2(0.035, 0.09));
-          c *= 0.72 + 0.34 * tuft * mix(0.7, 1.0, fade) + 0.3 * broad;
+          c *= 0.72 - 0.16 * (1.0 - smoothstep(12.0, 40.0, d)) * dsNoise(g * vec2(1.3, 3.4) + 5.0) + 0.34 * tuft * mix(0.7, 1.0, fade) + 0.3 * broad;
           c *= 1.0 + vInfo.y * 0.13 * sin((g.x * 0.35 + g.y) * 0.9) * (1.0 - smoothstep(120.0, 420.0, d));
-          float bloom = smoothstep(0.8, 0.9, dsNoise(g * vec2(2.6, 6.0) + 30.0)) * smoothstep(0.5, 0.7, dsNoise(g * 0.06 + 9.0));
+          float bloom = smoothstep(0.8, 0.9, dsNoise(g * vec2(2.6, 6.0) + 30.0)) * smoothstep(0.5, 0.7, dsNoise(g * 0.06 + 9.0)) * smoothstep(12.0, 22.0, d);
           c = mix(c, mix(vec3(0.75, 0.68, 0.2), vec3(0.8), step(0.5, dsNoise(g * 0.11))), bloom * 0.55 * (1.0 - uSnow) * (1.0 - smoothstep(60.0, 150.0, d)));
         } else if (kind < 1.5) {
           c *= 0.75 + 0.5 * dsNoise(vec2(g.x * 3.1 + vWorld.y * 5.0, vWorld.y * 7.0 + g.y * 3.0));
@@ -323,11 +323,17 @@ function createCountry({ atmo, rng, noise, P, uniforms }) {
   const C = P.land;
   const light = { sunDir: atmo.uniforms.uSunDir.value, sun: P.sunLight.map((v) => v * 0.8), sky: P.skyLight.map((v) => v * 0.8), ground: P.skyLight.map((v, i) => v * [0.42, 0.46, 0.3][i]) };
   const wood = { rng, light, bark: C.bark, dark: C.leafDark, leaf: C.leaf, tip: C.leafTip, translucency: 0.68 };
-  const trees = [
-    leafyTree({ ...wood, trunk: 0.026, cards: 800, cardSize: 0.15, limbs: 7, puffs: 15, crown: { y: 0.52, r: 0.4, h: 0.44 }, fork: 0.24, puffSize: [0.13, 0.2], droop: 0.75, up: 0 }),
-    leafyTree({ ...wood, trunk: 0.022, cards: 720, cardSize: 0.13, limbs: 7, puffs: 15, crown: { y: 0.48, r: 0.24, h: 0.5 }, fork: 0.16, puffSize: [0.11, 0.17], droop: 1.0, up: 0 }),
-    leafyTree({ ...wood, trunk: 0.026, cards: 780, cardSize: 0.16, limbs: 8, puffs: 14, crown: { y: 0.5, r: 0.5, h: 0.42 }, fork: 0.22, puffSize: [0.14, 0.21], droop: 0.8, up: 0, leaf: C.leaf2, tip: C.leafTip }),
-  ];
+  // three kinds of tree, each in a full version for the lineside and a sparer one for the fields
+  const [trees, small] = [1, 0.36].map((full) => {
+    const n = (cards) => Math.round(cards * full);
+    const big = (size) => size * (full < 1 ? 1.5 : 1);
+    const build = { ...wood, limbs: full < 1 ? 4 : 7, sides: full < 1 ? 4 : 6, up: 0 };
+    return [
+      leafyTree({ ...build, trunk: 0.026, cards: n(800), cardSize: big(0.15), puffs: 15, crown: { y: 0.52, r: 0.4, h: 0.44 }, fork: 0.24, puffSize: [0.13, 0.2], droop: 0.75 }),
+      leafyTree({ ...build, trunk: 0.022, cards: n(720), cardSize: big(0.13), puffs: 15, crown: { y: 0.48, r: 0.24, h: 0.5 }, fork: 0.16, puffSize: [0.11, 0.17], droop: 1.0 }),
+      leafyTree({ ...build, trunk: 0.026, cards: n(780), cardSize: big(0.16), puffs: 14, crown: { y: 0.5, r: 0.5, h: 0.42 }, fork: 0.22, puffSize: [0.14, 0.21], droop: 0.8, leaf: C.leaf2, tip: C.leafTip }),
+    ];
+  });
   const bush = leafyShrub({ rng, light, dark: C.leafDark, leaf: C.leaf, tip: C.leafTip, puffs: 4, cards: 30, cardSize: 0.36, spread: 0.36 });
   const near = leafyShrub({ rng, light, dark: C.leafDark, leaf: C.leaf2, tip: C.leafTip, puffs: 6, cards: 150, cardSize: 0.19, spread: 0.34 });
   const speck = leafyShrub({ rng, light, dark: C.leafDark, leaf: mix3(C.leaf, C.leafDark, 0.45), puffs: 3, cards: 13, cardSize: 0.6, spread: 0.2, size: [0.22, 0.3], tall: 0.5 });
@@ -390,12 +396,14 @@ function createCountry({ atmo, rng, noise, P, uniforms }) {
         const ballast = smoothstep(-4.6, -3.4, z);
         const k = 0.5 + 0.5 * noise.noise(x * 0.07 + v * 9, z * 0.12);
         const g = mix3(C.verge, C.fields[0], clamp(k * 0.6 + smoothstep(-16, -30, z) * 0.4, 0, 1));
-        return [...mix3(g, C.ballast, ballast), 0, 0];
+        // bracken and bramble darken the sides of a cutting
+        const rough = cut ? 0.55 * smoothstep(-5, -8, z) * smoothstep(-0.25, 0.35, noise.noise(x * 0.16, z * 0.3 + 50)) : 0;
+        return [...mix3(mix3(g, C.leafDark, rough), C.ballast, ballast), 0, 0];
       }),
     ];
     const b = builder();
     // tall grass in upright strips
-    for (const z of [-7.6, -8.8, -10.4, -12.6, -15.5, -19]) {
+    for (const z of cut ? [-6.4, -7.3] : [-7.6, -8.8, -10.4, -12.6, -15.5, -19]) {
       const n = 32;
       for (let i = 0; i < n; i++) {
         const x0 = (i * L) / n;
@@ -441,10 +449,11 @@ function createCountry({ atmo, rng, noise, P, uniforms }) {
     if (kind === 'wood' || cut) {
       const n = cut ? 22 : 26;
       for (let i = 0; i < n; i++) put(lerp(8, L - 8, (i + rng.range(0, 0.8)) / n), cut ? rng.range(-26, -15) : rng.range(-34, -13), rng.range(8, 13));
-      for (let i = 0; i < 70; i++) {
+      for (let i = 0; i < (cut ? 190 : 70); i++) {
         const x = rng.range(5, L - 5);
-        const z = cut ? rng.range(-19, -8) : rng.range(-24, -11);
-        bushes.push([x, h(x, z) - 0.1, z, rng.range(1.2, 2.6), rng.range(1.0, 2.2)]);
+        const z = cut ? rng.range(-19, -7.6) : rng.range(-24, -11);
+        const k = cut ? 0.72 : 1;
+        bushes.push([x, h(x, z) - 0.2, z, k * rng.range(1.2, 2.8), rng.range(1.2, 2.4)]);
       }
     }
     if (!cut && kind !== 'wood') {
@@ -576,7 +585,7 @@ function createCountry({ atmo, rng, noise, P, uniforms }) {
       }
     }
     parts.push(b.geometry());
-    return chunk(merged(parts), [...spots.map((s, i) => planted(trees[i], s)), planted(bush, hedges)]);
+    return chunk(merged(parts), [...spots.map((s, i) => planted(small[i], s)), planted(bush, hedges)]);
   });
 
   // --- the hills: a ring of chunks in a fixed order, long enough not to be recognised
@@ -1152,13 +1161,14 @@ function createRoom(uniforms, P, narrow, W, bottom, top) {
       const r = 1 / Math.pow(Math.pow(Math.abs(c), k) + Math.pow(Math.abs(q), k), 1 / k);
       return [c * r, q * r];
     };
-    parts.push(skin(44, 30, (u, v) => {
+    parts.push(skin(80, 26, (u, v) => {
       const [cx, cyy] = shape(u * Math.PI * 2);
-      const z = lerp(0.09, 1.12, v);
-      const round = Math.pow(Math.max(1 - Math.pow(Math.abs(v * 2 - 1), 9), 0.0), 0.5);
-      const x = inner + s * (thick / 2) + cx * (thick / 2) * lerp(0.7, 1, round);
-      const y = 0.5 + cyy * ((h - 0.0) / 2 + 0.08) * lerp(0.94, 1, round);
-      return s > 0 ? [x, y, z] : [x, y, z];
+      // a flat end, a rounded shoulder, then the long side
+      const fill = Math.min(1, v / 0.08);
+      const a = clamp((v - 0.08) / 0.3, 0, 1) * (Math.PI / 2);
+      const inset = 0.055 * (1 - Math.sin(a));
+      const z = v < 0.38 ? 0.09 + 0.055 * (1 - Math.cos(a)) : lerp(0.145, 1.15, (v - 0.38) / 0.62);
+      return [inner + s * (thick / 2) + cx * (thick / 2 - inset) * fill, 0.5 + cyy * (h / 2 + 0.08 - inset) * fill, z];
     }, C.plush, 3, s));
     // cushion
     b.box(inner - s * 0.18, 0.4, 0.6, 0.4, 0.14, 1.02, C.plush, 3, s);
@@ -1387,6 +1397,8 @@ function createRoom(uniforms, P, narrow, W, bottom, top) {
           float word = step(0.30, dsNoise(vec2(x * 46.0 + n * 17.0, n * 3.0)));
           float endOf = mod(n + side * 3.0, 7.0) > 5.5 ? 0.55 : 0.90;
           float text = smoothstep(0.30, 0.40, fract(row)) * (1.0 - smoothstep(0.58, 0.68, fract(row))) * word * inPage * step(x, endOf) * step(2.5, row) * step(row, 31.5);
+          // print smaller than a pixel or two becomes an even grey
+          text = mix(text, 0.3 * inPage * step(x, endOf) * step(2.5, row) * step(row, 31.5), smoothstep(0.12, 0.3, fwidth(row)));
           bool plate = side > 0.5 && u.y > 0.46;
           if (plate) {
             text = 0.0;
@@ -1572,9 +1584,9 @@ const MOODS = {
     peaks: 900,
     snowline: 4000,
     atmo: {
-      zenith: ['#2468b4', 0.82], horizon: ['#f4dca8', 0.95], ground: '#c0a878', skyCurve: 0.75, sunColor: ['#ffdca0', 1], glow: [0.8, 7, 12, 0.9], horizonGlow: 0.35,
+      zenith: ['#2468b4', 0.82], horizon: ['#f4dca8', 0.95], ground: '#c0a878', skyCurve: 0.4, sunColor: ['#ffdca0', 1], glow: [0.8, 7, 12, 0.9], horizonGlow: 0.35,
       fog: { density: 0.00012, falloff: 0.0006, base: 0 },
-      clouds: { cover: 0.47, scale: 0.9, lit: ['#fff4dc', 1.12], shade: ['#c4b4a8', 0.85], opacity: 0.9, height: 0.3, wind: [-0.004, 0.002] },
+      clouds: { cover: 0.47, scale: 0.9, lit: ['#fff4dc', 1.12], shade: ['#c8bcb0', 0.9], opacity: 0.9, height: 0.3, wind: [-0.004, 0.002] },
     },
     land: {
       fields: [lin('#74803a'), lin('#b89444'), lin('#d4b05c'), lin('#c89c48'), lin('#80703e')],
@@ -1771,7 +1783,7 @@ export default {
       renderer.clear();
       renderer.render(country.scene, outside);
       const lampShows = Math.max(dark, 0.55 * shade, P.rain * 0.3, (P.frost ?? 0) * 0.25);
-      u.uMirrorOn.value = lampShows > 0.03 ? 0.16 + 0.5 * lampShows : 0;
+      u.uMirrorOn.value = lampShows > 0.03 ? 0.05 + 0.62 * lampShows : 0;
       if (u.uMirrorOn.value > 0) {
         // The same room from the far side of the glass: this view, flipped, is the reflection.
         behind.copy(cam, false);
