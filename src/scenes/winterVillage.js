@@ -4,7 +4,7 @@ import { withAtmosphere } from '../atmosphere.js';
 import { buildTerrain } from '../terrain.js';
 import { createParticles } from '../particles.js';
 import { pineGeometry, scatterTrees } from '../trees.js';
-import { DEG, clamp, fbm2, lerp, lin, mix3, ridged2, smoothstep, sunDirection } from '../util.js';
+import { DEG, clamp, fbm2, lerp, lin, makeRng, mix3, ridged2, smoothstep, sunDirection } from '../util.js';
 
 // A small village under deep snow, just after dark: warm windows, a lit tree in the square, smoke
 // from the chimneys and slow snow. All the lamplight is worked out once at load and baked into the
@@ -67,6 +67,7 @@ function tint(g, colour) {
 class Village {
   constructor() {
     this.lit = [];
+    this.snow = []; // the snow on the roofs, which gets its own wind-blown grain
     this.glow = [];
     this.lights = []; // { p, n (outward, or null for all round), c, reach }
     this.bulbs = [];
@@ -79,6 +80,9 @@ class Village {
   }
   add(g, colour) {
     this.lit.push(tint(g, colour).applyMatrix4(this.m));
+  }
+  cover(g) {
+    this.snow.push(tint(g, SNOW).applyMatrix4(this.m));
   }
   shine(g, colour) {
     this.glow.push(tint(g, colour).applyMatrix4(this.m));
@@ -313,7 +317,7 @@ function cottage(v, rng, noise, { w, d, wallH, rise, near }) {
   const thick = rng.range(0.42, 0.62);
   const snow = snowRoof(eave, rise + drop, d + 1.5, thick, noise, rng.range(0, 90));
   snow.translate(0, wallH - drop + 0.16, 0);
-  v.add(snow, SNOW);
+  v.cover(snow);
 
   // icicles along the eaves
   if (near) {
@@ -415,7 +419,7 @@ function church(v, rng, noise) {
   v.add(nave, stone);
   const roof = snowRoof(w / 2 + 0.6, rise + 0.75, d + 0.8, 0.55, noise, 7);
   roof.translate(0, wallH - 0.6, -d / 2);
-  v.add(roof, SNOW);
+  v.cover(roof);
   for (const face of [Math.PI / 2, -Math.PI / 2]) {
     for (let i = 0; i < 4; i++) {
       const z = -d + 3.4 + i * 3.7;
@@ -561,6 +565,103 @@ function snowman(v) {
   v.add(brim, lin('#18181e'));
 }
 
+// A rail fence following the ground from post to post, snow lying along its top.
+function fence(v, points, small) {
+  const wood = lin('#5a4030');
+  const up = new THREE.Vector3(0, 1, 0);
+  const rail = (a, b, y, r, colour, flat = 1) => {
+    const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    const g = new THREE.CylinderGeometry(r, r, d.length() + 0.1, 6);
+    g.scale(1, 1, flat);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up, d.clone().normalize()));
+    g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 + y, (a[2] + b[2]) / 2);
+    v.add(g, colour);
+  };
+  points.forEach((p, i) => {
+    const h = small.range(1.05, 1.2);
+    const post = new THREE.CylinderGeometry(0.09, 0.11, h + 0.6, 6);
+    post.translate(p[0], p[1] + h / 2 - 0.3, p[2]);
+    v.add(post, wood);
+    const cap = new THREE.SphereGeometry(0.17, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2);
+    cap.translate(p[0], p[1] + h - 0.02, p[2]);
+    v.add(cap, SNOW);
+    if (!i) return;
+    const q = points[i - 1];
+    rail(q, p, 0.42 + small.range(-0.04, 0.04), 0.05, wood);
+    rail(q, p, 0.85, 0.05, wood);
+    rail(q, p, 0.92, 0.075, SNOW);
+  });
+}
+
+// A sledge left out for the night, with a sack and a parcel or two on it.
+function sledge(v) {
+  const wood = lin('#8a4a2a');
+  for (const x of [-0.42, 0.42]) {
+    v.box(0.07, 0.07, 2.2, x, 0.08, 0, wood);
+    const curl = new THREE.TorusGeometry(0.26, 0.035, 5, 10, Math.PI);
+    curl.rotateY(Math.PI / 2);
+    curl.rotateX(Math.PI / 2);
+    curl.translate(x, 0.34, 1.1);
+    v.add(curl, wood);
+    for (const z of [-0.8, 0, 0.8]) v.box(0.06, 0.34, 0.06, x, 0.25, z, wood);
+  }
+  for (let i = 0; i < 5; i++) v.box(1.0, 0.05, 0.34, 0, 0.44, -0.86 + i * 0.43, wood);
+  const sack = new THREE.SphereGeometry(0.42, 10, 8);
+  sack.scale(1, 0.9, 0.9);
+  sack.translate(0.02, 0.8, -0.5);
+  v.add(sack, lin('#a8845a'));
+  v.box(0.5, 0.36, 0.5, -0.12, 0.65, 0.3, lin('#b02c30'));
+  v.box(0.52, 0.38, 0.09, -0.12, 0.65, 0.3, lin('#f0d890'));
+  v.box(0.36, 0.26, 0.36, 0.26, 0.6, 0.78, lin('#2c6a4a'));
+}
+
+// Someone walking home wrapped up warm, a lantern in one hand.
+function walkerGeometry(coat, hat, light) {
+  const parts = [];
+  const add = (g, c) => parts.push(tint(g, c));
+  const cloak = new THREE.CylinderGeometry(0.15, 0.33, 1.05, 10, 3);
+  cloak.translate(0, 0.82, 0);
+  add(cloak, (x, y) => coat.map((k) => k * (0.7 + 0.35 * y)));
+  for (const x of [-0.1, 0.1]) {
+    const leg = new THREE.CylinderGeometry(0.06, 0.07, 0.36, 6);
+    leg.translate(x, 0.16, 0);
+    add(leg, lin('#241c1c'));
+  }
+  const head = new THREE.SphereGeometry(0.13, 10, 8);
+  head.translate(0, 1.5, 0);
+  add(head, lin('#d8a080'));
+  const cap = new THREE.SphereGeometry(0.15, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55);
+  cap.translate(0, 1.53, -0.02);
+  add(cap, hat);
+  const bob = new THREE.SphereGeometry(0.05, 6, 5);
+  bob.translate(0, 1.7, -0.02);
+  add(bob, SNOW);
+  const scarf = new THREE.TorusGeometry(0.13, 0.05, 5, 10);
+  scarf.rotateX(Math.PI / 2);
+  scarf.translate(0, 1.36, 0);
+  add(scarf, hat);
+  const arm = new THREE.CylinderGeometry(0.05, 0.06, 0.5, 6);
+  arm.rotateZ(0.5);
+  arm.translate(0.3, 1.02, 0.05);
+  add(arm, coat);
+  const g = mergeGeometries(parts);
+  parts.forEach((q) => q.dispose());
+  const p = g.attributes.position.array;
+  const n = g.attributes.normal.array;
+  const c = g.attributes.color.array;
+  const lamp = lin(LAMP, 1.6);
+  for (let i = 0; i < p.length; i += 3) {
+    const ndl = Math.max(0, n[i] * light.sunDir.x + n[i + 1] * light.sunDir.y + n[i + 2] * light.sunDir.z);
+    const dx = 0.46 - p[i];
+    const dy = 0.7 - p[i + 1];
+    const dz = 0.12 - p[i + 2];
+    const d = Math.hypot(dx, dy, dz) + 1e-3;
+    const near = Math.max(0, 0.25 + (0.75 * (n[i] * dx + n[i + 1] * dy + n[i + 2] * dz)) / d) / (1 + d * d * 3);
+    for (let k = 0; k < 3; k++) c[i + k] *= light.sun[k] * ndl + lerp(light.ground[k], light.sky[k], n[i + 1] * 0.5 + 0.5) + lamp[k] * near;
+  }
+  return g;
+}
+
 // Every small light in one draw: a hot core with a soft edge that never shrinks below a pixel or so.
 function lightPoints(atmo, bulbs) {
   const n = bulbs.length;
@@ -637,6 +738,7 @@ function createSmoke(atmo, chimneys, rng, colour, uScale) {
       uniform float uScale;
       varying float vA;
       varying float vSeed;
+      varying float vWarm;
       void main() {
         float age = fract(uTime * 0.035 + aInfo.x);
         vec3 p = position;
@@ -646,6 +748,7 @@ function createSmoke(atmo, chimneys, rng, colour, uScale) {
         vec4 mv = viewMatrix * vec4(p, 1.0);
         vA = smoothstep(0.0, 0.06, age) * pow(max(1.0 - age, 0.0), 1.5);
         vSeed = aInfo.y;
+        vWarm = exp(-age * 14.0);
         gl_PointSize = (0.8 + age * 5.0) * uScale / max(-mv.z, 1.0);
         gl_Position = projectionMatrix * mv;
       }`,
@@ -653,11 +756,12 @@ function createSmoke(atmo, chimneys, rng, colour, uScale) {
       uniform vec3 uSmoke;
       varying float vA;
       varying float vSeed;
+      varying float vWarm;
       void main() {
         vec2 q = gl_PointCoord * 2.0 - 1.0;
         q += 0.18 * sin(q.yx * 4.0 + vSeed * 40.0);
         float a = 1.0 - smoothstep(0.0, 1.0, length(q));
-        gl_FragColor = vec4(uSmoke * (1.15 - 0.3 * gl_PointCoord.y), a * a * vA * 0.5);
+        gl_FragColor = vec4(uSmoke * (1.35 - 0.7 * gl_PointCoord.y) + vec3(0.30, 0.13, 0.05) * vWarm, a * a * vA * 0.85);
       }`,
     transparent: true,
     depthWrite: false,
@@ -669,7 +773,36 @@ function createSmoke(atmo, chimneys, rng, colour, uScale) {
 }
 
 // Fine wind-blown texture and a few cold glints on the snow close by.
-function addSnowGrain(material) {
+//
+// With a `lane` (how far the street bends) it also draws what the day has left behind: the twin
+// grooves of sledges up the street, and footprints wandering across the open snow.
+function addSnowGrain(material, { lane = null, roof = false } = {}) {
+  const tracks = lane === null ? '' : /* glsl */ `
+          float near = 1.0 - smoothstep(45.0, 110.0, length(vAtmoView));
+          if (near > 0.0 && p.y > -45.0) {
+            float mid = p.x - ${lane.toFixed(4)} * sin((p.y - 6.0) / 34.0);
+            float wob = (dsNoise(vec2(p.y * 0.12, 3.0)) - 0.5) * 1.6;
+            float groove = 0.0;
+            float ridge = 0.0;
+            for (int i = 0; i < 3; i++) {
+              float o = float(i);
+              float c = mid - (o - 1.0) * 1.15 - wob * (0.5 + 0.5 * o);
+              float g = abs(abs(c) - 0.5);
+              groove = max(groove, (1.0 - smoothstep(0.07, 0.17, g)) * (0.65 + 0.35 * dsNoise(vec2(p.y * 0.5, o * 9.0))));
+              ridge = max(ridge, smoothstep(0.12, 0.2, g) * (1.0 - smoothstep(0.2, 0.38, g)));
+            }
+            // steps: a left and a right foot by turns, along paths that cross the open snow
+            float feet = 0.0;
+            for (int i = 0; i < 3; i++) {
+              float o = float(i);
+              float path = mid + (o - 1.0) * 9.0 + sin(p.y * (0.05 + 0.02 * o) + o * 2.0) * (5.0 - o);
+              float stepAt = p.y / 0.62 + o * 0.37;
+              float foot = mod(floor(stepAt), 2.0) * 2.0 - 1.0;
+              vec2 q = vec2(path - foot * 0.17, (fract(stepAt) - 0.5) * 0.62);
+              feet = max(feet, 1.0 - smoothstep(0.55, 1.1, length(q / vec2(0.13, 0.22))));
+            }
+            gl_FragColor.rgb *= 1.0 - near * max(groove * 0.42, feet * 0.5) + near * ridge * 0.1;
+          }`;
   const base = material.onBeforeCompile;
   material.onBeforeCompile = (shader) => {
     base(shader);
@@ -684,7 +817,11 @@ function addSnowGrain(material) {
           vec2 p = vSnow.xz;
           float k = 1.0 - smoothstep(60.0, 260.0, length(vAtmoView));
           float drift = dsNoise(p * vec2(0.22, 0.5)) * 0.6 + dsNoise(p * vec2(0.7, 1.5) + 4.0) * 0.4;
-          gl_FragColor.rgb *= 1.0 + (drift - 0.5) * 0.34 * k;
+          // small sharp-backed ripples where the wind has worked the surface
+          vec2 rp = vec2(p.x * 0.35 + p.y * 0.12, p.y * 1.5 - p.x * 0.5) ${roof ? '* 0.8 + vSnow.y * 0.7' : ''};
+          float ripple = dsNoise(rp + dsNoise(p * 0.3) * 2.0);
+          ripple = smoothstep(0.2, 0.62, ripple) - smoothstep(0.62, 0.8, ripple);
+          gl_FragColor.rgb *= 1.0 + (drift - 0.5) * 0.42 * k + (ripple - 0.5) * ${roof ? '0.2' : '0.16'} * k * smoothstep(0.35, 0.6, dsNoise(p * 0.09 + 3.0));${tracks}
           vec2 cell = floor(p * 5.0);
           float seed = dsHash12(cell);
           vec3 v = normalize(cameraPosition - vSnow);
@@ -694,7 +831,7 @@ function addSnowGrain(material) {
         gl_FragColor.rgb = atmoFog(`,
       );
   };
-  material.customProgramCacheKey = () => 'dreamscapes-village-snow';
+  material.customProgramCacheKey = () => `dreamscapes-village-snow-${lane === null ? 0 : lane.toFixed(4)}-${roof}`;
 }
 
 export default {
@@ -836,6 +973,27 @@ export default {
       }
     }
 
+    // Between us and the first houses: a rail fence along the lane, and a sledge left beside it.
+    const small = makeRng(Math.floor(ox * 1000));
+    for (const sx of [-1, 1]) {
+      const line = [];
+      for (let z = 92; z > 47; z -= 2.6) {
+        const x = street(z) + sx * (5.6 + 0.5 * Math.sin(z * 0.2 + sx));
+        if (lots.some((l) => Math.hypot(l.x - x, l.z - z) < l.r + 0.4)) break;
+        line.push([x, height(x, z), z]);
+      }
+      fence(v, line, small);
+    }
+    {
+      const z = 72;
+      const x = street(z) - side * 2.9;
+      v.stand(x, height(x, z) + 0.02, z, side * 0.7);
+      sledge(v);
+      v.stand(street(80) + side * 4.6, height(street(80) + side * 4.6, 80), 80, 0);
+      streetLamp(v);
+      v.m.identity();
+    }
+
     // -----------------------------------------------------------------------------------------
     // Bake the light: moon and sky on everything, then every lamp and window on top.
     const key = lightOf(P.key);
@@ -843,9 +1001,10 @@ export default {
     const bounce = lightOf(P.bounce);
     const lamps = sortLights(v.lights);
     const glow = [0, 0, 0];
-    const built = refine(mergeGeometries(v.lit), 2);
-    v.lit.forEach((g) => g.dispose());
-    {
+    const roofs = refine(mergeGeometries(v.snow), 2);
+    const solid = refine(mergeGeometries(v.lit), 2);
+    [...v.snow, ...v.lit].forEach((g) => g.dispose());
+    for (const built of [roofs, solid]) {
       const p = built.attributes.position.array;
       const n = built.attributes.normal.array;
       const c = built.attributes.color.array;
@@ -859,7 +1018,9 @@ export default {
     const shiny = mergeGeometries(v.glow);
     v.glow.forEach((g) => g.dispose());
     const paintMat = () => withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), atmo);
-    scene.add(new THREE.Mesh(built, paintMat()), new THREE.Mesh(shiny, paintMat()));
+    const roofMat = paintMat();
+    addSnowGrain(roofMat, { roof: true });
+    scene.add(new THREE.Mesh(solid, paintMat()), new THREE.Mesh(roofs, roofMat), new THREE.Mesh(shiny, paintMat()));
 
     // The ground: a fine patch for the village and a broad sheet of hills and mountains around it.
     const contact = (x, z) => {
@@ -902,7 +1063,7 @@ export default {
         for (let k = 0; k < 3; k++) c[i + k] += SNOW[k] * glow[k] * 1.5;
       }
     }
-    addSnowGrain(near.mesh.material);
+    addSnowGrain(near.mesh.material, { lane: bend });
     const half = NEAR.size / 2;
     const far = buildTerrain({
       ...land,
@@ -953,6 +1114,43 @@ export default {
     hero.position.set(squareAt.x, treeY - 0.3, squareAt.z);
     hero.scale.setScalar(treeH);
     scene.add(hero);
+
+    // A few villagers on their way home, each in a small pool of lantern light.
+    const walkers = [];
+    const poolMat = new THREE.ShaderMaterial({
+      name: 'LanternPool',
+      uniforms: { uC: { value: new THREE.Color(...lin(LAMP, 0.55)) } },
+      vertexShader: 'varying vec2 vP;\nvoid main() { vP = position.xz / 2.6; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'uniform vec3 uC;\nvarying vec2 vP;\nvoid main() { float k = max(1.0 - length(vP), 0.0); gl_FragColor = vec4(uC * k * k, 1.0); }',
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    [['#8a2c34', '#e8d8b0', 62, 1, 1.3], ['#2c4a78', '#c03a34', 60.6, 1, 0.2], ['#4a3a5c', '#5a9a7a', 26, -1, -1.2]].forEach(([coat, hat, z0, way, off]) => {
+      const who = new THREE.Mesh(walkerGeometry(lin(coat), lin(hat), treeLight), withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), atmo));
+      const lantern = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.06, 0.2, 6), withAtmosphere(new THREE.MeshBasicMaterial({ color: new THREE.Color(...lin('#ffc070', 7)) }), atmo));
+      lantern.position.set(0.46, 0.68, 0.12);
+      who.add(lantern);
+      const pool = new THREE.Mesh(new THREE.CircleGeometry(2.6, 24).rotateX(-Math.PI / 2), poolMat);
+      pool.position.set(0.3, 0.12, 0.1);
+      pool.renderOrder = 3;
+      who.add(pool);
+      scene.add(who);
+      walkers.push({ who, z0, way, off });
+    });
+    addUpdater((t) => {
+      for (const w of walkers) {
+        // up the lane and out of sight behind the houses, then round again
+        const q = (t * 0.62 + 40) % 90;
+        const z = w.z0 - w.way * (q - 40);
+        const x = street(z) + w.off;
+        const step = t * 5.2 + w.z0;
+        w.who.position.set(x, groundAt(x, z) + 0.03 + Math.abs(Math.sin(step)) * 0.045, z);
+        w.who.scale.setScalar(1.08 * smoothstep(0, 2, q) * smoothstep(90, 87, q) + 0.001);
+        w.who.rotation.set(0, Math.atan2(-w.way * (street(z + 0.5) - street(z - 0.5)), -w.way), Math.sin(step) * 0.03);
+      }
+    });
 
     const lights = lightPoints(atmo, v.bulbs);
     scene.add(lights.object);
