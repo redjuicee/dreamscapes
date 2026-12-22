@@ -126,7 +126,7 @@ export function createOcean(atmo, opts) {
         vec2 fw = fwidth(vWorld.xz);
         vec2 gr = rippleSlope(vWorld.xz, dist, max(fw.x, fw.y)) * uDetail;
         vec3 N = normalize(vNormalW + vec3(-gr.x, 0.0, -gr.y));
-        float NdV = max(dot(N, V), 0.0);
+        float NdV = clamp(dot(N, V), 0.0, 1.0);
         float fres = 0.02 + 0.98 * pow(1.0 - NdV, 5.0);
         vec3 R = reflect(-V, N);
         R.y = abs(R.y) + 0.002;

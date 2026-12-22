@@ -19,6 +19,7 @@ export function buildTerrain(opts) {
     shadowReach = 0.4,
     aoStrength = 0.025,
     aoRadius = 5,
+    erode = null, // { passes, talus }: let slopes steeper than `talus` (rise over run) crumble
     rim = null, // optional [r,g,b] light added on slopes facing away from the sun
   } = opts;
 
@@ -32,6 +33,8 @@ export function buildTerrain(opts) {
     const z = z0 + j * step;
     for (let i = 0; i < n; i++) H[j * n + i] = height(x0 + i * step, z);
   }
+
+  if (erode) crumble(H, n, step, erode);
 
   const sampleRaw = (fx, fz) => {
     const i = Math.floor(fx);
@@ -173,6 +176,34 @@ export function buildTerrain(opts) {
   };
 
   return { mesh, heightAt, shadowAt, normalAt };
+}
+
+// Thermal erosion: rock slides off anything steeper than the talus angle onto its lowest
+// neighbour. A few dozen passes turn needles left by the noise into believable crags and scree.
+function crumble(H, n, step, { passes = 30, talus = 1.4 }) {
+  const limit = talus * step;
+  const around = [-1, 1, -n, n];
+  for (let pass = 0; pass < passes; pass++) {
+    for (let j = 1; j < n - 1; j++) {
+      for (let i = 1; i < n - 1; i++) {
+        const k = j * n + i;
+        let drop = 0;
+        let to = -1;
+        for (const o of around) {
+          const d = H[k] - H[k + o];
+          if (d > drop) {
+            drop = d;
+            to = k + o;
+          }
+        }
+        if (drop > limit) {
+          const slide = (drop - limit) * 0.4;
+          H[k] -= slide;
+          H[to] += slide;
+        }
+      }
+    }
+  }
 }
 
 function boxBlur(src, n, r) {

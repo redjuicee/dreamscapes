@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { NOISE_GLSL, ATMO_GLSL, withAtmosphere } from '../atmosphere.js';
+import { limb, paint, puff } from '../natureKit.js';
 import { buildTerrain } from '../terrain.js';
 import { createParticles } from '../particles.js';
 import { fbm2, heading, lin, smoothstep, sunDirection } from '../util.js';
@@ -43,6 +46,111 @@ function addSandRipples(material, wind) {
       );
   };
   material.customProgramCacheKey = () => 'dune-sand';
+}
+
+// A camel about two units tall at the hump, facing +x, with its load. Seen small, against the light,
+// so it is a silhouette with a warm edge. Legs come in two poses, for a slow walk.
+function camelGeometry(pose, rider, light) {
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const parts = [];
+  const hide = lin('#6a4a34');
+  const cloth = lin(rider ? '#9a3a34' : '#5a5270');
+  const add = (g, c) => {
+    const out = g.index ? g.toNonIndexed() : g;
+    if (out !== g) g.dispose();
+    out.deleteAttribute('uv');
+    const L = light.sunDir;
+    parts.push(paint(out, (x, y, z, nx, ny, nz) => {
+      const d = Math.max(0, nx * L.x + ny * L.y + nz * L.z);
+      return [0, 1, 2].map((k) => c[k] * (light.sun[k] * d * 0.7 + light.sky[k] * (0.4 + 0.3 * ny)));
+    }));
+  };
+  const body = puff(V(0, 1.35, 0), 0.62, 0.62, 1, 0.03);
+  body.scale(1.35, 1, 0.62);
+  add(body, hide);
+  add(puff(V(0, 1.78, 0), 0.27, 1.05, 1, 0), hide); // hump
+  add(limb(V(0.7, 1.35, 0), V(1.12, 1.25, 0), 0.17, 0.12, 6), hide); // the neck dips, then rises
+  add(limb(V(1.08, 1.22, 0), V(1.38, 2.0, 0), 0.12, 0.085, 6), hide);
+  add(limb(V(1.32, 2.0, 0), V(1.72, 1.9, 0), 0.11, 0.06, 6), hide);
+  add(limb(V(-0.78, 1.45, 0), V(-0.95, 0.95, 0), 0.04, 0.02, 4), hide);
+  const swing = pose ? 0.26 : -0.26;
+  [[0.52, 0.17, 1], [0.52, -0.17, -1], [-0.5, 0.17, -1], [-0.5, -0.17, 1]].forEach(([x, z, s]) => {
+    const knee = V(x + s * swing * 0.45 + 0.04, 0.62, z);
+    add(limb(V(x, 1.2, z), knee, 0.12, 0.06, 5), hide);
+    add(limb(knee, V(x + s * swing, 0, z), 0.06, 0.05, 5), hide);
+  });
+  const pack = puff(V(-0.02, 1.62, 0), 0.36, 0.7, 1, 0.05);
+  pack.scale(1.1, 1, 1.25);
+  add(pack, cloth);
+  if (rider) {
+    add(limb(V(0.02, 1.85, 0), V(0, 2.5, 0), 0.2, 0.12, 6), lin('#d8c8b0'));
+    add(puff(V(0, 2.62, 0), 0.14, 1, 1, 0), lin('#8a3a40'));
+  }
+  const g = mergeGeometries(parts);
+  parts.forEach((p) => p.dispose());
+  return g;
+}
+
+// Sand streaming off the crests: soft streaks that hug the ridge line and thin out downwind.
+function spindrift(atmo, { spots, wind, color, rng }) {
+  const n = spots.length;
+  const a = new Float32Array(n * 3);
+  const s = new Float32Array(n * 2);
+  spots.forEach((p, i) => {
+    a.set(p, i * 3);
+    s.set([rng.next(), rng.range(0.6, 1.4)], i * 2);
+  });
+  const g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([0, -0.5, 0, 1, -0.5, 0, 1, 0.5, 0, 0, -0.5, 0, 1, 0.5, 0, 0, 0.5, 0], 3));
+  g.setAttribute('aAt', new THREE.InstancedBufferAttribute(a, 3));
+  g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(s, 2));
+  g.instanceCount = n;
+  const m = new THREE.ShaderMaterial({
+    name: 'Spindrift',
+    uniforms: { ...atmo.uniforms, uWindDir: { value: new THREE.Vector3(wind.x, 0, wind.y) }, uTint: { value: color } },
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      uniform vec3 uWindDir;
+      attribute vec3 aAt;
+      attribute vec2 aSeed;
+      varying vec2 vQ;
+      varying vec3 vViewPos;
+      varying float vA;
+      void main() {
+        float life = fract(uTime * 0.12 * aSeed.y + aSeed.x);
+        float len = 26.0 * aSeed.y * (0.5 + life);
+        vec3 p = aAt + uWindDir * (life * 22.0 + position.x * len);
+        p.y += 0.4 + position.x * 2.4 * aSeed.y + (position.y + 0.3) * (2.0 + 6.0 * position.x);
+        vQ = vec2(position.x, position.y);
+        float gust = smoothstep(0.35, 0.75, 0.5 + 0.5 * sin(uTime * 0.23 + aAt.x * 0.006 + aAt.z * 0.004));
+        vA = sin(life * 3.14159) * gust;
+        vec4 mv = viewMatrix * vec4(p, 1.0);
+        vViewPos = mv.xyz;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader:
+      NOISE_GLSL +
+      ATMO_GLSL +
+      /* glsl */ `
+      uniform vec3 uTint;
+      varying vec2 vQ;
+      varying vec3 vViewPos;
+      varying float vA;
+      void main() {
+        float across = exp(-vQ.y * vQ.y * 22.0) * (1.0 - smoothstep(0.35, 0.5, abs(vQ.y)));
+        float along = smoothstep(0.0, 0.4, vQ.x) * (1.0 - vQ.x) * (1.0 - vQ.x) * 1.8;
+        float wisp = 0.4 + 0.9 * dsNoise(vec2(vQ.x * 5.0 - uTime * 0.9, vQ.y * 6.0));
+        float a = across * along * wisp * vA * 0.17;
+        gl_FragColor = vec4(atmoFog(uTint, vViewPos), a);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(g, m);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 4;
+  return mesh;
 }
 
 export default {
@@ -98,29 +206,134 @@ export default {
     const light = { sunDir, sun: lin(P.sun, 4.8), sky: lin(P.shade, 0.7), ground: lin(P.ground, 0.35) };
     const sand = lin(P.sand);
     const pale = lin('#d9c2b0');
-    const terrain = buildTerrain({
+    const albedo = (x, z, h, nx, ny, nz, shadow) => {
+      const v = 0.9 + 0.1 * noise.noise(x / 50 + ox, z / 50);
+      const lit = shadow * smoothstep(0, 0.3, nx * sunDir.x + ny * sunDir.y + nz * sunDir.z);
+      const k = 0.25 * (1 - lit);
+      return [0, 1, 2].map((i) => (sand[i] + (pale[i] - sand[i]) * k) * v);
+    };
+    const desert = {
       atmo,
-      size: 6400,
-      segments: 440,
-      center: [0, -2300],
-      height,
-      albedo: (x, z, h, nx, ny, nz, shadow) => {
-        const v = 0.9 + 0.1 * noise.noise(x / 50 + ox, z / 50);
-        const lit = shadow * smoothstep(0, 0.3, nx * sunDir.x + ny * sunDir.y + nz * sunDir.z);
-        const k = 0.25 * (1 - lit);
-        return [0, 1, 2].map((i) => (sand[i] + (pale[i] - sand[i]) * k) * v);
-      },
+      albedo,
       sunDir,
       sun: light.sun,
       sky: light.sky,
       ground: light.ground,
       shadowSoftness: 3,
-      shadowReach: 0.6,
       aoStrength: 0.01,
       rim: lin(P.horizon, 0.12),
+    };
+    const fwd = heading(look);
+    // Two grids: a fine one around the camera's path, so crests near you are knife-sharp, laid just
+    // above a coarse one that carries the dunes to the horizon.
+    const NEAR = 2300;
+    const nc = [fwd.x * 420, fwd.z * 420 + 60];
+    const terrain = buildTerrain({ ...desert, size: NEAR, segments: 420, center: nc, height, shadowReach: 0.5 });
+    const outside = (x, z) => smoothstep(NEAR / 2 - 150, NEAR / 2 - 10, Math.max(Math.abs(x - nc[0]), Math.abs(z - nc[1])));
+    const distant = buildTerrain({
+      ...desert,
+      size: 6400,
+      segments: 250,
+      center: [0, -2300],
+      height: (x, z) => height(x, z) - 34 * (1 - outside(x, z)) - 0.4,
+      shadowReach: 0.4,
     });
-    addSandRipples(terrain.mesh.material, new THREE.Vector2(wb, -wa));
-    scene.add(terrain.mesh);
+    for (const g of [terrain, distant]) {
+      addSandRipples(g.mesh.material, new THREE.Vector2(wb, -wa));
+      scene.add(g.mesh);
+    }
+
+    // Find crests in view: points that stand above the sand on both sides, across the wind.
+    const right = heading(look + 90);
+    const crests = [];
+    for (let i = 0; i < 9000 && crests.length < 420; i++) {
+      const v = rng.range(90, 1250);
+      const u = rng.range(-0.62, 0.62) * v;
+      const x = fwd.x * v + right.x * u;
+      const z = fwd.z * v + right.z * u + 120;
+      const h = terrain.heightAt(x, z);
+      const e = 16;
+      if (h - terrain.heightAt(x + wb * e, z - wa * e) > 2.6 && h - terrain.heightAt(x - wb * e, z + wa * e) > 1.2) crests.push([x, h, z]);
+    }
+    if (crests.length) {
+      const drift = new THREE.Color(...lin(P.sun, 0.8)).lerp(new THREE.Color(...lin(P.sand, 0.8)), 0.5);
+      scene.add(spindrift(atmo, { spots: crests, wind: new THREE.Vector2(wb, -wa), color: drift, rng }));
+    }
+
+    // A caravan crossing the middle distance, walking so slowly that you notice only when you look back.
+    {
+      const caravan = lin(P.shade, 0.55);
+      const geos = [0, 1, 2, 3].map((k) => camelGeometry(k % 2, k > 1, { sunDir, sun: lin(P.sun, 3.2), sky: caravan }));
+      const material = withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo);
+      const way = -side; // away from the sun, so they are seen lit from behind
+      const count = 9;
+      const meshes = geos.map((g) => {
+        const m = new THREE.InstancedMesh(g, material, count);
+        m.frustumCulled = false;
+        m.setColorAt(0, new THREE.Color(1, 1, 1)); // so the first compile already knows about tints
+        scene.add(m);
+        return m;
+      });
+      let v0 = 560;
+      let way0 = v0;
+      const u0 = -130 * way;
+      const mat = new THREE.Matrix4();
+      const none = new THREE.Matrix4().makeScale(0, 0, 0);
+      const X = new THREE.Vector3();
+      const Y = new THREE.Vector3();
+      const Z = new THREE.Vector3();
+      const tone = new THREE.Color();
+      const spot = (d) => {
+        const u = u0 + way * d;
+        const v = v0 + 26 * Math.sin(u * 0.011) + u * 0.08;
+        const x = fwd.x * v + right.x * u;
+        const z = fwd.z * v + right.z * u + 120;
+        return [x, terrain.heightAt(x, z), z];
+      };
+      const S = 2.7;
+      // Pick the line across the dunes that stays in sight for longest, now and as you drift closer.
+      const seen = (p, eye) => {
+        for (let k = 1; k < 24; k++) {
+          const f = k / 24;
+          if (terrain.heightAt(eye[0] + (p[0] - eye[0]) * f, eye[2] + (p[2] - eye[2]) * f) > eye[1] + (p[1] + S * 0.8 - eye[1]) * f) return false;
+        }
+        return true;
+      };
+      const eyes = [0, 260].map((d) => {
+        const [x, z] = [fwd.x * d, fwd.z * d + 120];
+        return [x, terrain.heightAt(x, z) + 14, z];
+      });
+      let best = -1;
+      for (const v of Array.from({ length: 24 }, (_, i) => 380 + i * 22)) {
+        v0 = v;
+        let score = 0;
+        for (let d = -90; d < 260; d += 10) for (const eye of eyes) if (seen(spot(d), eye)) score += 1 - v / 2400;
+        if (score > best) [best, way0] = [score, v];
+      }
+      v0 = way0;
+      addUpdater((t) => {
+        for (let i = 0; i < count; i++) {
+          const d = 0.75 * t - i * 11.5 + (i % 3) * 1.4;
+          const p = spot(d);
+          const q = spot(d + 3);
+          X.set(q[0] - p[0], q[1] - p[1], q[2] - p[2]).normalize();
+          Z.set(X.x, 0, X.z).cross(Y.set(0, 1, 0)).normalize();
+          Y.crossVectors(Z, X);
+          mat.makeBasis(X, Y, Z).scale(new THREE.Vector3(S, S, S));
+          mat.setPosition(p[0], p[1] - 0.12, p[2]);
+          const rider = i === 0 || i === 4 || i === 7 ? 2 : 0;
+          const pose = Math.floor(t * 0.7 + i * 0.37) % 2;
+          meshes.forEach((m, k) => m.setMatrixAt(i, k === rider + pose ? mat : none));
+          // they darken as they walk through a dune's shadow
+          const sunlit = 0.4 + 0.6 * terrain.shadowAt(p[0], p[2]);
+          for (const m of meshes) m.setColorAt(i, tone.setRGB(sunlit, sunlit * (0.94 + 0.06 * sunlit), sunlit));
+        }
+        for (const m of meshes) {
+          m.instanceMatrix.needsUpdate = true;
+          m.instanceColor.needsUpdate = true;
+        }
+      });
+    }
 
     // Fine sand motes drifting on the wind, too small to read as blurry discs.
     const dust = createParticles({
@@ -139,7 +352,6 @@ export default {
     scene.add(dust.object);
     addUpdater(dust.update);
 
-    const fwd = heading(look);
     const groundAt = (x, z) => {
       let h = 0;
       for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) h = Math.max(h, terrain.heightAt(x + i * 30, z + j * 30));

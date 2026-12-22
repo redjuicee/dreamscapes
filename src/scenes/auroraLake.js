@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { NOISE_GLSL, ATMO_GLSL } from '../atmosphere.js';
 import { buildTerrain } from '../terrain.js';
-import { pineGeometry, scatterTrees } from '../trees.js';
+import { firGeometry, pineGeometry, scatterTrees } from '../trees.js';
 import { fbm2, heading, lin, ridged2, smoothstep, sunDirection } from '../util.js';
 
 const PALETTES = [
@@ -88,11 +88,14 @@ function nightSky(atmo, { look, milkyAxis, strength, low, high, distance }) {
           float fi = (float(i) + jitter) / 24.0;
           float h = 1.0 + fi * 1.7;
           vec2 p = q * (h / rd.y);
-          float w1 = sin(p.x * 0.42 + t * 1.7) * 0.6 + (dsNoise(vec2(p.x * 0.33 + t, 1.7)) - 0.5) * 2.4;
-          float w2 = sin(p.x * 0.28 - t * 1.3 + 2.0) * 0.8 + (dsNoise(vec2(p.x * 0.23 - t * 0.7, 5.3)) - 0.5) * 2.8;
+          float w1 = sin(p.x * 0.42 + t * 1.7) * 0.9 + (dsNoise(vec2(p.x * 0.33 + t, 1.7)) - 0.5) * 4.4 + (dsNoise(vec2(p.x * 1.3 - t, 8.1)) - 0.5) * 0.9;
+          float w2 = sin(p.x * 0.28 - t * 1.3 + 2.0) * 1.2 + (dsNoise(vec2(p.x * 0.23 - t * 0.7, 5.3)) - 0.5) * 5.0;
+          // each curtain brightens and dies away along its length
+          float s1 = smoothstep(0.12, 0.7, dsNoise(vec2(p.x * 0.24 - t * 0.8, 21.0)));
+          float s2 = smoothstep(0.2, 0.75, dsNoise(vec2(p.x * 0.2 + t * 0.6, 33.0)));
           float d1 = -p.y - uAurDist - w1;
           float d2 = -p.y - uAurDist * 1.6 - w2;
-          float curtain = exp(-d1 * d1 * 10.0) + 0.55 * exp(-d2 * d2 * 6.0);
+          float curtain = exp(-d1 * d1 * 10.0) * (0.12 + s1) + 0.6 * exp(-d2 * d2 * 6.0) * s2;
           float rays = 0.15 + 0.85 * pow(dsNoise(vec2(p.x * 5.0 + t * 3.0, 0.5)), 2.0);
           // bright lower edge, a long fade upwards
           float fade = smoothstep(0.0, 0.06, fi) * pow(1.0 - fi, 1.6) * (1.0 + 1.5 * exp(-fi * 9.0));
@@ -106,7 +109,8 @@ function nightSky(atmo, { look, milkyAxis, strength, low, high, distance }) {
       void main() {
         vec3 rd = normalize(vDir);
         float pix = max(length(fwidth(rd)), 1e-4);
-        float band = exp(-pow(dot(rd, uMilky), 2.0) * 12.0);
+        float across = dot(rd, uMilky);
+        float band = exp(-across * across * 12.0);
         vec3 col = atmoBase(rd);
         float above = smoothstep(-0.01, 0.05, rd.y);
         col += (stars(rd, band, pix) + milkyWay(rd, band)) * above;
@@ -168,7 +172,7 @@ const LakeShader = {
       vec3 refl = texture2DProj(tDiffuse, uv).rgb;
       vec3 V = normalize(cameraPosition - vWorld);
       float fres = 0.04 + 0.96 * pow(1.0 - max(V.y, 0.0), 5.0);
-      vec3 col = refl * mix(0.62, 0.96, fres) + color;
+      vec3 col = refl * mix(0.72, 0.97, fres) + color;
       gl_FragColor = vec4(atmoFog(col, vViewPos), 1.0);
     }`,
 };
@@ -200,7 +204,7 @@ export default {
       glow: [0.2, 20, 0, 0.9],
       horizonGlow: 0.1,
       // A thin aurora-lit mist pools low over the water and between the hills.
-      fog: { density: 0.0006, falloff: 0.006, base: 0, tint: [new THREE.Color(P.haze).lerp(new THREE.Color(P.low[0]), 0.05), 0.7] },
+      fog: { density: 0.00026, falloff: 0.007, base: 0, tint: [new THREE.Color(P.haze).lerp(new THREE.Color(P.low[0]), 0.03), 0.6] },
       clouds: { cover: 0 },
       stars: 0,
       milkyWay: 0,
@@ -213,28 +217,32 @@ export default {
       nightSky(atmo, {
         look: (look * Math.PI) / 180,
         milkyAxis: new THREE.Vector3(rng.range(-0.6, 0.6), 0.35, rng.range(0.3, 0.9)).normalize(),
-        strength: rng.range(1.3, 1.7),
+        strength: rng.range(1.2, 1.5),
         low,
         high,
         distance: rng.range(4.5, 6),
       }),
     );
 
+    const camZ0 = lake.z + 470 / 1.2;
     const height = (x, z) => {
       const d = Math.hypot(x - lake.x, (z - lake.z) * 1.2);
       const rim = smoothstep(650, 1900, d);
       const massif = fbm2(noise, x / 2600 + ox, z / 2600 + 3, 3) * 0.5 + 0.5;
       const peaks = Math.pow(massif, 1.3) * (0.5 + 0.5 * ridged2(noise, x / 1300 + ox, z / 1300, 5)) * 900;
       const shore = fbm2(noise, x / 160 + ox, z / 160, 3) * 14;
-      return -26 + rim * (peaks + 110) + shore + 34 * smoothstep(380, 640, d);
+      // the hills part in the middle of the view, so the curtains come right down to the water
+      const az = Math.atan2(x - lake.x, camZ0 - z) - (look * Math.PI) / 180;
+      const pass = 0.44 + 0.56 * smoothstep(0.1, 0.62, Math.abs(az + 0.09 * Math.sin(ox)));
+      return -26 + rim * (peaks + 110) * pass + shore + 34 * smoothstep(380, 640, d);
     };
 
     // Snow wherever it can lie and bare rock only on steep faces; the aurora tints the
     // upward-facing snow.
     const light = {
       sunDir: moonDir,
-      sun: lin('#a8bcff', 0.42),
-      sky: [0.03 + low.r * 0.02, 0.045 + low.g * 0.02, 0.075 + low.b * 0.02],
+      sun: lin('#b4c6ff', 0.95),
+      sky: [0.04 + low.r * 0.045, 0.055 + low.g * 0.05, 0.1 + low.b * 0.045],
       ground: lin('#05080c', 0.5),
     };
     const terrain = buildTerrain({
@@ -252,8 +260,9 @@ export default {
       sun: light.sun,
       sky: light.sky,
       ground: light.ground,
+      erode: { passes: 40, talus: 1.5 },
       shadowSoftness: 10,
-      aoStrength: 0.006,
+      aoStrength: 0.01,
     });
     scene.add(terrain.mesh);
 
@@ -268,7 +277,7 @@ export default {
       segments: 6,
       slim: 0.75,
     });
-    const camPos0 = { x: 0, z: lake.z + 470 / 1.2 };
+    const camPos0 = { x: 0, z: camZ0 };
     const trees = scatterTrees({
       atmo,
       geometry: pine,
@@ -288,6 +297,19 @@ export default {
       maxScale: 24,
     });
     scene.add(trees);
+    // a few feathered, snowy firs on the near shore, dark against the glow
+    const firs = scatterTrees({
+      atmo,
+      geometry: firGeometry({ rng, leafDark: lin('#0c1712'), leafLight: lin('#22382c'), trunk: lin('#140e0a'), snow: lin('#a8bad4'), light }),
+      count: 90,
+      rng,
+      area: [-420, 420, camZ0 - 420, camZ0 - 20],
+      heightAt: terrain.heightAt,
+      accept: (x, z) => terrain.heightAt(x, z) > 0.8 && terrain.heightAt(x, z) < 45,
+      minScale: 13,
+      maxScale: 25,
+    });
+    scene.add(firs);
 
     const size = new THREE.Vector2();
     renderer.getDrawingBufferSize(size);
@@ -317,7 +339,7 @@ export default {
         const z = camPos0.z + Math.sin(t * 0.007) * 5;
         pos.set(x, Math.max(terrain.heightAt(x, z), 0) + 5, z);
         const aim = heading(look + Math.sin(t * 0.014) * 12);
-        target.set(pos.x + aim.x * 1000, pos.y + 170, pos.z + aim.z * 1000);
+        target.set(pos.x + aim.x * 1000, pos.y + 118, pos.z + aim.z * 1000);
       },
     };
   },

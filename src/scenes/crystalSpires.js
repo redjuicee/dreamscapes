@@ -151,35 +151,80 @@ function crystalMaterial(atmo, { glow, ambient }) {
       varying float vSeed;
       varying vec3 vViewPos;
       varying vec3 vBary;
+
+      // What a ray sees on its way through the stone: it runs on until it meets one of the facets on
+      // the far side (a random plane for each cell of a sheared grid stands in for them), bends there
+      // and leaves towards the sky. The cell borders read as inner edges and cleavage planes.
+      vec3 inside(vec3 p, vec3 T, float size, out float seam) {
+        // every crystal is cut along its own two directions, plus a rare slanting cross break
+        float t = vSeed * 6.2832;
+        vec3 a = vec3(cos(t), 0.16, sin(t));
+        vec3 b = vec3(cos(t + 1.9), -0.24, sin(t + 1.9));
+        vec3 c = vec3(0.42 * cos(t + 4.0), 0.9, 0.42 * sin(t + 4.0));
+        vec3 g = vec3(dot(p, a), dot(p, b), dot(p, c) * 0.13) / size + vSeed * vec3(31.0, 47.0, 19.0);
+        vec3 fw = fwidth(g) + 1e-4;
+        g += 0.32 * sin(g * 2.4 + vSeed * 9.0); // uneven spacing
+        vec3 id = floor(g);
+        vec3 f = 0.5 - abs(fract(g) - 0.5); // 0 on a plane
+        // only some planes are open enough to catch the light
+        vec3 k = vec3(dsHash12(vec2(floor(g.x + 0.5), 3.1 + vSeed)), dsHash12(vec2(floor(g.y + 0.5), 7.7 + vSeed)), dsHash12(vec2(floor(g.z + 0.5), 1.3 + vSeed)));
+        vec3 ln = (1.0 - smoothstep(fw * 0.4, fw * 1.6 + 0.012, f)) * smoothstep(0.45, 0.95, k);
+        seam = max(ln.x, max(ln.y, ln.z * 0.7)) * (1.0 - smoothstep(0.15, 0.5, max(fw.x, fw.y)));
+        vec3 n = dsHash33(id + 7.0) - 0.5;
+        vec3 o = T + n * 0.75;
+        return o / max(length(o), 1e-3);
+      }
+
       void main() {
         vec3 N = normalize(vN);
         vec3 V = normalize(cameraPosition - vWorld);
-        float nv = dot(N, V);
+        if (dot(N, V) < 0.0) N = -N;
+        float nv = clamp(dot(N, V), 0.0, 1.0);
         vec3 L = uSunDir;
         float ndl = max(dot(N, L), 0.0);
-        // Light passing through: strongest looking towards the sun, through thin edges.
         float towards = max(dot(-V, normalize(L + vec3(0.0, 0.15, 0.0))), 0.0);
-        float through = pow(towards, 6.0) * 0.8 + pow(towards, 1.5) * 0.18;
-        float edge = 1.0 - abs(nv);
-        // Clouded bands and inclusions inside the stone.
-        vec3 q = vWorld * 0.06 + vSeed * 13.0;
-        float veil = dsFbm3(vec3(q.x, vWorld.y * 0.18 + vSeed * 7.0, q.z));
-        float inner = (0.25 + 0.75 * vH) * (0.55 + 0.9 * veil);
-        // darker and deeper at the root, paler towards the tip
-        vec3 body = vTint * mix(0.45, 1.15, vH);
-        vec3 col = body * 0.2 * (uSunColor * ndl * 0.8 + uAmb);
-        col += body * inner * uGlow * (0.6 + 0.4 * sin(uTime * 0.35 + vSeed * 40.0));
-        col += body * uSunColor * through * (0.35 + 0.65 * edge) * (0.4 + vH) * (0.7 + 0.6 * veil);
+        float edge = 1.0 - nv;
+        // Clouded bands and inclusions inside the stone, seen a little behind the surface.
+        vec3 T = refract(-V, N, 1.0 / 1.46);
+        vec3 deepP = vWorld + T * 2.2;
+        float veil = dsFbm3(vec3(deepP.x * 0.09, deepP.y * 0.16, deepP.z * 0.09) + vSeed * 13.0);
+        float wisps = dsNoise3(deepP * vec3(0.7, 0.22, 0.7) + vSeed * 5.0);
+
+        // two depths of inner facets
+        float s1;
+        float s2;
+        vec3 o1 = inside(vWorld + T * 1.5, T, 4.2, s1);
+        vec3 o2 = inside(vWorld + T * 5.0, T, 9.0, s2);
+        vec3 e1 = atmoBase(vec3(o1.x, abs(o1.y), o1.z));
+        vec3 e2 = atmoBase(vec3(o2.x, abs(o2.y), o2.z));
+        float g1 = pow(max(dot(o1, L), 0.0), 14.0);
+        float g2 = pow(max(dot(o2, L), 0.0), 14.0);
+
+        // the stone drinks light on the way: deep colour at the root and through the middle, pale
+        // at the tip and along thin edges
+        float thick = mix(1.9, 0.65, smoothstep(0.1, 1.0, vH)) * mix(1.25, 0.6, edge) * (0.75 + 0.6 * veil);
+        vec3 tint = clamp(vTint / max(max(vTint.r, max(vTint.g, vTint.b)), 1e-3), 0.03, 1.0);
+        vec3 absorb = pow(tint, vec3(1.7 * thick));
+        vec3 col = absorb * (e1 * 0.34 + e2 * 0.3) * (0.6 + 0.7 * wisps);
+        col += absorb * uSunColor * (g1 * 0.9 + g2 * 0.7) * (0.35 + 0.65 * towards);
+        col += pow(tint, vec3(0.8 * thick)) * uSunColor * pow(towards, 5.0) * (0.25 + 0.75 * edge) * (0.3 + vH) * 0.55;
+        // the glow of the stone itself, breathing slowly
+        col += tint * tint * (0.2 + 0.8 * vH) * veil * uGlow * (0.55 + 0.35 * sin(uTime * 0.35 + vSeed * 40.0));
+        // cleavage planes catching the light
+        col += mix(vec3(1.0), tint, 0.55) * (s1 * 0.16 + s2 * 0.1) * (0.25 + 1.4 * towards * towards) * (0.4 + wisps);
+        col += absorb * (uSunColor * ndl * 0.25 + uAmb * 0.12);
+
         vec3 R = reflect(-V, N);
-        float fres = 0.04 + 0.96 * pow(1.0 - abs(nv), 5.0);
-        col += atmoBase(normalize(vec3(R.x, abs(R.y), R.z))) * fres * 0.75;
-        col += uSunColor * pow(max(dot(R, L), 0.0), 600.0) * 14.0;
-        // bright cut edges where facets meet
+        float fres = 0.04 + 0.96 * pow(1.0 - nv, 5.0);
+        vec3 sky = atmoBase(normalize(vec3(R.x, abs(R.y) + 1e-3, R.z)));
+        col = mix(col, sky, fres * 0.85);
+        float spec = max(dot(R, L), 0.0);
+        col += uSunColor * (pow(spec, 600.0) * 14.0 + pow(spec, 40.0) * 0.5);
+        // cut edges where facets meet: a hairline, bright only where it can catch the sun
         vec3 bw = max(fwidth(vBary), vec3(1e-3));
-        vec3 eb = smoothstep(vec3(0.0), bw * 1.6, vBary);
+        vec3 eb = smoothstep(vec3(0.0), bw * 1.3, vBary);
         float line = 1.0 - min(eb.x, min(eb.y, eb.z));
-        col += mix(vec3(1.0), vTint, 0.5) * line * (0.08 + 0.2 * through + 0.15 * ndl) * smoothstep(700.0, 120.0, length(vViewPos));
-        col += mix(uSunColor, vTint, 0.5) * pow(max(dot(R, L), 0.0), 40.0) * 0.6;
+        col += mix(vec3(1.0), tint, 0.4) * line * (0.03 + 0.3 * towards * towards * towards + 0.12 * ndl) * smoothstep(420.0, 60.0, length(vViewPos));
         gl_FragColor = vec4(atmoFog(col, vViewPos), 1.0);
       }`,
     side: THREE.DoubleSide,
@@ -217,16 +262,32 @@ function addSaltCrust(material, { glowMap, glowArea, glowGain }) {
               float d = length(g - o);
               if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
             }
-          float ridge = (1.0 - smoothstep(0.0, 0.06, d2 - d1)) * (0.55 + 0.45 * dsNoise(w * 0.7));
+          float wide = 0.05 + 0.05 * dsNoise(w * 0.35);
+          float gap = d2 - d1;
+          float ridge = (1.0 - smoothstep(0.0, wide, gap)) * (0.55 + 0.45 * dsNoise(w * 0.7));
+          // the plates curl up towards their edges: lit on the side that faces the sun
+          vec2 gd = vec2(dFdx(gap), dFdy(gap));
+          vec2 wx = dFdx(w);
+          vec2 wy = dFdy(w);
+          float det = wx.x * wy.y - wx.y * wy.x;
+          vec2 slope = abs(det) > 1e-9 ? vec2(gd.x * wy.y - gd.y * wx.y, gd.y * wx.x - gd.x * wy.x) / det : vec2(0.0);
+          float curl = clamp(dot(slope, uSunDir.xz), -1.0, 1.0) * smoothstep(0.32, 0.04, gap);
           float fade = 1.0 - smoothstep(0.08, 0.5, px / 2.6);
           float pan = smoothstep(3.0, 0.5, vSalt.y);
-          gl_FragColor.rgb *= 1.0 + (ridge * 0.22 - 0.03 + (dsNoise(w * 0.9) - 0.5) * 0.1) * fade * pan;
+          gl_FragColor.rgb *= 1.0 + (ridge * 0.3 - 0.06 - curl * 0.5 + (dsNoise(w * 0.9) - 0.5) * 0.16 + (dsNoise(w * 5.0) - 0.5) * 0.14) * fade * pan;
           // a thin film of brine in places, mirroring the sky
           vec3 V = normalize(cameraPosition - vSalt);
           float film = smoothstep(0.45, 0.75, dsNoise(w * 0.012 + 3.0) * 0.7 + dsNoise(w * 0.05) * 0.3);
           float fres = 0.03 + 0.97 * pow(1.0 - max(V.y, 0.0), 5.0);
           vec3 sky = atmoBase(normalize(vec3(-V.x, V.y, -V.z)));
           gl_FragColor.rgb = mix(gl_FragColor.rgb, sky, pan * fres * mix(0.25, 0.85, film) * (1.0 - ridge * fade * 0.5));
+          // grains of salt that happen to face the right way flash as we pass
+          vec2 gi = floor(w * 9.0);
+          float gh = dsHash12(gi);
+          vec2 gf = fract(w * 9.0) - 0.5;
+          float flash = smoothstep(0.93, 1.0, sin(gh * 400.0 + dot(cameraPosition.xz, vec2(0.7, 0.9)) * (0.5 + gh)));
+          float near = 1.0 - smoothstep(0.02, 0.09, px);
+          gl_FragColor.rgb += uSunColor * step(0.86, gh) * flash * exp(-dot(gf, gf) * 26.0) * near * pan * 1.4;
           vec2 guv = (w - uGlowArea.xy) / uGlowArea.zw + 0.5;
           if (guv.x > 0.0 && guv.y > 0.0 && guv.x < 1.0 && guv.y < 1.0) {
             vec4 gm = texture2D(uGlowMap, guv);
@@ -260,14 +321,14 @@ export default {
       ground: P.ground,
       skyCurve: 0.55,
       sunDir,
-      sunColor: [P.sun, 1.6],
-      glow: [0.45, 7, 60, 0.55],
-      horizonGlow: 0.9,
-      fog: { density: 0.00022, falloff: 0.004, base: 0, tint: [P.haze, 0.35] },
+      sunColor: [P.sun, P.sunEl[0] > 5 ? 1.15 : 1.6],
+      glow: [P.sunEl[0] > 5 ? 0.3 : 0.45, P.sunEl[0] > 5 ? 12 : 7, 60, 0.55],
+      horizonGlow: P.sunEl[0] > 5 ? 0.45 : 0.9,
+      fog: { density: 0.00015, falloff: 0.004, base: 0, tint: [P.haze, 0.3] },
       clouds: { cover: rng.range(0.25, 0.42), scale: 1.4, lit: P.clouds.lit, shade: P.clouds.shade, opacity: 0.8, height: 0.3, wind: [0.002, 0.0006] },
       stars: 0,
       aurora: { strength: 0 },
-      moon: { dir: moonDir, color: [P.moon, 0.9], sizeDeg: rng.range(2.6, 3.6), phase: rng.range(0.3, 0.7) },
+      moon: { dir: moonDir, color: [P.moon, 1.25], sizeDeg: rng.range(2.6, 3.6), phase: rng.range(0.3, 0.7) },
     });
 
     // --- Ground: a dead-flat salt pan, rising into banded mesas on the skyline.
@@ -463,11 +524,11 @@ export default {
     let smoothY = null;
     return {
       post: {
-        exposure: P.sunEl[1] < 3 ? 1.1 : 0.88,
-        bloom: [0.55, 0.55, 0.95],
-        godRays: { strength: 0.28, threshold: 3.2, tint: P.sun },
+        exposure: P.sunEl[1] < 3 ? 1.02 : 0.78,
+        bloom: [0.36, 0.5, 1.1],
+        godRays: { strength: 0.2, threshold: 3.2, tint: P.sun },
         vignette: 0.38,
-        grade: { contrast: 1.08, saturation: 1.12, lift: P.lift },
+        grade: { contrast: 1.12, saturation: 1.14, lift: P.lift },
       },
       cameraAt(t, pos, target) {
         const al = (PATH[0] + PATH[1]) / 2 + Math.sin(t * 0.006 - 1.2) * (PATH[1] - PATH[0]) * 0.5;

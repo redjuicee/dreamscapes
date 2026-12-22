@@ -135,10 +135,19 @@ function stormSky(atmo, u) {
         float wob = (dsNoise(vec2(u * 0.16 + uSeed, 1.3)) - 0.5) * 1.8 + sin(u * 0.09 + uSeed) * 0.9;
         float dW = (uD + wob + uBow * u * u / uD) / ca; // km to the front along this ray (it bows towards us)
         float hgt = t * dW;          // how high the ray is where it passes the front
-        float core = exp(-pow((u - uCoreU) / uCoreW, 2.0));
+        float cu = (u - uCoreU) / uCoreW;
+        float core = exp(-cu * cu);
         float top = mix(uFlankH, uTopH, core);
         if (present < 1.0 || hgt > top * 0.65) col = skyClouds(rd, col);
         float lip = uShelfH * (1.0 + (dsNoise(vec2(u * 0.3 + uSeed, 7.7)) - 0.5) * 0.45 + (fbm3(vec2(u * 2.2 + uSeed, 1.9)) - 0.5) * 0.18);
+        // the edge is torn cloud, not a line: small lobes and shreds, finer and finer
+        float shred = 0.0;
+        float shred2 = 0.0;
+        if (hgt < uBaseH * 2.6) {
+          shred = fbm3(vec2(u * 5.0 - uSeed + uTime * 0.006, hgt * 7.0 - uTime * 0.01)) - 0.5;
+          shred2 = fbm3(vec2(u * 17.0 + uSeed, hgt * 26.0 + uTime * 0.02)) - 0.5;
+        }
+        lip += shred * 0.16 + shred2 * 0.05;
 
         vec3 c = col;
         float cloudy = 0.0;
@@ -165,7 +174,8 @@ function stormSky(atmo, u) {
           float hr = t * dR;
           if (hr < uBaseH) {
             float ur = dR * sa + (uBaseH - hr) * uLean;
-            float coreR = exp(-pow((ur * uD / dR - uCoreU) / (uCoreW * 1.4), 2.0));
+            float cr = (ur * uD / dR - uCoreU) / (uCoreW * 1.4);
+            float coreR = exp(-cr * cr);
             float dens = smoothstep(0.55, 0.68, fbm3(vec2(ur * 0.065 + fk * 13.1 + uSeed, fk * 3.0)) + coreR * 0.25 - sunSide * 0.12);
             if (dens > 0.0) {
               float streak = dsNoise(vec2(ur * 7.0, hr * 0.6 - uTime * 0.015)) * 0.6 + dsNoise(vec2(ur * 21.0, hr * 1.3)) * 0.4;
@@ -188,7 +198,8 @@ function stormSky(atmo, u) {
 
         // --- The face of the storm: a smooth, tiered shelf along the leading edge, then the dark, billowing wall.
         float n = 0.5;
-        float face = smoothstep(lip - 0.025, lip + 0.025, hgt);
+        float soft = 0.03 + 0.09 * clamp(shred + 0.5, 0.0, 1.0);
+        float face = smoothstep(lip - soft, lip + soft * 0.6, hgt);
         if (face > 0.0) {
           vec2 q = vec2(u, hgt);
           vec2 drift = vec2(uTime * 0.004, -uTime * 0.0025);
@@ -216,22 +227,27 @@ function stormSky(atmo, u) {
           float sh0 = uBaseH + 0.5;
           float z = (hgt - lip) / max(sh0 - lip, 0.2);
           float shelfA = 1.0 - smoothstep(0.6, 1.15, z + (n - 0.5) * 0.5);
-          float stri = fbm3(vec2(u * 0.07 + uSeed, hgt * 9.0));
-          float mott = fbm3(q * vec2(0.9, 2.4) + uSeed + drift * 3.0);
-          vec3 sh = mix(uDark, uMid, 0.25 + 0.6 * stri * mott) * (0.7 + 0.6 * stri);
-          float tierLight = exp(-(hgt - lip) * 12.0);
-          for (int k = 1; k <= 2; k++) {
-            float fk = float(k);
-            float e = lip + (sh0 - lip) * fk * 0.36 * (1.0 + (dsNoise(vec2(u * 0.18 + fk * 5.1 + uSeed, fk)) - 0.5) * 0.8 + (dsNoise(vec2(u * 0.9 + fk * 2.3, fk)) - 0.5) * 0.25);
-            float above = hgt - e;
-            float on = smoothstep(0.3, 0.6, dsNoise(vec2(u * 0.22 + fk * 7.3 + uSeed, 2.0 * fk)));
-            float step0 = smoothstep(-0.006, 0.006, above);
-            float over = smoothstep(-0.16, 0.0, above) * (1.0 - step0);
-            sh *= 1.0 - over * 0.3 * on / fk;
-            tierLight += step0 * exp(-above * 10.0) * 0.45 * on / fk * (0.4 + 0.8 * mott);
-          }
-          sh += (uMid * 0.3 + uLitC * uReach * (0.05 + 0.35 * sunSide)) * tierLight * (0.5 + 0.5 * stri);
-          sh += uRimC * exp(-(hgt - lip) * 14.0) * (0.06 + 0.3 * toSun) * uReach;
+          float stri = fbm3(vec2(u * 0.35 + uSeed + shred * 0.3, hgt * 8.0 + shred * 0.9));
+          float mott = fbm3(q * vec2(1.5, 3.4) + uSeed + drift * 3.0);
+          // the shelf is a stack of rolls of cloud: each roll is round, so it is lit along its brow,
+          // falls into shade underneath and overhangs the one below. The rolls swell, pinch and break up.
+          float bend = (dsNoise(vec2(u * 0.24 + uSeed, 5.0)) - 0.5) * 0.9 + (dsNoise(vec2(u * 0.75 - uSeed, 9.0)) - 0.5) * 0.35;
+          float zr = z * 2.7 + bend * smoothstep(0.0, 0.5, z) + shred * 0.95 + shred2 * 0.4;
+          float ri = floor(zr);
+          float rf = zr - ri;
+          float upper = smoothstep(0.9, 1.6, zr); // the higher rolls melt into the wall behind
+          float brow = mix(smoothstep(-0.25, 0.42, rf), 1.0, 0.45 * upper) * (1.0 - 0.6 * smoothstep(0.4, 1.0, rf));
+          float hold = smoothstep(0.24, 0.62, dsNoise(vec2(u * 0.3 + ri * 7.3 + uSeed, ri * 3.1))); // where a roll holds together
+          hold = max(hold, 1.0 - smoothstep(0.6, 1.2, zr));
+          float puffA = billows(vec2(u * 2.6 + uSeed + shred, hgt * 5.5) + drift * 4.0);
+          float puffB = billows(vec2(u * 2.6 + uSeed + shred + 0.12 * sign(uSunU), hgt * 5.5 + 0.2) + drift * 4.0);
+          float pr = clamp(0.5 + (puffA - puffB) * 3.0, 0.0, 1.0);
+          float shade = mix(0.55, mix(0.3, 1.0, brow), hold * (1.0 - 0.4 * upper)) * (0.55 + 0.9 * pr) * (0.7 + 0.6 * stri);
+          vec3 sh = mix(uDark, uMid, clamp(0.1 + 0.95 * shade * (0.5 + mott), 0.0, 1.0)) * (0.6 + 0.6 * shade);
+          // low sun reaching in under the shelf warms the lower brows most
+          float low = exp(-max(hgt - lip, 0.0) * 2.4);
+          sh += uLitC * uReach * (0.05 + 0.42 * sunSide) * low * brow * mix(0.35, 1.0, hold) * (0.25 + 1.1 * pr) * (0.5 + 0.7 * stri);
+          sh += uRimC * exp(-max(hgt - lip, 0.0) * 13.0) * (0.05 + 0.3 * toSun) * uReach * (0.35 + 1.1 * pr);
           vec3 faceCol = mix(wall, sh, shelfA);
           float a = face * wallA;
           c = mix(c, faceCol, a);
@@ -330,15 +346,29 @@ function withStormGround(material, atmo, u) {
           // tussocks and hollows still mottle the field where single tufts are too small to see
           float n4 = dsNoise(q * 0.045 + 7.0) * 0.55 + dsNoise(q * vec2(0.13, 0.11) - 2.0) * 0.45;
           c *= 0.78 + 0.44 * n4;
+          // seen across, a field of grass is a mass of upright clumps: fine from side to side, drawn
+          // out along the line of sight, each with a pale top and a dark foot
+          vec2 toP = q - cameraPosition.xz;
+          float away = max(length(toP), 1e-3);
+          vec2 sideV = vec2(-toP.y, toP.x) / away;
+          float mpx = max(abs(dot(dFdx(q), sideV)), 1e-4);
+          float ang = atan(toP.y, toP.x + 1e-5) * 900.0;
+          float row = log2(away) * 9.0;
+          float cl1 = dsNoise(vec2(ang * 0.5, row * 1.5)) * 0.6 + dsNoise(vec2(ang * 1.3, row * 3.0)) * 0.4;
+          float cl2 = dsNoise(vec2(dot(q, vec2(0.8, 0.6)) * 0.35, dot(q, vec2(-0.6, 0.8)) * 0.35));
+          float mid = smoothstep(18.0, 70.0, away) * (1.0 - smoothstep(900.0, 2600.0, away));
+          c *= mix(1.0, 0.5 + 0.75 * cl1 + 0.3 * cl2, mid);
+          c = mix(c, uGreen * 0.9, smoothstep(0.45, 0.75, n1 * 0.5 + n4 * 0.5) * 0.35 * mid);
           // bent grass shows its paler side: bright bands running downwind
           float g = stormGust(q);
           c *= 0.72 + 0.6 * smoothstep(0.35, 0.85, g);
           c *= mix(vec3(1.0), uShadeTint, stormShadow(q));
           // close by you look down into the grass, where the stems shade one another
-          float nearK = 1.0 - smoothstep(6.0, 45.0, length(vAtmoView));
+          float nearK = 1.0 - smoothstep(16.0, 75.0, length(vAtmoView));
           vec2 sq = vec2(dot(q, uWindDir), dot(q, vec2(-uWindDir.y, uWindDir.x)));
           float strands = dsNoise(sq * vec2(2.0, 7.0)) * 0.6 + dsNoise(sq * vec2(5.0, 16.0)) * 0.4;
-          c *= mix(1.0, 0.1 + 0.32 * strands, nearK * fine);
+          c = mix(c, mix(uEarth * 0.6, uGreen * 0.8, strands), nearK * 0.6);
+          c *= mix(1.0, 0.1 + 0.42 * strands * strands * 1.6, nearK * max(fine, 0.6));
           return c;
         }`,
       )
@@ -401,7 +431,7 @@ function tuftGeometry(rng, light, { blades, base, tip, segments = 3 }) {
   const parts = [];
   for (let i = 0; i < blades; i++) {
     const h = rng.range(0.55, 1.0);
-    const w = rng.range(0.035, 0.06);
+    const w = rng.range(0.016, 0.034);
     const g = new THREE.PlaneGeometry(w, h, 1, segments);
     const pos = g.attributes.position;
     const bend = rng.range(0.1, 0.5);
@@ -747,8 +777,10 @@ export default {
       mesh.computeBoundingSphere();
       return mesh;
     };
-    scene.add(tufts(tuftGeometry(rng, light, { blades: 12, base: P.tuftBase, tip: P.tuftTip }), 2400, 1.2, 24, 0.55, 0.95));
-    scene.add(tufts(tuftGeometry(rng, light, { blades: 6, base: P.tuftBase, tip: P.tuftTip, segments: 2 }), 1200, 21, 55, 0.7, 1.1));
+    scene.add(tufts(tuftGeometry(rng, light, { blades: 22, base: P.tuftBase, tip: P.tuftTip }), 2300, 1.2, 24, 0.5, 0.95));
+    scene.add(tufts(tuftGeometry(rng, light, { blades: 11, base: P.tuftBase, tip: P.tuftTip, segments: 2 }), 3000, 17, 62, 0.7, 1.15));
+    // clumps standing up out of the plain further off, so it reads as grass and not as sand
+    scene.add(tufts(tuftGeometry(rng, light, { blades: 8, base: P.tuftBase, tip: P.tuftTip, segments: 1 }), 5200, 55, 420, 1.0, 1.9));
 
     // --- A line of power poles running off towards the storm, and a lone tree on its low rise.
     const poleSide = -Math.sign(treeU);

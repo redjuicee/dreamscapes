@@ -88,34 +88,62 @@ function nebulaSky(atmo, opts) {
         return tint * s * gain * (0.08 + 2.8 * b * b * b);
       }
 
+      // Five octaves, each turned a little against the last, so no grid shows through.
+      float gas(vec3 p) {
+        float v = 0.0;
+        float a = 0.5;
+        mat3 m = mat3(0.0, 1.6, 1.2, -1.6, 0.72, -0.96, -1.2, -0.96, 1.28);
+        for (int i = 0; i < 5; i++) { v += a * dsNoise3(p); p = m * p + 1.7; a *= 0.5; }
+        return v / 0.96875;
+      }
+      // Thin bright sheets where a noise field folds through its middle value: the filaments and
+      // shock fronts that give a real nebula its lace.
+      float filaments(vec3 p) {
+        float v = 0.0;
+        float a = 0.6;
+        mat3 m = mat3(0.0, 1.6, 1.2, -1.6, 0.72, -0.96, -1.2, -0.96, 1.28);
+        for (int i = 0; i < 3; i++) {
+          float n = 1.0 - abs(dsNoise3(p) * 2.0 - 1.0);
+          v += a * n * n * n;
+          p = m * p + 3.1;
+          a *= 0.5;
+        }
+        return v;
+      }
+
       // Returns the glow (rgb) and how much dust hides what lies behind it (a).
       vec4 nebula(vec3 rd) {
         float ang = acos(clamp(dot(rd, uNebDir), -1.0, 1.0));
         float fall = exp(-ang * ang / (uNebSpread * uNebSpread));
         if (fall < 0.004) return vec4(0.0);
-        vec3 p = rd * 2.1 + uSeed;
-        // domain warp: soft billows folded into each other
+        vec3 p = rd * 2.5 + uSeed;
+        // domain warp: soft billows folded into each other, gently enough not to smear
         vec3 w = vec3(dsNoise3(p * 1.4 + 1.7), dsNoise3(p * 1.4 + 9.2), dsNoise3(p * 1.4 + 5.1)) - 0.5;
-        vec3 q = p + w * 1.15;
-        float n = dsFbm3(q);
-        float fine = dsFbm3(q * 3.3 + 3.0);
-        float dust = smoothstep(0.46, 0.7, dsFbm3(q * 1.8 - 2.0 + w * 1.5));
-        float dens = smoothstep(0.28, 0.78, n + (fall - 0.5) * 0.4);
-        vec3 col = mix(uNebB, uNebA, smoothstep(0.38, 0.66, n + w.x * 0.6));
-        float core = smoothstep(0.55, 1.0, fall * (0.6 + 0.6 * dens));
-        col = mix(col, uNebCore, core * 0.3);
-        vec3 e = col * dens * dens * 0.6 * (0.35 + 1.3 * fine * fine) * fall;
-        e += col * smoothstep(0.55, 0.8, fine) * 0.1 * fall;
-        e += uNebCore * core * core * 0.12;
+        vec3 q = p + w * 0.62;
+        float n = gas(q * 1.15);
+        float fine = gas(q * 4.6 + 3.0);
+        float lace = filaments(q * 2.6 + fine * 0.5);
+        // dust: dark clouds with ragged edges, in front of the glow
+        float dn = gas(q * 1.9 - 2.0 + w * 0.5);
+        float dust = smoothstep(0.5, 0.64, dn + (fine - 0.5) * 0.22);
+        float rim = smoothstep(0.4, 0.5, dn + (fine - 0.5) * 0.22) * (1.0 - dust);
+        float dens = smoothstep(0.3, 0.72, n + (fall - 0.5) * 0.4);
+        vec3 col = mix(uNebB, uNebA, smoothstep(0.42, 0.6, n + w.x * 0.45 + (fine - 0.5) * 0.12));
+        float core = smoothstep(0.5, 1.0, fall * (0.6 + 0.6 * dens));
+        col = mix(col, uNebCore, core * 0.26);
+        vec3 e = col * dens * dens * (0.1 + 1.35 * fine * fine) * fall * 0.75;
+        e += mix(col, uNebCore, 0.3) * lace * lace * dens * fall * 0.75;
+        e += mix(col, uNebCore, 0.5) * rim * dens * fall * 0.2; // starlight on the edges of the dust
+        e += uNebCore * core * core * 0.1;
         float hide = dust * smoothstep(0.05, 0.45, fall);
-        e *= 1.0 - 0.88 * hide;
+        e *= 1.0 - 0.9 * hide;
         return vec4(e * uNebGain, hide);
       }
 
       vec3 spikes(vec3 rd, vec4 s, float pix) {
         float c = dot(rd, s.xyz);
         if (c < 0.995) return vec3(0.0);
-        vec3 t1 = normalize(cross(s.xyz, vec3(0.0, 1.0, 0.0)));
+        vec3 t1 = normalize(cross(s.xyz, vec3(0.0, 1.0, 0.0)) + vec3(1e-5, 0.0, 0.0));
         vec3 t2 = cross(t1, s.xyz);
         vec3 d = rd - s.xyz * c;
         float u = dot(d, t1) / pix;
@@ -131,9 +159,10 @@ function nebulaSky(atmo, opts) {
         float pix = max(length(fwidth(rd)), 1e-4);
         vec3 col = atmoSky(rd, 1.0);
         vec4 neb = nebula(rd);
-        float band = exp(-pow(dot(rd, uMilky), 2.0) * 10.0);
-        vec3 stars = starLayer(rd, 90.0, 0.965, 1.0, pix);
-        stars += starLayer(rd, 210.0, 0.975 - band * 0.04, 0.55, pix);
+        float lat = dot(rd, uMilky);
+        float band = exp(-lat * lat * 10.0);
+        vec3 stars = starLayer(rd, 90.0, 0.976, 1.0, pix);
+        stars += starLayer(rd, 210.0, 0.984 - band * 0.03, 0.5, pix);
         stars += starLayer(rd, 420.0, 0.975 - band * 0.06, 0.4, pix) * (0.15 + 0.6 * band);
         float mw = dsFbm3(rd * 4.5 + uSeed);
         stars += mix(vec3(0.16, 0.2, 0.42), vec3(0.7, 0.6, 0.52), smoothstep(0.45, 0.8, mw)) * band * (0.08 + mw * mw) * 0.25;
@@ -203,6 +232,34 @@ function asteroidGeometry({ rng, noise, detail, rock }) {
   return g;
 }
 
+// Grit, pits and small craters, worked out per pixel from the rock's own coordinates, so a boulder
+// keeps its detail when it drifts past close to us. The bumps fade out before they would shimmer.
+const ROCK_GRIT_FN = /* glsl */ `
+  float rockGrit(vec3 p, float k1, float k2) {
+    float h = (dsNoise3(p) * 0.5 + dsNoise3(p * 2.7 + 5.0) * 0.26) * k1;
+    if (k2 > 0.0) h += dsNoise3(p * 7.3) * 0.12 * k2;
+    return h - smoothstep(0.6, 0.78, dsNoise3(p * 1.6 + 11.0)) * 0.3 * k1;
+  }`;
+const ROCK_GRIT = /* glsl */ `#include <normal_fragment_maps>
+  {
+    float f = 3.0 + 0.8 * log2(1.0 + vRockSize);
+    vec3 rp = vRock * f;
+    float px = length(fwidth(rp));
+    float k1 = 1.0 - smoothstep(0.25, 0.9, px);
+    float k2 = 1.0 - smoothstep(0.08, 0.3, px);
+    if (k1 > 0.0) {
+      const float E = 0.06;
+      float h = rockGrit(rp, k1, k2);
+      vec3 g = vec3(rockGrit(rp + vec3(E, 0.0, 0.0), k1, k2), rockGrit(rp + vec3(0.0, E, 0.0), k1, k2), rockGrit(rp + vec3(0.0, 0.0, E), k1, k2)) - h;
+      vec3 gv = (vRockX * g.x + vRockY * g.y + cross(vRockX, vRockY) * g.z) / E;
+      gv -= normal * dot(gv, normal);
+      vec3 bumped = normal - gv * 0.55;
+      float bl = length(bumped);
+      if (bl > 1e-4) normal = bumped / bl;
+      diffuseColor.rgb *= 0.7 + 0.75 * h;
+    }
+  }`;
+
 // Starlight catching the edges of the rocks: the bright crescent you see on a backlit asteroid.
 function withRim(material, color) {
   const base = material.onBeforeCompile;
@@ -210,8 +267,13 @@ function withRim(material, color) {
   material.onBeforeCompile = (shader) => {
     base(shader);
     shader.uniforms.uRimColor = uRim;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRock;\nvarying float vRockSize;\nvarying vec3 vRockX;\nvarying vec3 vRockY;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRock = position;\nvRockSize = length(instanceMatrix[0].xyz);\nvRockX = (modelViewMatrix * vec4(instanceMatrix[0].xyz, 0.0)).xyz / max(vRockSize, 1e-6);\nvRockY = (modelViewMatrix * vec4(instanceMatrix[1].xyz, 0.0)).xyz / max(vRockSize, 1e-6);');
     shader.fragmentShader = shader.fragmentShader
-      .replace('varying vec3 vAtmoView;', 'varying vec3 vAtmoView;\nuniform vec3 uRimColor;')
+      .replace('varying vec3 vAtmoView;', 'varying vec3 vAtmoView;\nuniform vec3 uRimColor;\nvarying vec3 vRock;\nvarying float vRockSize;\nvarying vec3 vRockX;\nvarying vec3 vRockY;')
+      .replace('void main() {', ROCK_GRIT_FN + '\nvoid main() {')
+      .replace('#include <normal_fragment_maps>', ROCK_GRIT)
       .replace(
         'gl_FragColor.rgb = atmoFog(',
         /* glsl */ `{
@@ -281,8 +343,8 @@ export default {
     star.position.copy(sunDir).multiplyScalar(100);
     const glowLight = new THREE.DirectionalLight(P.a, 0.8);
     glowLight.position.copy(nebDir).multiplyScalar(100).add(new THREE.Vector3(0, 30, 0));
-    const back = new THREE.DirectionalLight(new THREE.Color(P.fill).lerp(new THREE.Color('#ffffff'), 0.35), 2.4);
-    back.position.copy(sunDir).multiplyScalar(-100).add(new THREE.Vector3(0, 40, 0));
+    const back = new THREE.DirectionalLight(new THREE.Color(P.fill).lerp(new THREE.Color('#ffffff'), 0.45), 4.2);
+    back.position.copy(sunDir).multiplyScalar(-100).add(new THREE.Vector3(60, 70, 0));
     const amb = new THREE.HemisphereLight(new THREE.Color(P.b).lerp(new THREE.Color('#ffffff'), 0.3), P.dust, 0.9);
     scene.add(star, glowLight, back, amb);
 

@@ -5,7 +5,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
 import { createAtmosphere, createSky } from './atmosphere.js';
-import { FinishPass, GodRaysPass } from './post.js';
+import { FinishPass, GodRaysPass, guardBloom } from './post.js';
 import { SCENES } from './scenes/index.js';
 import { makeRng, smoothstep } from './util.js';
 
@@ -46,7 +46,7 @@ composer.setPixelRatio(pixelRatio);
 composer.setSize(window.innerWidth, window.innerHeight);
 const renderPass = new RenderPass(new THREE.Scene(), camera);
 const godRays = new GodRaysPass();
-const bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.5, 0.5, 0.9);
+const bloom = guardBloom(new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.5, 0.5, 0.9));
 const output = new OutputPass();
 const finish = new FinishPass();
 composer.addPass(renderPass);
@@ -78,7 +78,11 @@ function disposeScene(scene) {
     if (obj.geometry) obj.geometry.dispose();
     if (obj.material) {
       const list = Array.isArray(obj.material) ? obj.material : [obj.material];
-      for (const m of list) m.dispose();
+      for (const m of list) {
+        // data textures (height maps and the like) belong to the scene too
+        for (const u of Object.values(m.uniforms ?? {})) if (u?.value?.isDataTexture) u.value.dispose();
+        m.dispose();
+      }
     }
     if (typeof obj.dispose === 'function') obj.dispose();
   });
@@ -292,6 +296,25 @@ SCENES.forEach((s, i) => {
   b.addEventListener('click', () => loadScene(s.id));
   picker.appendChild(b);
 });
+
+// There are more scenes than fit across the dock: a mouse wheel scrolls the row, and its ends fade
+// wherever there is more to see.
+picker.addEventListener(
+  'wheel',
+  (e) => {
+    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+    e.preventDefault();
+    picker.scrollLeft += e.deltaMode === 1 ? e.deltaY * 24 : e.deltaY;
+  },
+  { passive: false },
+);
+function showPickerEnds() {
+  const { scrollLeft, scrollWidth, clientWidth } = picker;
+  picker.style.setProperty('--fade-left', scrollLeft > 4 ? '28px' : '0px');
+  picker.style.setProperty('--fade-right', scrollLeft < scrollWidth - clientWidth - 4 ? '28px' : '0px');
+}
+picker.addEventListener('scroll', showPickerEnds, { passive: true });
+new ResizeObserver(showPickerEnds).observe(picker);
 
 // Number keys reach the first ten scenes (0 is the tenth); the arrow keys step through all of them.
 function keyFor(i) {

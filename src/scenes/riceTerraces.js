@@ -3,14 +3,15 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, ATMO_GLSL, withAtmosphere } from '../atmosphere.js';
 import { buildTerrain } from '../terrain.js';
 import { createParticles } from '../particles.js';
-import { bakeLight, broadleafGeometry, paint, puff, scatterInstances, withSway } from '../natureKit.js';
-import { clamp, fbm2, heading, lin, ridged2, smoothstep, sunDirection } from '../util.js';
+import { bakeLight, paint, puff, scatterInstances, withSway } from '../natureKit.js';
+import { createStalks, foliageMaterial, frondPlant, leafyShrub, leafyTree, plant } from '../flora.js';
+import { clamp, fbm2, heading, lin, makeRng, mix3, ridged2, smoothstep, sunDirection } from '../util.js';
 
 const PALETTES = [
   {
     // pink-gold sunrise, the paddies flooded for planting: mostly mirrors
-    zenith: '#4366a6', horizon: '#ffb28a', ground: '#2a2a32', sun: '#ffc68e', fogTint: '#f4cdb8', fill: '#a0a4c0',
-    cloudLit: ['#ffc4a0', 1.35], cloudShade: '#6c5c8e', water: 0.6,
+    zenith: '#2f5aa6', horizon: '#ffb890', ground: '#2a2a32', sun: '#ffcb96', fogTint: '#dcc4c4', fill: '#98a8cc',
+    cloudLit: ['#ffc4a0', 1.35], cloudShade: '#6c5c8e', water: 0.5,
     riceA: '#9cc24e', riceB: '#5f8e32', bank: '#5d6a34', bund: '#7c8a44', mud: '#4a3a30', forest: '#1d3424', forestB: '#2f4a2c',
     exposure: 0.9, grade: { contrast: 1.1, saturation: 1.12, lift: '#0e0a12', gain: '#fff6ee' },
   },
@@ -120,8 +121,8 @@ function withTerraces(material, atmo, u) {
           float k = floor(q);
           float f = q - k;
           // the riser and the bund keep their size in metres, whatever the slope
-          float w = clamp(1.9 * gl / uStep, 0.08, 0.6);
-          float b = clamp(0.55 * gl / uStep, 0.03, 0.18);
+          float w = clamp(3.2 * gl / uStep, 0.1, 0.5);
+          float b = clamp(0.8 * gl / uStep, 0.03, 0.16);
           float rs = 1.0 - w;
           float riser = stripe(q, rs, 1.0, aa * 1.2);
           float bund = stripe(q, 0.0, b, aa * 1.2);
@@ -130,11 +131,11 @@ function withTerraces(material, atmo, u) {
 
           // little walls split each terrace into paddies along the contour
           vec2 warp = vSlow.xy - 0.5;
-          vec2 cg = (P.xz + warp * 70.0) / vec2(58.0, 52.0) + dsHash12(vec2(k, 3.1)) * 7.0;
+          vec2 cg = (P.xz + warp * 70.0) / vec2(46.0, 42.0) + dsHash12(vec2(k, 3.1)) * 7.0;
           vec2 cid = floor(cg);
           vec2 ce = abs(fract(cg) - 0.5);
           vec2 cw = fwidth(cg);
-          vec2 dv = smoothstep(vec2(0.493) - cw, vec2(0.493), ce);
+          vec2 dv = smoothstep(vec2(0.488) - cw, vec2(0.488), ce);
           float divider = max(dv.x, dv.y) * (1.0 - smoothstep(0.004, 0.012, max(cw.x, cw.y)));
           // a paddy's kind runs along its terrace for a while, rather than flipping cell by cell
           float hp = mix(dsHash12(vec2(k * 0.731, 5.7) + uSeed), dsHash12(cid + vec2(k * 7.31, k * 1.73) + uSeed), 0.5);
@@ -173,7 +174,7 @@ function withTerraces(material, atmo, u) {
             // (the sky's base gradient only: clouds in the reflection cost more than they show)
             vec3 sky = atmoBase(R) + uSunColor * (pow(max(dot(R, L), 0.0), 900.0) * 1.6 + pow(max(dot(R, L), 0.0), 60.0) * 0.25);
             // a muddy film takes the edge off the deep blue overhead
-            sky = mix(vec3(dot(sky, vec3(0.3, 0.5, 0.2))), sky, 0.78);
+            sky = mix(vec3(dot(sky, vec3(0.3, 0.5, 0.2))) * vec3(1.04, 1.0, 0.96), sky, 0.56);
             vec3 wc = mix(uMud * amb * 0.8, sky, F);
             // a few flooded paddies already hold rows of seedlings poking through
             if (near > 0.0 && hp2 > 0.62) {
@@ -186,7 +187,9 @@ function withTerraces(material, atmo, u) {
             // rice: young plants or ripe heads, a little different from paddy to paddy, glowing
             // when the low sun shines through them
             float mot = dsNoise(P.xz * 0.35) * 0.5 + (near > 0.0 ? dsNoise(P.xz * 1.6) * 0.5 * near : 0.0) + 0.25 * (1.0 - near);
-            vec3 rice = mix(uRiceA, uRiceB, hp2 * 0.8 + mot * 0.35) * (0.8 + 0.35 * mot);
+            vec3 rice = mix(uRiceA, uRiceB, hp2 * 0.95 + mot * 0.3) * (0.72 + 0.45 * mot);
+            // plants stand in tufts: close by, each clump catches the light on its own
+            rice *= mix(1.0, 0.62 + 0.76 * dsNoise(P.xz * 3.1), near);
             float towardsSun = max(dot(V, L), 0.0);
             // rows of plants following the contour, close by
             rice *= 1.0 - 0.25 * near * stripe(q * 12.0, 0.0, 0.4, aa * 12.0);
@@ -373,7 +376,7 @@ export default {
     // The sun has just cleared the far ridges, a little to one side, so the mirrors catch its glow.
     const sunDir = sunDirection(look + rng.sign() * rng.range(5, 11), rng.range(8, 10.5));
     const ox = rng.range(0, 1000);
-    const step = rng.range(2.5, 3.2); // metres of hill height per terrace
+    const step = rng.range(4.6, 5.6); // metres of hill height per terrace
     const fwd = heading(look);
     const side = heading(look + 90);
     // local frame: u runs across the view, w forward (away from the camera)
@@ -387,8 +390,8 @@ export default {
       skyCurve: 0.38,
       sunDir,
       sunColor: [P.sun, 1],
-      glow: [0.9, 9, 40, 0.85],
-      horizonGlow: 1.0,
+      glow: [0.6, 10, 36, 0.8],
+      horizonGlow: 0.7,
       fog: { density: 0.00036, falloff: 0.0045, base: 0, tint: [P.fogTint, 0.3], noise: [0.3, 0.003, 2, 0.8] },
       clouds: { cover: rng.range(0.34, 0.48), scale: 1.0, lit: P.cloudLit, shade: P.cloudShade, opacity: 0.8, height: 0.25, wind: [0.003, 0.001] },
       stars: 0,
@@ -447,7 +450,7 @@ export default {
     // triangles do, so the terraced slopes need small triangles. Each coarser mesh sinks out of
     // the way inside the next finer one.
     const box = (size, w) => ({ size, center: toWorld(0, w) });
-    const NEAR = box(700, 260);
+    const NEAR = box(520, 200);
     const MID = box(1500, 820);
     const inside = (b, x, z) => Math.min(b.size / 2 - Math.abs(x - b.center[0]), b.size / 2 - Math.abs(z - b.center[1]));
 
@@ -499,7 +502,19 @@ export default {
 
     const far = layer(7400, 240, toWorld(0, 2500), (x, z, h) => h - smoothstep(0, 30, inside(MID, x, z)) * 16);
     const mid = layer(MID.size, 220, MID.center, (x, z, h) => h - smoothstep(0, 30, inside(NEAR, x, z)) * 12);
-    const near = layer(NEAR.size, 300, NEAR.center, (x, z, h) => h);
+    // Around you the steps are real: the ground is cut into level paddies with steep banks between them,
+    // exactly where the shader paints them.
+    const stepped = (x, z, h, t, gl) => {
+      const q = h / step;
+      const k = Math.floor(q);
+      const f = q - k;
+      const w = clamp((3.2 * gl) / step, 0.1, 0.5);
+      const b = clamp((0.8 * gl) / step, 0.03, 0.16);
+      const cut = step * (k + 0.5 + smoothstep(1 - w, 1, f)) - step * 0.5 + (f < b ? 0.3 : 0);
+      const m = smoothstep(0.3, 0.7, t) * smoothstep(0, 14, inside(NEAR, x, z));
+      return h + (cut - h) * m;
+    };
+    const near = layer(NEAR.size, 370, NEAR.center, stepped);
     const finest = (x, z) => (inside(NEAR, x, z) > 2 ? near : inside(MID, x, z) > 2 ? mid : far);
     const shadowAt = (x, z) => Math.min(finest(x, z).shadowAt(x, z), far.shadowAt(x, z));
     const groundAt = (x, z) => finest(x, z).heightAt(x, z);
@@ -531,20 +546,11 @@ export default {
     const plain = (key) => withSway(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, { amount: 0.008, speed: 0.6, key });
     const treeLight = { sunDir, sun: lin(P.sun, 1.6), sky: lin(P.fill, 0.45), ground: lin(P.ground, 0.35) };
     const shade = (x, z) => 0.45 + 0.55 * shadowAt(x, z);
-    const tree = broadleafGeometry({
-      rng,
-      light: treeLight,
-      bark: lin('#2a2018'),
-      leafDark: lin(P.forest),
-      leafLight: lin(P.forestB, 1.3),
-      leafTip: lin(P.riceA, 0.7),
-      puffs: 12,
-      spread: 0.4,
-      crown: 0.72,
-      translucency: 0.3,
-      detail: 0,
-      limbSegments: 3,
-    });
+    const dice = makeRng(Math.floor(ox * 4096));
+    const leafLight = { sunDir, sun: lin(P.sun, 2.4), sky: lin(P.fill, 0.7), ground: lin(P.ground, 0.4) };
+    const leafLook = { rng: dice, light: leafLight, bark: lin('#54463a'), dark: lin(P.forest), leaf: lin(P.forestB, 1.7), tip: mix3(lin(P.riceA), lin(P.forestB), 0.4), translucency: 0.5 };
+    const leaves = (key) => foliageMaterial(atmo, { shape: 'leaf', cells: 4, glow: lin(P.sun, 0.7), base: withSway(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, { amount: 0.008, speed: 0.6, key }) });
+    const tree = leafyTree({ ...leafLook, cards: 210, cardSize: 0.2, limbs: 5, puffs: 7, puffSize: [0.12, 0.19], crown: { y: 0.66, r: 0.42, h: 0.28 }, sides: 4, density: 6 });
     const untouched = (x, z) => {
       const [u, w] = toLocal(x, z);
       if (Math.hypot(u, w) < 30) return false; // keep the lookout open
@@ -556,7 +562,8 @@ export default {
     };
     const woods = scatterInstances({
       geometry: tree,
-      material: plain('terrace-tree'),
+      material: leaves('terrace-tree'),
+      spin: false,
       count: 600,
       rng,
       area: [-1000, 1000, -1400, 150],
@@ -567,7 +574,7 @@ export default {
       },
       minScale: 10,
       maxScale: 16,
-      aspect: [0.6, 0.8],
+      aspect: [0.9, 1.2],
       shade,
     });
     scene.add(woods);
@@ -603,12 +610,55 @@ export default {
       hut.setColorAt(0, new THREE.Color(v, v, v));
       hut.computeBoundingSphere();
       scene.add(hut);
-      const [tx, tz] = toWorld(hu + Math.sign(hu) * 9, hw + 4);
-      const lone = new THREE.InstancedMesh(tree, plain('terrace-lone'), 1);
-      lone.setMatrixAt(0, new THREE.Matrix4().compose(new THREE.Vector3(tx, groundAt(tx, tz) - 0.4, tz), new THREE.Quaternion(), new THREE.Vector3(13, 12, 13)));
-      lone.setColorAt(0, new THREE.Color(v, v, v));
-      lone.computeBoundingSphere();
-      scene.add(lone);
+      // a big old shade tree beside it, coconut palms and scrub, and more of each along the terraces
+      const spot = (u, w, kk, more = {}) => {
+        const [px, pz] = toWorld(u, w);
+        return { x: px, z: pz, k: kk, yaw: dice.range(-0.5, 0.5), tint: shade(px, pz), ...more };
+      };
+      const out = Math.sign(hu);
+      const big = leafyTree({ ...leafLook, cards: 1900, cardSize: 0.085, limbs: 7, puffs: 18, crown: { y: 0.64, r: 0.5, h: 0.3 }, fork: 0.28, trunk: 0.036, density: 6 });
+      const trees = [spot(hu + out * 11, hw + 5, dice.range(15, 18)), spot(-out * dice.range(58, 90), dice.range(100, 150), dice.range(13, 17)), spot(out * dice.range(110, 150), dice.range(180, 230), 15), spot(-out * dice.range(20, 60), dice.range(230, 290), 14)];
+      scene.add(plant(big, leaves('terrace-big'), trees, groundAt, { rng: dice, sink: 0.01 }));
+      const palm = frondPlant({ rng: dice, light: leafLight, dark: lin(P.forest), leaf: mix3(lin(P.forestB, 1.6), lin(P.riceA), 0.35), bark: lin('#7a6a58'), fronds: 18, rings: 3, width: 0.13, steps: 5, rise: [0.1, 0.6], arch: 1.5, stem: 2.7, stemR: 0.06 });
+      const palms = [];
+      for (let i = 0; i < 16; i++) {
+        const c = i < 6 ? [hu - out * dice.range(4, 16), hw + dice.range(-6, 14)] : [dice.sign() * dice.range(26, 170), dice.range(70, 330)];
+        palms.push(spot(c[0], c[1], dice.range(3.1, 4.4), { tx: dice.range(-0.12, 0.12), tz: dice.range(-0.12, 0.12) }));
+      }
+      scene.add(plant(palm, foliageMaterial(atmo, { shape: 'spray', cells: 1, teeth: 15, base: withSway(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, { amount: 0.1, speed: 0.6, height: 3, key: 'terrace-palm' }) }), palms, groundAt, { sink: 0.02 }));
+      const shrubs = [];
+      for (let i = 0; i < 90; i++) shrubs.push(spot(dice.range(-1, 1) * 200, dice.range(28, 330), dice.range(1.4, 3.6), { w: dice.range(1, 1.5) }));
+      scene.add(plant(leafyShrub({ ...leafLook, cards: 110, cardSize: 0.26 }), leaves('terrace-shrub'), shrubs, groundAt, { rng: dice, sink: 0.1 }));
+      // two more huts further off
+      const more = [spot(-out * dice.range(70, 110), dice.range(170, 210), 4.4, { tx: 0, tz: 0 }), spot(out * dice.range(20, 60), dice.range(260, 310), 4.6, { tx: 0, tz: 0 })];
+      scene.add(plant(hutGeometry(leafLight), withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo), more, groundAt, { sink: 0.05 }));
+    }
+
+    // Long grass on the banks and along the edges of the paddies near you.
+    {
+      const blades = [];
+      const ga = lin(P.bund, 1.1);
+      const gb = lin(P.riceA, 0.9);
+      for (let tries = 0; tries < 160000 && blades.length < 28000; tries++) {
+        const w = 10 + 150 * dice.next() ** 1.5;
+        const u = dice.range(-1, 1) * (w * 0.95 + 14);
+        const [x, z] = toWorld(u, w);
+        const h = H(x, z);
+        const f = h / step - Math.floor(h / step);
+        const e = 1.2;
+        const gl = Math.hypot(H(x + e, z) - H(x - e, z), H(x, z + e) - H(x, z - e)) / (2 * e);
+        if (terraced(x, z, gl) > 0.5) {
+          const ww = clamp((3.2 * gl) / step, 0.1, 0.5);
+          const b = clamp((0.8 * gl) / step, 0.03, 0.16);
+          if (f > b && f < 1 - ww) continue; // the paddies themselves stay clear
+        } else if (dice.next() < 0.35) continue;
+        const an = dice.range(0, 6.283);
+        const sunny = shade(x, z);
+        blades.push({ x, y: groundAt(x, z) - 0.05, z, seed: dice.next(), lx: Math.cos(an) * 0.45, lz: Math.sin(an) * 0.45, h: dice.range(0.45, 1.1), w: 0.03 + 0.0004 * w, c: mix3(ga, gb, dice.next()).map((q) => q * sunny) });
+      }
+      const grass = createStalks({ atmo, spots: blades, kind: 'grass', foot: lin(P.bank, 0.5), sun: lin(P.sun, 1.9), sky: lin(P.fill, 0.65), segments: 2, gust: [side.x, side.z, 0.22, 1], glow: 1.1, facing: 0.6 });
+      scene.add(grass.object);
+      addUpdater(grass.update);
     }
 
     scene.add(
@@ -619,7 +669,7 @@ export default {
         size: 3000,
         levels: [18, 30, 44],
         thickness: 16,
-        opacity: 0.85,
+        opacity: 0.72,
       }),
     );
 
@@ -646,8 +696,8 @@ export default {
     return {
       post: {
         exposure: P.exposure,
-        bloom: [0.32, 0.5, 1.6],
-        godRays: { strength: 0.4, threshold: 2.4, tint: '#ffd2a8' },
+        bloom: [0.24, 0.45, 1.9],
+        godRays: { strength: 0.22, threshold: 2.8, tint: '#ffd2a8' },
         vignette: 0.4,
         grade: P.grade,
       },

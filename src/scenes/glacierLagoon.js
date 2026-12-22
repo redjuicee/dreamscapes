@@ -19,7 +19,7 @@ const PALETTES = [
     ice: '#cfe2ee', iceDeep: '#4a98c6', iceGlow: ['#38c8e6', 0.28], band: '#5fd6e4',
     snow: '#eef3f8', rock: '#16171a', water: '#03141a',
     exposure: 0.9,
-    grade: { contrast: 1.1, saturation: 1.08, lift: '#08142a', gain: '#fffaf0' },
+    grade: { contrast: 1.14, saturation: 1.14, lift: '#050e20', gain: '#fffaf0' },
   },
   {
     // lavender-grey overcast: no hard sun, the ice glows turquoise
@@ -117,6 +117,11 @@ function bergGeometry({ rng, noise, x, z, w, d, h, detail, kind, light, P }) {
       if (k > dd) p.addScaledVector(n, dd - k);
     }
     if (p.y < 0) p.y *= 0.45; // keep the hidden underwater part small
+    // weathering: the cut faces are never quite flat, and their edges have crumbled a little
+    if (kind !== 'brash' && p.y > 0) {
+      const q = 0.03 * noise.noise3d(p.x * 4.2 + o, p.y * 2.6, p.z * 4.2) + 0.012 * noise.noise3d(p.x * 11, p.y * 7 + o, p.z * 11);
+      p.multiplyScalar(1 + q);
+    }
     unit.set([p.x, p.y, p.z], i * 3);
     peak = Math.max(peak, p.y);
   }
@@ -143,9 +148,8 @@ function bergGeometry({ rng, noise, x, z, w, d, h, detail, kind, light, P }) {
   const top = h - sinkM;
   for (let f = 0; f < pos.count; f += 3) {
     const cx = (pos.getX(f) + pos.getX(f + 1) + pos.getX(f + 2)) / 3;
-    const cy = (pos.getY(f) + pos.getY(f + 1) + pos.getY(f + 2)) / 3;
-    const cz = (pos.getZ(f) + pos.getZ(f + 1) + pos.getZ(f + 2)) / 3;
-    const fh = hash3(cx, cy, cz);
+    // facets that belong to one cut share a colour
+    const fh = hash3(Math.round(nor.getX(f) * 3) + (cx > x ? 0.3 : 0), Math.round(nor.getY(f) * 3), Math.round(nor.getZ(f) * 3) + o);
     for (let v = f; v < f + 3; v++) {
       const nx = nor.getX(v);
       const ny = nor.getY(v);
@@ -191,8 +195,63 @@ function bergGeometry({ rng, noise, x, z, w, d, h, detail, kind, light, P }) {
   const bob = kind === 'brash' ? 0.015 : 0.1 / (1 + big * 0.05);
   for (let i = 0; i < pos.count; i++) drift.set([vx, vz, ph, bob], i * 4);
   g.setAttribute('aDrift', new THREE.BufferAttribute(drift, 4));
+  // for the surface shader: how big the berg is and a number of its own
+  const info = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) info.set([big, o], i * 2);
+  g.setAttribute('aBerg', new THREE.BufferAttribute(info, 2));
   return g;
 }
+
+// The surface of the ice, per pixel: meltwater runnels down the steep faces, thin tilted layers of
+// old snow, white fracture lines, and wind-packed snow lying on whatever faces up, with a ragged
+// edge and a sparkle in the sun. Each kind of detail fades out before it would shimmer.
+const BERG_SKIN = /* glsl */ `
+  varying vec3 vBergP;
+  varying vec3 vBergN;
+  varying vec2 vBerg;
+  float bergRelief(vec3 p, vec2 across, float steep, float k1, float k2) {
+    float a = dot(p.xz, across);
+    float runs = dsNoise(vec2(a * 1.5 + vBerg.y, p.y * 0.16)) * 0.6 + dsNoise(vec2(a * 4.2, p.y * 0.4 + vBerg.y)) * 0.4 * k1;
+    float lumps = dsNoise3(p * 0.55 + vBerg.y) * 0.6 + dsNoise3(p * 1.9) * 0.3 * k1 + dsNoise3(p * 5.5) * 0.14 * k2;
+    return mix(lumps, runs * 0.75 + lumps * 0.45, steep);
+  }
+  void bergSkin(inout vec3 col) {
+    float nl = length(vBergN);
+    vec3 n = nl > 1e-4 ? vBergN / nl : vec3(0.0, 1.0, 0.0);
+    float fw = length(fwidth(vBergP));
+    float k0 = 1.0 - smoothstep(0.35, 1.6, fw);
+    if (k0 <= 0.0) return;
+    float k1 = 1.0 - smoothstep(0.1, 0.45, fw);
+    float k2 = 1.0 - smoothstep(0.03, 0.16, fw);
+    float steep = smoothstep(0.75, 0.35, abs(n.y));
+    vec2 across = vec2(-n.z, n.x) + vec2(1e-4, 0.0);
+    across /= length(across);
+    // relief, lit by comparing it with a point a little nearer the sun along the face
+    vec3 toSun = uSunDir - n * dot(uSunDir, n);
+    toSun /= max(length(toSun), 1e-3);
+    float h = bergRelief(vBergP, across, steep, k1, k2);
+    float hs = bergRelief(vBergP + toSun * 0.35, across, steep, k1, k2);
+    float slope = clamp((h - hs) * 2.4, -1.0, 1.0);
+    float lum = dot(col, vec3(0.3, 0.55, 0.15));
+    col *= 1.0 + slope * 0.42 * k0;
+    col *= mix(vec3(1.0), mix(vec3(0.72, 0.88, 0.98), vec3(1.12, 1.08, 1.04), smoothstep(0.25, 0.7, h)), k0 * 0.8);
+    // layers of old snow, tilted with the berg
+    vec3 tilt = normalize(vec3(sin(vBerg.y) * 0.35, 1.0, cos(vBerg.y * 1.7) * 0.35));
+    float ly = dot(vBergP, tilt) * 1.25 + (dsNoise3(vBergP * 0.3) - 0.5) * 1.2;
+    float layer = dsNoise(vec2(ly * 1.7, vBerg.y)) * 0.65 + dsNoise(vec2(ly * 5.0, vBerg.y + 3.0)) * 0.35 * k1;
+    col *= mix(vec3(1.0), mix(vec3(0.66, 0.86, 1.0), vec3(1.06), smoothstep(0.32, 0.62, layer)), steep * k0 * 0.6);
+    // fracture lines
+    float cr = abs(dsNoise3(vBergP * vec3(0.42, 0.3, 0.42) + vBerg.y * 2.0) - 0.5);
+    float crack = 1.0 - smoothstep(0.0, 0.012 + fw * 0.12, cr);
+    col += vec3(0.75, 0.92, 1.0) * lum * crack * 0.55 * k1;
+    // snow on the ledges
+    float snow = smoothstep(0.42, 0.72, n.y + (h - 0.5) * 0.7) * smoothstep(0.4, 1.6, vBergP.y);
+    vec3 lit = vec3(0.93, 0.96, 1.0) * (lum * 1.12 + 0.03);
+    col = mix(col, lit, snow * 0.7 * k0);
+    vec3 cell = floor(vBergP * 22.0);
+    float glint = step(0.992, dsHash13(cell)) * smoothstep(0.2, 0.9, sin(dsHash13(cell + 3.0) * 60.0 + dot(cameraPosition, vec3(0.8, 0.3, 0.6))));
+    col += uSunColor * glint * snow * k2 * 1.2;
+  }`;
 
 // Ice drifts with the lagoon's current: a wander so slow it reads as stillness, and a faint bob.
 // The drift starts at zero, so the bergs begin exactly where they were placed.
@@ -203,10 +262,13 @@ function withDrift(material, atmo, sway) {
     prev(shader);
     shader.uniforms.uDriftDir = { value: sway };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform vec2 uDriftDir;\nattribute vec4 aDrift;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform vec2 uDriftDir;\nattribute vec4 aDrift;\nattribute vec2 aBerg;\nvarying vec3 vBergP;\nvarying vec3 vBergN;\nvarying vec2 vBerg;')
       .replace(
         '#include <begin_vertex>',
         /* glsl */ `#include <begin_vertex>
+        vBergP = position;
+        vBergN = normal;
+        vBerg = aBerg;
         {
           const float W = 0.0021;
           float wander = (sin(uTime * W + aDrift.z) - sin(aDrift.z)) / W;
@@ -214,6 +276,9 @@ function withDrift(material, atmo, sway) {
           transformed.y += aDrift.w * (sin(uTime * 0.42 + aDrift.z * 7.0) - sin(aDrift.z * 7.0));
         }`,
       );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', BERG_SKIN + '\nvoid main() {')
+      .replace('#include <color_fragment>', '#include <color_fragment>\nbergSkin(diffuseColor.rgb);');
   };
   material.customProgramCacheKey = () => 'glacier-drift';
   return material;
@@ -300,7 +365,22 @@ function addIceDetail(mesh, flow) {
       .replace('void main() {', 'varying float vIce;\nvarying vec3 vIceWorld;\nuniform vec2 uFlow;\nvoid main() {')
       .replace(
         'gl_FragColor.rgb = atmoFog(',
-        /* glsl */ `if (vIce > 0.01) {
+        /* glsl */ `{
+          // rock and snow away from the glacier: ledges, gullies and wind-blown drifts
+          float fwM = length(fwidth(vIceWorld));
+          float kA = 1.0 - smoothstep(12.0, 60.0, fwM);
+          float kB = 1.0 - smoothstep(4.0, 20.0, fwM);
+          float lumM = dot(gl_FragColor.rgb, vec3(0.3, 0.55, 0.15));
+          float dark = smoothstep(0.17, 0.06, lumM);
+          vec2 wp = vIceWorld.xz + vIceWorld.y * vec2(0.35, 0.2);
+          float ledge = dsNoise(vec2(vIceWorld.y * 0.035 + dsNoise(wp * 0.006) * 4.0, dot(wp, vec2(0.006, 0.004)))) * 0.55 + dsNoise(vec2(vIceWorld.y * 0.1 + dsNoise(wp * 0.017) * 3.0, dot(wp, vec2(0.021, -0.017)))) * 0.45;
+          float rough = dsNoise(wp * 0.03) * 0.5 * kA + dsNoise(wp * 0.09) * 0.32 * kB + dsNoise(wp * 0.25) * 0.18 * kB;
+          float kM = (1.0 - vIce) * kA;
+          gl_FragColor.rgb *= mix(1.0, mix(0.92 + 0.18 * rough, 0.55 + 0.9 * ledge * (0.6 + 0.8 * rough), dark), kM);
+          // snow caught on the ledges
+          gl_FragColor.rgb += vec3(0.3, 0.33, 0.38) * dark * smoothstep(0.55, 0.75, ledge * 0.6 + rough * 0.7) * smoothstep(60.0, 260.0, vIceWorld.y) * kM * 0.35;
+        }
+        if (vIce > 0.01) {
           vec2 p = vIceWorld.xz;
           vec2 q = vec2(dot(p, uFlow), dot(p, vec2(-uFlow.y, uFlow.x))); // along, across the flow
           float warp = dsNoise(q * vec2(0.004, 0.0025)) * 3.0 + dsNoise(q * 0.02) * 0.5;
@@ -382,6 +462,30 @@ const LagoonShader = {
       vec3 V = normalize(cameraPosition - vWorld);
       float fres = 0.04 + 0.96 * pow(1.0 - max(V.y, 0.0), 5.0);
       vec3 col = refl * mix(0.34, 0.8, fres) * (1.0 + paw * 0.06 * uBreeze) + color * (1.0 - fres);
+      // skim ice: thin new plates, pushed together where the water is stillest, with pale raised rims
+      float still = smoothstep(0.5, 0.68, dsNoise(p * 0.017 + 21.0) * 0.65 + dsNoise(p * 0.05 + 5.0) * 0.35) * (1.0 - smoothstep(120.0, 320.0, dist));
+      if (still > 0.0) {
+        vec2 g = p * 0.42 + (vec2(dsNoise(p * 0.5), dsNoise(p * 0.5 + 8.0)) - 0.5) * 0.7;
+        vec2 i0 = floor(g);
+        float d1 = 9.0;
+        float d2 = 9.0;
+        vec2 best = i0;
+        for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+          vec2 c = i0 + vec2(float(x), float(y));
+          float d = length(g - c - 0.1 - 0.8 * vec2(dsHash12(c), dsHash12(c + 17.3)));
+          if (d < d1) { d2 = d1; d1 = d; best = c; } else if (d < d2) d2 = d;
+        }
+        float px = max(length(fwidth(g)), 1e-3);
+        float gapI = d2 - d1;
+        float size = 0.05 + 0.2 * dsHash12(best + 3.0) + (1.0 - still) * 0.5;
+        float plate = smoothstep(size - px, size + px + 0.03, gapI) ;
+        float rimI = plate * (1.0 - smoothstep(size + 0.03, size + 0.12 + px, gapI));
+        float frost = dsNoise(p * 2.3) * 0.5 + dsNoise(p * 7.0) * 0.5;
+        vec3 skyI = atmoBase(normalize(vec3(-V.x, max(V.y, 0.05), -V.z)));
+        vec3 iceI = mix(col, skyI * vec3(0.8, 0.95, 1.0), 0.2 + 0.34 * frost);
+        iceI += skyI * rimI * 0.13;
+        col = mix(col, iceI, plate * still * (1.0 - smoothstep(0.25, 0.8, px)));
+      }
       gl_FragColor = vec4(atmoFog(col, vViewPos), 1.0);
     }`,
 };
@@ -554,7 +658,7 @@ export default {
       const dist = rng.range(110, 170);
       const side = rng.sign() * rng.range(0.14, 0.22) * dist;
       const w = rng.range(22, 34);
-      add(fwd.x * dist + right.x * side, fwd.z * dist + right.z * side, w, w * rng.range(0.6, 0.9), rng.range(11, 18), 3, rng.pick(['spire', 'table', 'dome', 'spire']));
+      add(fwd.x * dist + right.x * side, fwd.z * dist + right.z * side, w, w * rng.range(0.6, 0.9), rng.range(12, 19), 22, rng.pick(['spire', 'table', 'dome', 'spire']));
     }
     const zLimit = (x) => zFace(x) + 60;
     const bergCount = Math.floor(rng.range(46, 64));
@@ -568,7 +672,7 @@ export default {
       const sz = (2 + Math.pow(rng.next(), 2.4) * 14) * (0.5 + dist / 500);
       if (!free(x, z, sz)) continue;
       const h = sz * rng.range(0.35, 0.75);
-      add(x, z, sz, sz * rng.range(0.55, 1), h, sz > 8 ? 2 : 1, rng.pick(kinds));
+      add(x, z, sz, sz * rng.range(0.55, 1), h, dist < 160 ? 11 : sz > 8 ? 7 : 4, rng.pick(kinds));
     }
     // Brash ice in loose rafts on the water near the camera.
     for (let tries = 0; tries < 2400 && parts.length < bergCount + 170; tries++) {
@@ -579,7 +683,7 @@ export default {
       if (noise.noise(x / 45 + ox, z / 45) < 0.3) continue;
       const sz = rng.range(0.3, 1.2) * (0.6 + dist / 180);
       if (!free(x, z, sz)) continue;
-      add(x, z, sz, sz * rng.range(0.5, 1), sz * rng.range(0.25, 0.5), 0, 'brash');
+      add(x, z, sz, sz * rng.range(0.5, 1), sz * rng.range(0.25, 0.5), dist < 80 ? 3 : 1, 'brash');
     }
     const bergGeo = mergeGeometries(parts);
     parts.forEach((g) => g.dispose());

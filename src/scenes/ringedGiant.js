@@ -107,7 +107,8 @@ function spaceSky(atmo, opts) {
 
       vec3 starfield(vec3 rd) {
         float pix = max(length(fwidth(rd)), 1e-4);
-        float band = exp(-pow(dot(rd, uMilky), 2.0) * 12.0);
+        float across = dot(rd, uMilky);
+        float band = exp(-across * across * 12.0);
         vec3 col = starLayer(rd, 90.0, 0.955, 1.0, pix);
         col += starLayer(rd, 210.0, 0.96 - band * 0.06, 0.6, pix);
         col += starLayer(rd, 420.0, 0.96 - band * 0.15, 0.4, pix) * band;
@@ -119,7 +120,7 @@ function spaceSky(atmo, opts) {
       }
 
       vec3 nebula(vec3 rd) {
-        float band = exp(-pow(dot(rd, uNebAxis), 2.0) * 2.5);
+        float band = exp(-dot(rd, uNebAxis) * dot(rd, uNebAxis) * 2.5);
         vec3 p = rd * 2.2 + uSeed;
         float n = dsFbm3(p);
         float n2 = dsFbm3(p * 2.3 + 7.0);
@@ -180,7 +181,7 @@ function spaceSky(atmo, opts) {
           float den = mix(ringDensity(rs, 0.0), avg, smoothstep(0.01, 0.05, w / (uRing.y - uRing.x)));
           if (t > 0.0) sh = 1.0 - 0.85 * den;
         }
-        float mu = max(dot(N, -rd), 0.0);
+        float mu = clamp(dot(N, -rd), 0.0, 1.0);
         vec3 col = alb * uSunColor * uSunGain * day * sh * (0.5 + 0.5 * pow(mu, 0.35));
         col += alb * uRingA * 0.035 * (1.0 - day); // ringshine on the night side
         col += uRimCol * pow(1.0 - mu, 3.0) * smoothstep(-0.2, 0.4, ndl) * 1.3;
@@ -317,7 +318,7 @@ export default {
   swatch: ['#e6c08a', '#120f2a'],
   seed: 13,
 
-  build({ scene, atmo, rng, noise }) {
+  build({ scene, atmo, rng, noise, camera, addUpdater }) {
     const P = rng.pick(PALETTES);
     const look = rng.range(-12, 12);
     const planetAz = look + rng.range(-10, 10);
@@ -375,8 +376,7 @@ export default {
 
     // The space sky covers the whole shared sky, so that one need not be drawn at all.
     for (const o of scene.children) if (o.material?.name === 'Sky') o.visible = false;
-    scene.add(
-      spaceSky(atmo, {
+    const sky = spaceSky(atmo, {
         palette: P,
         milkyAxis,
         planetDir,
@@ -387,10 +387,15 @@ export default {
         storm,
         ring: [rng.range(1.25, 1.4), rng.range(2.1, 2.4)],
         nebAxis: new THREE.Vector3(rng.range(-1, 1), rng.range(0.3, 1), rng.range(-1, 1)).normalize(),
-        nebula: rng.range(0.35, 0.6),
+        nebula: rng.range(1.7, 2.4),
         seed: rng.range(0, 50),
-      }),
-    );
+      });
+    scene.add(sky);
+    // On a tall, narrow screen the giant shrinks until its rings fit across the frame.
+    addUpdater(() => {
+      const fit = smoothstep(0.45, 1.25, camera.aspect);
+      sky.material.uniforms.uPlanetR.value = Math.sin(ang * (0.42 + 0.58 * fit));
+    });
 
     // --- The moon's surface: craters of every size, a big basin ahead, a curved horizon.
     const fwd = heading(look);
@@ -445,7 +450,7 @@ export default {
     const light = {
       sunDir,
       sun: lin('#fff4e6', 4.2),
-      sky: lin(P.shine, 0.075), // giant-shine: the planet fills the shadows with its own colour
+      sky: lin(P.shine, 0.12), // giant-shine: the planet fills the shadows with its own colour
       ground: [0.002, 0.002, 0.0025],
     };
     const terrain = buildTerrain({

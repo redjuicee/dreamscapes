@@ -2,7 +2,11 @@ import * as THREE from 'three';
 import { NOISE_GLSL, ATMO_GLSL } from '../atmosphere.js';
 import { buildTerrain } from '../terrain.js';
 import { createParticles } from '../particles.js';
-import { fbm2, heading, lin, ridged2, smoothstep, sunDirection } from '../util.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { withAtmosphere } from '../atmosphere.js';
+import { bakeLight, limb, paint } from '../natureKit.js';
+import { ROCK_DETAIL, boulder, plant, withSurface } from '../flora.js';
+import { fbm2, heading, lin, makeRng, mix3, ridged2, smoothstep, sunDirection } from '../util.js';
 
 // A volcano at night: a dark cone over a black basalt plain, its crater glowing, rivers of lava
 // running down its flanks and branching across the plain towards us, embers rising into a slow
@@ -16,10 +20,10 @@ const PALETTES = [
     smoke: '#16100f', lift: '#05040d', gain: '#fff6ee', moonOn: true, milky: 0.35,
   },
   {
-    // deep crimson, moonless, the Milky Way overhead
-    zenith: '#050a22', horizon: '#2a0a12', ground: '#020102', fire: '#ff3a18', fog: '#2c0909',
+    // deep crimson lava on a moonless, blue-violet night, the Milky Way overhead
+    zenith: '#040a28', horizon: '#1e1030', ground: '#020103', fire: '#ff4218', fog: '#1c0a18',
     moon: '#ffe6d0', hot: '#ff9a3c', warm: '#e8280a', crack: '#ff3008', rock: '#262120', ash: '#352b29',
-    smoke: '#140c0c', lift: '#08030a', gain: '#fff0ea', moonOn: false, milky: 0.8,
+    smoke: '#141014', lift: '#05040f', gain: '#fff0ea', moonOn: false, milky: 0.8,
   },
   {
     // orange fire under a violet night
@@ -177,7 +181,26 @@ function addLava(material, { map, texture, hot, warm, crack, crust }) {
           float mpp = max(length(fwidth(p)), 1e-3);
           // Rough basalt: a little per-pixel grain on the baked rock, fading out with distance.
           float grain = dsNoise(p * 0.35) * 0.6 + dsNoise(p * 1.1) * 0.4;
-          gl_FragColor.rgb *= 1.0 + (grain - 0.5) * 0.7 * (1.0 - smoothstep(0.15, 1.2, mpp));
+          float fine = 1.0 - smoothstep(0.2, 1.8, mpp);
+          gl_FragColor.rgb *= 1.0 + (grain - 0.5) * 0.7 * fine;
+          // ropes and slabs of cooled lava catch the light on one side
+          vec2 lean = normalize(uSunDir.xz + 1e-4);
+          float r0 = dsNoise(p * 0.11 + 2.0 * dsNoise(p * 0.04)) + 0.35 * dsNoise(p * 0.5);
+          vec2 pl = p - lean * 1.6;
+          float r1 = dsNoise(pl * 0.11 + 2.0 * dsNoise(pl * 0.04)) + 0.35 * dsNoise(pl * 0.5);
+          gl_FragColor.rgb *= clamp(1.0 + (r1 - r0) * 4.5 * fine, 0.25, 2.6);
+          // on the ground around you, a few seams still glow deep between the slabs
+          float seamD = length(vLavaW - cameraPosition);
+          float seamKeep = (1.0 - smoothstep(420.0, 1100.0, seamD));
+          if (seamKeep > 0.0) {
+            vec2 sq = p * 0.021 + 0.5 * vec2(dsNoise(p * 0.05), dsNoise(p * 0.05 + 5.0));
+            float sa = abs(dsNoise(sq) + 0.35 * dsNoise(sq * 3.1 + 7.0) - 0.67);
+            float sw = 0.006 + mpp * 0.010;
+            float seam = (1.0 - smoothstep(0.0, sw, sa)) * 0.006 / sw;
+            float where = smoothstep(0.5, 0.72, dsNoise(p * 0.009 + 3.0));
+            float breathe = 0.65 + 0.35 * sin(uTime * 0.5 + dsNoise(p * 0.02) * 15.0);
+            gl_FragColor.rgb += uLavaCrack * (seam * 0.9 + exp(-sa * 42.0) * 0.045) * where * breathe * seamKeep;
+          }
 
           vec2 uv = (p - uLavaBox.xy) / uLavaBox.zw;
           vec4 L = texture2D(uLavaMap, uv);
@@ -269,7 +292,7 @@ function ashPlume({ atmo, base, width, height, wind, glow, smoke, moon }) {
       varying float vBend;
       varying vec3 vViewPos;
       void main() {
-        float v = vUv.y;
+        float v = clamp(vUv.y, 0.0, 1.0); // never a hair below zero, which pow() cannot take
         float up = v * uSize.y;
         // Work in metres: the column swells as it climbs and the wind bends it over, so higher up
         // it trails away downwind as a long drifting cloud.
@@ -278,15 +301,23 @@ function ashPlume({ atmo, base, width, height, wind, glow, smoke, moon }) {
         float shape = 1.0 - abs(across) / halfW;
         if (shape < -0.8) discard;
         // billows that grow as they climb, and rise slowly through the column
-        vec2 q = vec2(across, up) / (150.0 + 380.0 * v) + vec2(0.0, -uTime * 0.025);
+        // (the pattern leans only part way with the wind, or the billows would shear into streaks)
+        vec2 q = vec2(across + vBend * pow(v, 1.35) * 0.62, up) / (120.0 + 250.0 * v) + vec2(0.0, -uTime * 0.03);
+        q += 0.7 * (vec2(dsNoise(q * 0.9 + 4.0), dsNoise(q * 0.9 + 9.0)) - 0.5);
         float n = dsFbm(q);
         float nb = dsFbm(q - vec2(0.0, 0.14));
         float dens = smoothstep(0.0, 0.5, shape + (n - 0.5) * 1.6);
         dens *= smoothstep(0.0, 0.04, v) * (1.0 - smoothstep(0.4, 1.0, v + (n - 0.5) * 0.5));
         // lit from below: the undersides of the billows catch the crater's light
         float lit = clamp(0.5 + (n - nb) * 5.0, 0.0, 1.0);
-        float under = exp(-up / 320.0);
-        vec3 col = uSmoke * (0.4 + n) + uGlow * (under * (0.15 + 1.1 * lit * lit) + (0.03 + 0.08 * lit) * (1.0 - v)) + uMoonLit * (1.0 - lit) * smoothstep(0.05, 0.4, v);
+        float under = exp(-up / 260.0);
+        // now and then a flash of static flickers inside the ash
+        float beat = floor(uTime * 0.23);
+        float when = fract(uTime * 0.23);
+        float flash = step(0.62, dsHash12(vec2(beat, 3.0))) * exp(-when * 22.0) * (0.6 + 0.4 * sin(when * 260.0));
+        vec2 spot = vec2((dsHash12(vec2(beat, 7.0)) - 0.5) * halfW * 1.2, uSize.y * (0.12 + 0.2 * dsHash12(vec2(beat, 11.0))));
+        flash *= exp(-dot(vec2(across, up) - spot, vec2(across, up) - spot) / 32000.0);
+        vec3 col = uSmoke * (0.5 + 1.6 * n * n) + uGlow * (under * (0.1 + 1.0 * lit * lit) + 0.05 * lit * (1.0 - v)) + uMoonLit * (0.3 + 1.2 * (1.0 - lit)) * smoothstep(0.02, 0.3, v) + vec3(0.75, 0.7, 1.0) * flash * (0.3 + n);
         vec3 fogged = atmoFog(col, vViewPos);
         col = mix(fogged, col, 0.5 * under);
         gl_FragColor = vec4(col, dens * 0.93);
@@ -566,7 +597,7 @@ export default {
       const a = smoothstep(R * 0.7, R * 0.2, r) * 0.6 + smoothstep(0.85, 0.98, ny) * 0.25;
       return [0, 1, 2].map((i) => (rock[i] + (ash[i] - rock[i]) * a) * v);
     };
-    const moonLight = P.moonOn ? lin(P.moon, 0.42) : lin('#8aa0d0', 0.12);
+    const moonLight = P.moonOn ? lin(P.moon, 1.5) : lin('#8aa0d0', 0.9);
     const terrain = buildTerrain({
       atmo,
       size: 8400,
@@ -576,7 +607,7 @@ export default {
       albedo,
       sunDir: P.moonOn ? moonDir : sunDirection(moonAz, 60),
       sun: moonLight,
-      sky: lin('#2c3654', 0.3),
+      sky: lin('#3a4a78', 1.1),
       ground: lin(P.fire, 0.01),
       rim: lin(P.fire, 0.035),
       shadowSoftness: 6,
@@ -622,6 +653,58 @@ export default {
     };
     scene.add(terrain.mesh);
 
+    // --- Around you: blocks of basalt and the bones of a burnt forest, lit red from the fire ahead
+    // and blue from the night behind.
+    {
+      const dice = makeRng(Math.floor(ox * 4096));
+      const fromFire = new THREE.Vector3(V.x - camX, D * 0.12, V.z - camZ).normalize();
+      const blockLight = { sunDir: fromFire, sun: lin(P.fire, 2.6), sky: P.moonOn ? lin(P.moon, 0.42) : lin('#8aa0d0', 0.4), ground: lin(P.fire, 0.1) };
+      const spotAt = (a, c) => ({ x: fwd.x * a + side.x * c, z: fwd.z * a + side.z * c });
+      const clear = (o) => sampleMap(map, map.I, o.x, o.z) < 0.01 && sampleMap(map, glowNear, o.x, o.z) < 0.25;
+      const rockMat = withSurface(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, { key: 'ember-rock', code: ROCK_DETAIL });
+      for (let v = 0; v < 2; v++) {
+        const spots = [];
+        for (let tries = 0; tries < 900 && spots.length < 90; tries++) {
+          const a = dice.range(20, 520);
+          const c = dice.range(-1, 1) * (30 + a * 0.85);
+          if (a < 70 && Math.abs(c) < 26) continue;
+          const o = spotAt(a, c);
+          if (!clear(o) || noise.noise(o.x / 60 + ox, o.z / 60) < -0.1) continue;
+          spots.push({ ...o, k: dice.range(2.5, 9) * (dice.next() < 0.12 ? 2.1 : 1), yaw: dice.range(-0.6, 0.6), w: dice.range(0.9, 1.4), tint: dice.range(0.75, 1.15) });
+        }
+        scene.add(plant(boulder({ rng: dice, noise, light: blockLight, stone: lin('#5c5250'), stoneDark: lin('#2c2624'), detail: 8, squash: 0.66, rough: 0.2, cuts: 11 }), rockMat, spots, terrain.heightAt, { rng: dice, tilt: 0.2, sink: 0.08 }));
+      }
+      for (let v = 0; v < 3; v++) {
+        const parts = [];
+        const grow = (a, dir, len, r, depth) => {
+          const b = a.clone().addScaledVector(dir, len);
+          const g = limb(a, b, r, r * 0.66, depth > 2 ? 7 : 4);
+          const flat = g.toNonIndexed();
+          g.dispose();
+          flat.deleteAttribute('uv');
+          parts.push(paint(flat, (x, y) => mix3(lin('#3a322e'), lin('#6a605a'), 0.5 + 0.5 * Math.sin(y * 60 + x * 30))));
+          if (depth === 0) return;
+          const n = depth > 2 ? 2 : 2 + (dice.next() < 0.3 ? 1 : 0);
+          for (let i = 0; i < n; i++) {
+            const d = dir.clone().add(new THREE.Vector3(dice.range(-0.75, 0.75), dice.range(-0.05, 0.4), dice.range(-0.75, 0.75))).normalize();
+            grow(b, d, len * dice.range(0.55, 0.85), r * 0.62, depth - 1);
+          }
+        };
+        grow(new THREE.Vector3(0, -0.05, 0), new THREE.Vector3(dice.range(-0.12, 0.12), 1, dice.range(-0.12, 0.12)).normalize(), 0.36, 0.026, 4);
+        const geometry = bakeLight(mergeGeometries(parts), blockLight, { translucency: 0 });
+        parts.forEach((q) => q.dispose());
+        const spots = [];
+        for (let tries = 0; tries < 700 && spots.length < 26; tries++) {
+          const a = dice.range(45, 620);
+          const c = (dice.next() < 0.5 ? -1 : 1) * (22 + dice.next() * a * 0.8);
+          const o = spotAt(a, c);
+          if (!clear(o) || noise.noise(o.x / 110 - ox, o.z / 110 + v * 0.3) < 0) continue;
+          spots.push({ ...o, k: dice.range(15, 32), yaw: dice.range(-0.5, 0.5), tint: dice.range(0.8, 1.1) });
+        }
+        scene.add(plant(geometry, withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo), spots, terrain.heightAt, { rng: dice, tilt: 0.08 }));
+      }
+    }
+
     // --- The crater's glow, the plume and the embers.
     const summitY = crater(rc) + 10;
     const craterPos = new THREE.Vector3(V.x, summitY + 30, V.z);
@@ -634,8 +717,8 @@ export default {
         height: rng.range(1500, 1900),
         wind: new THREE.Vector2(windDir.x, windDir.z).multiplyScalar(rng.range(1200, 1900)),
         glow: lin(P.fire, 0.9),
-        smoke: lin(P.smoke, 1),
-        moon: P.moonOn ? lin(P.moon, 0.025) : lin('#8aa0d0', 0.006),
+        smoke: lin(P.smoke, 2.4),
+        moon: P.moonOn ? lin(P.moon, 0.05) : lin('#8aa0d0', 0.02),
       }),
     );
 
