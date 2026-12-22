@@ -248,7 +248,62 @@ export function leafyShrub({ rng, light, dark, leaf, tip = null, puffs: count = 
   return fillPuffs({ rng, puffs, cards, cardSize, light, dark, leaf, tip, density, translucency, up: 0.35 });
 }
 
+// A fir about one unit tall: whorls of drooping boughs, each one a card cut into a spray of needles.
+// Use it with foliageMaterial({ shape: 'spray' }).
+export function firTree({ rng, light, bark, dark, leaf, snow = null, whorls = 17, perWhorl = 7, width = 0.2, trunk = 0.016, droop = 0.35, base = 0.08, translucency = 0.35 }) {
+  const L = light.sunDir.clone().normalize();
+  const out = { pos: [], nor: [], col: [], card: [] };
+  const n = new THREE.Vector3();
+  for (let i = 0; i < whorls; i++) {
+    const t = i / (whorls - 1);
+    const y0 = base + (0.97 - base) * Math.pow(t, 0.92);
+    const len = width * Math.pow(1 - t, 0.85) * rng.range(0.85, 1.12) + 0.018;
+    const count = Math.max(4, Math.round(perWhorl * (1 - 0.35 * t)));
+    const phase = rng.range(0, 6.283);
+    for (let k = 0; k < count; k++) {
+      const a = phase + ((k + rng.range(-0.25, 0.25)) / count) * Math.PI * 2;
+      const l = len * rng.range(0.8, 1.15);
+      const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+      const across = new THREE.Vector3(-dir.z, 0, dir.x);
+      const y = y0 + rng.range(-0.012, 0.012);
+      const wide = l * rng.range(0.36, 0.48) + 0.012;
+      const sag = droop * (1.1 - 0.7 * t);
+      const at = (x, w) => dir.clone().multiplyScalar(l * x).addScaledVector(across, wide * w).add(new THREE.Vector3(0, y - l * sag * x - Math.abs(w) * wide * 0.45, 0));
+      n.copy(dir).multiplyScalar(0.75).add(new THREE.Vector3(0, 0.65, 0)).normalize();
+      const d = n.dot(L);
+      const seed = rng.next();
+      const j = rng.range(0.82, 1.15);
+      const shade = (x) => {
+        const inner = smoothstep(0.0, 0.85, x);
+        const direct = (Math.max(0, d) * (1 - translucency) + (d * 0.5 + 0.5) * translucency) * (0.12 + 0.88 * inner);
+        const amb = (0.25 + 0.75 * inner) * (0.6 + 0.4 * t);
+        let alb = mix3(dark, leaf, 0.25 + 0.75 * inner);
+        if (snow) alb = mix3(alb, snow, 0.75 * smoothstep(0.2, 0.7, x));
+        return [0, 1, 2].map((c) => j * alb[c] * (light.sun[c] * direct + (light.ground[c] * 0.35 + light.sky[c] * 0.65) * amb));
+      };
+      // two halves folded along the bough, so it is never seen quite edge-on
+      for (const w of [-1, 1]) {
+        const q = [[0, 0], [1, 0], [1, w], [0, 0], [1, w], [0, w]];
+        for (const [x, e] of q) {
+          const p = at(x, e);
+          out.pos.push(p.x, p.y, p.z);
+          out.nor.push(n.x, n.y, n.z);
+          out.col.push(...shade(x));
+          out.card.push(x, e * 0.5 + 0.5, seed);
+        }
+      }
+    }
+  }
+  const top = new THREE.Vector3(0, 1, 0);
+  const parts = [cardsGeometry(out), woodPart(new THREE.Vector3(0, -0.04, 0), top, trunk, trunk * 0.12, 5, bark, light, [], 1)];
+  const g = mergeGeometries(parts);
+  parts.forEach((p) => p.dispose());
+  return g;
+}
+
 const SHAPES = {
+  // one bough of needles filling the whole card (use cells: 1)
+  spray: '',
   // five-petalled blossoms with a deeper eye
   blossom: /* glsl */ `
     float th = atan(d.y, abs(d.x) < 1e-5 ? 1e-5 : d.x) + h * 6.283;
@@ -279,7 +334,7 @@ export function foliageMaterial(atmo, { shape = 'leaf', cells = 3, glow = null, 
       varying vec3 vCard;
       ${glow ? 'uniform vec3 uLeafGlow;' : ''}
       // signed inside-ness of the nearest leaf or blossom, and its brightness
-      vec2 leafCluster(vec2 uv, float seed) {
+      ${shape === 'spray' ? '' : `vec2 leafCluster(vec2 uv, float seed) {
         vec2 q = uv * ${cells.toFixed(1)} - 0.5;
         vec2 base = floor(q);
         vec2 best = vec2(-1.0, 1.0);
@@ -293,7 +348,7 @@ export function foliageMaterial(atmo, { shape = 'leaf', cells = 3, glow = null, 
           if (s > best.x) best = vec2(s, tone);
         }
         return best;
-      }`,
+      }`}`,
     code: /* glsl */ `
       // at the edge of a triangle, multisampling can read colours from just outside it
       diffuseColor.rgb = max(diffuseColor.rgb, 0.0);
@@ -303,7 +358,16 @@ export function foliageMaterial(atmo, { shape = 'leaf', cells = 3, glow = null, 
         float px = max(max(fw.x, fw.y) * ${cells.toFixed(1)}, 1e-4); // leaves per pixel
         // far away the leaves are smaller than a pixel: fall back to a ragged blob of the same cover
         float far = smoothstep(0.3, 0.8, px);
-        vec2 lc = far < 1.0 ? leafCluster(vCard.xy, vCard.z) : vec2(0.0, 1.0);
+        ${
+          shape === 'spray'
+            ? `
+        float ny = abs(vCard.y - 0.5) * 2.0;
+        float saw = abs(fract(vCard.x * 9.0 - ny * 2.6 + vCard.z * 3.0) - 0.5) * 2.0;
+        float wide = 0.98 * pow(max(1.0 - vCard.x, 0.0), 0.55) * (0.45 + 0.55 * smoothstep(0.0, 0.25, vCard.x));
+        vec2 lc = vec2((wide * (0.42 + 0.58 * saw) - ny) * 0.5, 0.78 + 0.4 * saw);
+        far = 0.0;`
+            : `vec2 lc = far < 1.0 ? leafCluster(vCard.xy, vCard.z) : vec2(0.0, 1.0);`
+        }
         float blob = 0.4 - length(vCard.xy - 0.5) + (dsNoise(vCard.xy * 5.0 + vCard.z * 63.0) - 0.5) * 0.3;
         float s = mix(lc.x, blob * ${cells.toFixed(1)}, far);
         // cards seen edge-on would smear into streaks, so they thin out
@@ -698,4 +762,142 @@ export function createStalks({ atmo, spots, kind = 'grass', foot, sun, sky, segm
       uniforms.uPx.value = drawingHeight / (2 * Math.tan((camera.fov * Math.PI) / 360));
     },
   };
+}
+
+// Flower heads on the tips of stalks: open discs that nod with the wind, drawn petal by petal.
+// kind: 0 daisy, 1 poppy, 2 cornflower, 3 buttercup. Give them the same gust as their stalks.
+export function createBlooms({ atmo, spots, sun, sky, gust = [1, 0, 0.12, 1], glow = 1 }) {
+  const n = spots.length;
+  const quad = new THREE.PlaneGeometry(2, 2, 2, 2);
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.index = quad.index;
+  geometry.setAttribute('position', quad.attributes.position);
+  const root = new Float32Array(n * 4);
+  const form = new Float32Array(n * 4);
+  const tint = new Float32Array(n * 4);
+  const face = new Float32Array(n * 3);
+  const box = new THREE.Box3();
+  const v = new THREE.Vector3();
+  spots.forEach((o, i) => {
+    root.set([o.x, o.y, o.z, o.seed], i * 4);
+    form.set([o.lx || 0, o.lz || 0, o.h, o.size], i * 4);
+    tint.set([...o.c, o.kind], i * 4);
+    face.set(o.face, i * 3);
+    box.expandByPoint(v.set(o.x, o.y, o.z));
+  });
+  geometry.setAttribute('aRoot', new THREE.InstancedBufferAttribute(root, 4));
+  geometry.setAttribute('aForm', new THREE.InstancedBufferAttribute(form, 4));
+  geometry.setAttribute('aTint', new THREE.InstancedBufferAttribute(tint, 4));
+  geometry.setAttribute('aFace', new THREE.InstancedBufferAttribute(face, 3));
+  geometry.instanceCount = n;
+  geometry.boundingSphere = box.expandByScalar(2).getBoundingSphere(new THREE.Sphere());
+  const uniforms = {
+    ...atmo.uniforms,
+    uGust: { value: new THREE.Vector4(...gust) },
+    uSunLight: { value: new THREE.Color(...sun) },
+    uSkyLight: { value: new THREE.Color(...sky) },
+    uGlow: { value: glow },
+  };
+  const material = new THREE.ShaderMaterial({
+    name: 'Blooms',
+    uniforms,
+    vertexShader:
+      NOISE_GLSL +
+      /* glsl */ `
+      attribute vec4 aRoot;
+      attribute vec4 aForm;
+      attribute vec4 aTint;
+      attribute vec3 aFace;
+      uniform float uTime;
+      ${WIND_GLSL}
+      varying vec2 vQ;
+      varying vec4 vTint;
+      varying float vSeed;
+      varying vec3 vView;
+      varying vec3 vRay;
+      varying vec3 vFace;
+      void main() {
+        vQ = position.xy;
+        vTint = aTint;
+        vSeed = aRoot.w;
+        vec2 lean = aForm.xy + windLean(aRoot.xyz, aRoot.w);
+        vec3 p = aRoot.xyz + vec3(lean.x, 1.0 - 0.35 * dot(lean, lean), lean.y) * aForm.z;
+        vec3 f = normalize(aFace + vec3(lean.x, 0.0, lean.y) * 0.5 + vec3(0.0, 1e-3, 0.0));
+        vec3 a = normalize(cross(abs(f.y) > 0.98 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0), f));
+        vec3 b = cross(f, a);
+        // petals cup: the rim rises above the heart of the flower
+        float cup = aTint.w < 0.5 ? 0.12 : aTint.w < 1.5 ? 0.75 : aTint.w < 2.5 ? 0.45 : 0.5;
+        float r2 = min(dot(position.xy, position.xy), 1.0);
+        p += (a * position.x + b * position.y + f * (cup * r2 - cup * 0.4)) * aForm.w;
+        vec4 mv = viewMatrix * vec4(p, 1.0);
+        vView = mv.xyz;
+        vRay = normalize(p - cameraPosition);
+        vFace = f;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader:
+      NOISE_GLSL +
+      ATMO_GLSL +
+      /* glsl */ `
+      uniform vec3 uSunLight;
+      uniform vec3 uSkyLight;
+      uniform float uGlow;
+      varying vec2 vQ;
+      varying vec4 vTint;
+      varying float vSeed;
+      varying vec3 vView;
+      varying vec3 vRay;
+      varying vec3 vFace;
+      void main() {
+        float r = length(vQ);
+        float th = atan(vQ.y, abs(vQ.x) < 1e-5 ? 1e-5 : vQ.x) + vSeed * 6.283;
+        float px = max(fwidth(vQ.x) + fwidth(vQ.y), 1e-4) * 0.7;
+        float far = smoothstep(0.35, 0.8, px); // too small to show petals: a plain dot of colour
+        float s;
+        vec3 c = vTint.rgb;
+        vec3 heart;
+        float eye;
+        if (vTint.w < 0.5) {
+          float k = abs(cos(th * 6.5));
+          s = 0.95 * (0.72 + 0.28 * sqrt(k)) - r;
+          c *= mix(0.72, 1.0, smoothstep(0.05, 0.5, k));
+          heart = vec3(0.95, 0.55, 0.05) * (0.7 + 0.5 * dsNoise(vQ * 16.0));
+          eye = 0.27;
+        } else if (vTint.w < 1.5) {
+          float k = abs(cos(th * 2.0));
+          s = 0.92 * (0.84 + 0.16 * k) + (dsNoise(vec2(th * 3.0, vSeed * 9.0)) - 0.5) * 0.1 - r;
+          c *= (0.66 + 0.42 * smoothstep(0.0, 0.6, k)) * (0.8 + 0.3 * r) * (0.9 + 0.16 * sin(th * 38.0));
+          c = mix(c * 0.12, c, smoothstep(0.2, 0.42, r));
+          heart = vec3(0.05, 0.07, 0.03);
+          eye = 0.13;
+        } else if (vTint.w < 2.5) {
+          float k = abs(cos(th * 4.5));
+          float fr = abs(cos(th * 13.5 + 0.6));
+          s = 0.95 * (0.5 + 0.38 * k + 0.12 * fr) - r;
+          c *= 0.7 + 0.45 * r + 0.15 * fr;
+          heart = vTint.rgb * vec3(0.9, 0.3, 0.8) * 0.5;
+          eye = 0.24;
+        } else {
+          float k = abs(cos(th * 2.5));
+          s = 0.92 * (0.76 + 0.24 * sqrt(k)) - r;
+          c *= (0.74 + 0.3 * smoothstep(0.0, 0.4, k)) * (0.85 + 0.2 * r);
+          heart = vTint.rgb * vec3(0.8, 0.62, 0.3);
+          eye = 0.25;
+        }
+        c = mix(heart, c, smoothstep(eye - px * 0.5 - 0.02, eye + px * 0.5 + 0.02, r));
+        c = mix(c, vTint.rgb * 0.9, far);
+        s = mix(s, 0.85 - r, far);
+        float cover = clamp(s / px + 0.5, 0.0, 1.0);
+        if (cover < 0.08) discard;
+        bool back = !gl_FrontFacing;
+        float along = max(dot(vRay, uSunDir), 0.0);
+        float lit = max(dot(vFace, uSunDir), 0.0);
+        // seen from the shaded side, thin petals still let the sun through
+        vec3 light = uSkyLight * (back ? 0.75 : 1.0) + uSunLight * (back ? 0.35 + 0.35 * lit : 0.35 + 0.65 * lit) + uSunLight * uGlow * along * along * along * 0.8;
+        gl_FragColor = vec4(atmoFog(max(c, 0.0) * light, vView), cover);
+      }`,
+    side: THREE.DoubleSide,
+    alphaToCoverage: true,
+  });
+  return { object: new THREE.Mesh(geometry, material) };
 }
