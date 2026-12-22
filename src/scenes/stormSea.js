@@ -11,6 +11,7 @@ import { clamp, fbm2, heading, lin, makeRng, smoothstep, sunDirection } from '..
 
 const MOODS = {
   gale: {
+    scud: [[150, 22, 0.47, 0.92, 0.75], [250, 15, 0.5, 0.75, 0.9]],
     zenith: ['#3c4648', 1],
     horizon: '#8a9894',
     ground: '#151c1c',
@@ -33,6 +34,7 @@ const MOODS = {
     grade: { contrast: 1.12, saturation: 0.9, lift: '#060c0c', gain: '#f2fbf6' },
   },
   lastlight: {
+    scud: [[140, 20, 0.48, 0.92, 0.7]],
     zenith: ['#1a1c26', 1],
     horizon: '#d07040',
     ground: '#120f10',
@@ -56,6 +58,7 @@ const MOODS = {
     grade: { contrast: 1.14, saturation: 1.08, lift: '#0a0810', gain: '#fff2e6' },
   },
   night: {
+    scud: [[150, 24, 0.47, 0.92, 0.85], [250, 16, 0.5, 0.75, 1.0]],
     zenith: ['#0a0e14', 1],
     horizon: '#1e2a30',
     ground: '#040607',
@@ -79,6 +82,7 @@ const MOODS = {
     grade: { contrast: 1.1, saturation: 1.0, lift: '#03070a', gain: '#e8f2ff' },
   },
   clearing: {
+    scud: [[230, 12, 0.6, 0.55, 1.15]],
     zenith: ['#3f6a96', 1],
     horizon: '#c4d0d0',
     ground: '#18222a',
@@ -91,7 +95,7 @@ const MOODS = {
     deep: '#041420',
     scatter: '#2a6a70',
     swell: 0.72,
-    foam: 0.3,
+    foam: 0.15,
     streaks: 0.04,
     spray: 0.3,
     rain: 0,
@@ -474,6 +478,80 @@ function createGlows(list) {
 }
 
 // A rainbow: a band of colour 42 degrees round the point opposite the sun, drawn on a dome.
+// Low scud: ragged rags of cloud racing down the wind under the cloud deck. A big plane that
+// follows the camera; the shapes are noise stretched along the wind and torn at the edges, and
+// the colours come from the cloud uniforms, so lightning lights them up too.
+function createScud(atmo, { height, windAngle, speed, cover, opacity, tone, stretch = 3.4, seed = 0 }) {
+  const material = new THREE.ShaderMaterial({
+    name: 'StormScud',
+    uniforms: {
+      ...atmo.uniforms,
+      uWindDir: { value: new THREE.Vector2(Math.cos(windAngle), Math.sin(windAngle)) },
+      uScud: { value: new THREE.Vector4(speed, cover, opacity, tone) },
+      uStretch: { value: stretch },
+      uSeed: { value: seed },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vWorld;
+      varying vec3 vViewPos;
+      void main() {
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        vWorld = w.xyz;
+        vec4 mv = viewMatrix * w;
+        vViewPos = mv.xyz;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader:
+      NOISE_GLSL +
+      ATMO_GLSL +
+      /* glsl */ `
+      uniform vec3 uCloudLit;
+      uniform vec3 uCloudShade;
+      uniform vec2 uWindDir;
+      uniform vec4 uScud;
+      uniform float uStretch;
+      uniform float uSeed;
+      varying vec3 vWorld;
+      varying vec3 vViewPos;
+      void main() {
+        float dist = length(vViewPos);
+        float along = dot(vWorld.xz, uWindDir);
+        float across = dot(vWorld.xz, vec2(-uWindDir.y, uWindDir.x));
+        vec2 q = vec2(along * 0.0024 - uTime * uScud.x * 0.0024, across * 0.0024 * uStretch) + uSeed;
+        vec2 warp = vec2(dsNoise(q * 0.6 + 3.0), dsNoise(q * 0.6 + 7.0)) - 0.5;
+        float n = dsFbm(q + warp * 1.2);
+        float d = smoothstep(uScud.y, uScud.y + 0.32, n);
+        if (d <= 0.0) discard;
+        // torn edges: fine streaks along the wind, moving a little faster than the body
+        float px = dist * 0.0012;
+        vec2 f = vec2(along * 0.016 - uTime * uScud.x * 0.02, across * 0.016 * uStretch * 0.8) + uSeed * 3.0;
+        float rag = dsNoise(f) * 0.6 + dsNoise(f * 2.3 + 5.0) * 0.4;
+        rag = mix(0.5, rag, 1.0 - smoothstep(0.4, 1.2, px * 0.016 * uStretch * 10.0));
+        d = smoothstep(0.02, 0.95, d * (0.45 + rag * 1.0) - 0.08);
+        if (d <= 0.0) discard;
+        float lit = clamp(0.2 + (n - uScud.y) * 1.5 + (dsNoise(q * 3.0 + warp) - 0.5) * 0.6, 0.0, 1.0);
+        vec3 col = mix(uCloudShade, uCloudLit, 0.15 + lit * 0.3) * uScud.w;
+        col = atmoFog(col, vViewPos);
+        float fade = 1.0 - smoothstep(1400.0, 2800.0, dist);
+        gl_FragColor = vec4(col, d * uScud.z * fade);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), material);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = height;
+  mesh.frustumCulled = false;
+  mesh.renderOrder = -1;
+  mesh.onBeforeRender = (renderer, scene, camera) => {
+    mesh.position.x = camera.position.x;
+    mesh.position.z = camera.position.z;
+    mesh.updateMatrixWorld();
+  };
+  return mesh;
+}
+
 function createRainbow(atmo, antisolar, strength) {
   const material = new THREE.ShaderMaterial({
     name: 'Rainbow',
@@ -587,6 +665,11 @@ export default {
     // ---- the sea: swells marching towards the camera from ahead and a little to one side
     const toward = look * (Math.PI / 180) + Math.PI / 2; // wave travel direction, angle in xz
     const windA = toward + rng.sign() * rng.range(0.35, 0.6);
+    // the cloud deck races the same way as the wind and the swell
+    {
+      const ws = moodName === 'clearing' ? 0.012 : 0.03;
+      atmo.uniforms.uWind.value.set(-Math.cos(windA) * ws, -Math.sin(windA) * ws);
+    }
     const sw = M.swell;
     const waves = [
       [windA, 0.3 * sw, 118],
@@ -610,7 +693,7 @@ export default {
       specStrength: moodName === 'lastlight' ? 0.45 : moodName === 'clearing' ? 0.6 : 0.25,
       reflectivity: 0.75,
       facetLift: moodName === 'lastlight' ? 0.3 : 0.12,
-      detail: 1.2,
+      detail: moodName === 'clearing' ? 0.45 : 1.2,
       foam: 0.9 * M.foam,
       segments: coarse ? 260 : 320,
     });
@@ -651,7 +734,7 @@ export default {
     // ---- the boat
     const fwd = heading(look);
     const sideV = heading(look + 90);
-    const boatDist = rng.range(85, 100);
+    const boatDist = rng.range(66, 78);
     const boatGeo = trawler(M);
     const boatMat = withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), atmo);
     const boat = new THREE.Group();
@@ -805,6 +888,14 @@ export default {
       });
     }
 
+    // ---- ragged low cloud racing down the wind under the deck
+    if (M.scud) {
+      const windDown = windA; // the swells run with the wind, and so does the cloud
+      M.scud.forEach(([height, speed, cover, opacity, tone], i) =>
+        scene.add(createScud(atmo, { height, windAngle: windDown + 0.15 * i, speed, cover, opacity, tone, seed: rng.range(0, 50) })),
+      );
+    }
+
     // ---- the rainbow, after the storm
     if (M.rainbow) {
       const anti = sunDir.clone().negate();
@@ -837,6 +928,8 @@ export default {
 
     // ---- the camera, riding the swell low down and looking out at the boat
     const cam = { y: 0, init: false, aimY: 0 };
+    scene.userData.seaHeight = sea.height; // handy for checking that the boat stays in sight
+    scene.userData.boatAt = boatAt;
     return {
       post: { exposure: M.exposure, bloom: M.bloom, godRays: M.godRays ?? null, vignette: 0.55, grade: M.grade },
       cameraAt(t, pos, target) {
@@ -850,24 +943,28 @@ export default {
         let y = h + 4.6 + narrow * 1.5;
         // rise a little higher when a swell stands between us and the boat
         {
-          const [bx0, bz0] = boatAt(t);
-          const by = sea.height(bx0, bz0, t) + 3;
+          // look a moment ahead too, so the camera is already rising when the crest arrives
           let need = 0;
-          for (let i = 1; i <= 6; i++) {
-            const f = i / 7;
-            const sx = x + (bx0 - x) * f;
-            const sz = z + (bz0 - z) * f;
-            const top = sea.height(sx, sz, t) + 0.8;
-            // the camera height that puts the line to the boat just over this crest
-            need = Math.max(need, (top - by * f) / (1 - f));
+          for (const dt of [0, 0.8]) {
+            const tt = t + dt;
+            const [bx0, bz0] = boatAt(tt);
+            const by = sea.height(bx0, bz0, tt) + 2.5;
+            for (let i = 1; i <= 14; i++) {
+              const f = i / 15.5;
+              const sx = x + (bx0 - x) * f;
+              const sz = z + (bz0 - z) * f;
+              const top = sea.height(sx, sz, tt) + 0.6;
+              // the camera height that puts the line to the boat just over this crest
+              need = Math.max(need, (top - by * f) / (1 - f));
+            }
           }
-          y = Math.max(y, Math.min(need, h + 9));
+          y = Math.max(y, Math.min(need, h + 18));
         }
         if (!cam.init || Math.abs(y - cam.y) > 30) {
           cam.y = y;
           cam.init = true;
         }
-        cam.y += (y - cam.y) * 0.2;
+        cam.y += (y - cam.y) * 0.3;
         cam.y = Math.max(cam.y, sea.height(x, z, t) + 1.6);
         pos.set(x, cam.y, z);
         const [bx, bz] = boatAt(t);
