@@ -38,7 +38,7 @@ export function createOcean(atmo, opts) {
       uDetail: { value: detail },
       uFacetLift: { value: facetLift },
       uReflectivity: { value: reflectivity },
-      uFoam: { value: foam },
+      uCrestFoam: { value: foam },
     },
     vertexShader: /* glsl */ `
       uniform float uTime;
@@ -95,7 +95,7 @@ export function createOcean(atmo, opts) {
       uniform float uDetail;
       uniform float uFacetLift;
       uniform float uReflectivity;
-      uniform float uFoam;
+      uniform float uCrestFoam;
       varying vec3 vWorld;
       varying vec3 vNormalW;
       varying vec3 vViewPos;
@@ -160,7 +160,7 @@ export function createOcean(atmo, opts) {
           float lace = 1.0 - smoothstep(0.012, 0.05 + far * 0.3, web);
           float where = smoothstep(0.55, 1.35, vCrest + (dsNoise(fp * 0.045) - 0.5) * 1.5);
           vec3 lit = atmoBase(vec3(0.0, 1.0, 0.0)) * 0.55 + uSunColor * (0.16 + 0.35 * back);
-          col = mix(col, lit, lace * where * uFoam * (1.0 - smoothstep(0.35, 1.6, far)));
+          col = mix(col, lit, lace * where * uCrestFoam * (1.0 - smoothstep(0.35, 1.6, far)));
         }
         #endif
         col = atmoFog(col, vViewPos);
