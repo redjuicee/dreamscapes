@@ -12,28 +12,35 @@ import { clamp, fbm2, lin, mix3, ridged2, smoothstep, sunDirection } from '../ut
 // gold-green overhead, blue-green all round, near black below.
 
 const SURF = 24; // the sea surface, metres above the mean floor
+// per-frond colour casts: olive, amber, brown-gold, plain
+const HUES = [
+  [0.82, 1.0, 0.62],
+  [1.2, 0.92, 0.5],
+  [1.05, 0.78, 0.55],
+  [1.0, 1.0, 1.0],
+];
 
 const MOODS = {
   noon: {
-    zenith: ['#c8e6a0', 1.0],
-    horizon: '#1f6656',
+    zenith: ['#d8eca0', 1.15],
+    horizon: '#17585a',
     ground: '#071c18',
-    fogTint: ['#2b7260', 0.35],
+    fogTint: ['#21665e', 0.35],
     fog: 0.025,
     sun: ['#fff1c4', 1.5],
     elev: 72,
     window: ['#e8f4c8', 1.15],
     deep: ['#2a6a4e', 0.5],
     amb: ['#5f9a6e', 0.55],
-    shafts: 1.0,
+    shafts: 1.5,
     shaftTint: '#fff0b0',
     snow: 700,
     kelp: ['#4a3c18', '#7c6a26', '#a89038'],
     glow: ['#ffd968', 1.0],
     exposure: 1.0,
     bloom: [0.4, 0.6, 1.15],
-    godRays: { strength: 0.45, threshold: 1.6, tint: '#f6ffc8' },
-    grade: { contrast: 1.12, saturation: 1.18, lift: '#020c08', gain: '#fffbea' },
+    godRays: { strength: 0.7, threshold: 1.3, tint: '#f6ffc8' },
+    grade: { contrast: 1.2, saturation: 1.2, lift: '#020c08', gain: '#fffbea' },
   },
   overcast: {
     zenith: ['#b4d8b0', 0.95],
@@ -78,20 +85,23 @@ const MOODS = {
     grade: { contrast: 1.12, saturation: 1.2, lift: '#0a0610', gain: '#fff2e4' },
   },
   night: {
-    zenith: ['#3a6aa0', 0.45],
+    zenith: ['#3e74b0', 0.55],
     horizon: '#05182c',
     ground: '#01060c',
     fogTint: ['#082036', 0.5],
     fog: 0.04,
     sun: ['#b4ccff', 0.5],
     elev: 62,
-    window: ['#5a86c0', 0.7],
+    window: ['#6a9ad8', 0.95],
     deep: ['#0a2236', 0.4],
     amb: ['#2a4a70', 0.4],
-    shafts: 0.3,
+    shafts: 0.8,
+    pitch: 0.36,
+    jellies: 12,
+    sparks: 260,
     shaftTint: '#9cc0ff',
     snow: 500,
-    plankton: 1500,
+    plankton: 3200,
     kelp: ['#2e3020', '#4a4a2c', '#5e6036'],
     glow: ['#7aa8ff', 0.5],
     exposure: 1.2,
@@ -244,9 +254,12 @@ function kelpClump(rng, { fronds, spacing, segs, colors }) {
         tri(a, d, c, d0, d0, d1, scol, scol, scol, 0, 0, 0);
       }
     }
-    // bladders and blades
+    // bladders and blades; each frond has its own cast (olive, amber or brown-gold) and blade size
     let az = rng.range(0, Math.PI * 2);
     const tint = rng.range(0.85, 1.15);
+    const cast = HUES[Math.floor(rng.next() * HUES.length)];
+    const wide = rng.range(0.7, 1.35);
+    const fcol = (c) => [c[0] * cast[0], c[1] * cast[1], c[2] * cast[2]];
     for (let y = rng.range(0.8, 1.6); y < H - 0.3; y += spacing * rng.range(0.7, 1.3) * (y > SURF - 3 && y < SURF + 8 ? 0.7 : 1)) {
       az += Math.PI * rng.range(0.55, 1.45); // roughly alternate sides, slowly spiralling
       const c = centre(y);
@@ -264,7 +277,7 @@ function kelpClump(rng, { fronds, spacing, segs, colors }) {
           const d = add(s1.map((x) => x * Math.cos(a)), s2, Math.sin(a));
           return [add(b, d, 0.065), d];
         });
-        const col = mix3(cMid, cTip, 0.7).map((k) => k * 1.15 * tint);
+        const col = fcol(mix3(cMid, cTip, 0.7)).map((k) => k * 1.15 * tint);
         const down = up.map((x) => -x);
         for (let k = 0; k < 3; k++) {
           const [p0, n0] = ring[k];
@@ -275,8 +288,9 @@ function kelpClump(rng, { fronds, spacing, segs, colors }) {
       }
       // blade: a wrinkled, wavy ribbon that rises up and out from the bladder, then curls over;
       // widest a third of the way along, ruffled along both edges
-      const L = rng.range(1.2, 2.2) * (y > SURF - 2 ? 1.2 : 1);
-      const W = rng.range(0.2, 0.3);
+      const L = rng.range(1.1, 2.4) * (y > SURF - 2 ? 1.2 : 1) * (0.85 + 0.15 * wide);
+      const W = rng.range(0.13, 0.3) * wide;
+      const bt = rng.range(0.88, 1.12);
       const elev = rng.range(0.95, 1.4);
       const curl = rng.range(-0.4, 0.4);
       const wav = rng.range(0, 6.28);
@@ -295,7 +309,7 @@ function kelpClump(rng, { fronds, spacing, segs, colors }) {
         p[1] -= 0.3 * L * s * s * (1 - elev * 0.4);
         const w = W * smoothstep(0, 0.22, s) * (1 - Math.pow(s, 2.2) * 0.8) + 0.01;
         const ruff = Math.sin(s * L * 9 + az * 3) * 0.07 * smoothstep(0.05, 0.3, s);
-        const col = (s < 0.5 ? mix3(cStipe, cMid, s * 2) : mix3(cMid, cTip, (s - 0.5) * 2)).map((k) => k * tint);
+        const col = fcol(s < 0.5 ? mix3(cStipe, cMid, s * 2) : mix3(cMid, cTip, (s - 0.5) * 2)).map((k) => k * tint * bt);
         rows.push({ left: add(add(p, e, -w), nb, ruff), mid: add(p, nb, 0.02), right: add(add(p, e, w), nb, ruff * 0.7), col, s });
       }
       for (let j = 0; j < segs; j++) {
@@ -409,6 +423,146 @@ function kelpMaterial(atmo, u) {
 }
 
 // ---------------------------------------------------------------------------------------------
+// The far forest: flat cards that turn about their own upright axis to face you, each painting two
+// or three kelp stalks with blades in the fragment shader. Hundreds of them cost a few thousand
+// triangles and fill the water with layer on layer of stalks fading into the distance.
+
+function createKelpCards(atmo, list, u) {
+  const quad = new THREE.PlaneGeometry(1, 1);
+  quad.translate(0, 0.5, 0);
+  const g = new THREE.InstancedBufferGeometry();
+  g.index = quad.index;
+  g.setAttribute('position', quad.attributes.position);
+  g.setAttribute('uv', quad.attributes.uv);
+  const a0 = new Float32Array(list.length * 4);
+  const a1 = new Float32Array(list.length * 4);
+  list.forEach((c, i) => {
+    a0.set([c.x, c.y, c.z, c.h], i * 4);
+    a1.set([c.w, c.seed, c.tone, c.hue], i * 4);
+  });
+  g.setAttribute('aCard', new THREE.InstancedBufferAttribute(a0, 4));
+  g.setAttribute('aInfo', new THREE.InstancedBufferAttribute(a1, 4));
+  g.instanceCount = list.length;
+  const material = new THREE.ShaderMaterial({
+    name: 'KelpCards',
+    uniforms: { ...atmo.uniforms, ...u },
+    vertexShader: /* glsl */ `
+      attribute vec4 aCard;
+      attribute vec4 aInfo;
+      uniform float uTime;
+      uniform float uSurf;
+      uniform vec2 uSurge;
+      varying vec2 vXY;
+      varying vec4 vInfo;
+      varying vec3 vViewPos;
+      varying vec3 vWorld;
+      varying float vH;
+      void main() {
+        vec3 base = aCard.xyz;
+        float H = aCard.w;
+        vec3 toCam = cameraPosition - base;
+        vec2 f = normalize(toCam.xz + vec2(1e-4, 0.0));
+        vec3 right = vec3(-f.y, 0.0, f.x);
+        float y = position.y * H;
+        vec3 w = base + right * position.x * aInfo.x + vec3(0.0, y, 0.0);
+        float ph = dot(base.xz, vec2(0.043, 0.031)) * 6.0;
+        float bend = clamp(y / 22.0, 0.0, 1.3);
+        bend = bend * bend * (1.6 - 0.6 * bend);
+        vec2 across = vec2(-uSurge.y, uSurge.x);
+        float s1 = sin(uTime * 0.33 + ph - y * 0.07) * 0.75 + sin(uTime * 0.19 + ph * 1.7 + 2.0 - y * 0.045) * 0.25;
+        float s2 = sin(uTime * 0.23 + ph * 2.3 - y * 0.05);
+        w.xz += (uSurge * s1 * 1.6 + across * s2 * 0.55) * bend;
+        vXY = vec2(position.x * aInfo.x, y);
+        vInfo = aInfo;
+        vH = H;
+        vWorld = w;
+        vec4 mv = viewMatrix * vec4(w, 1.0);
+        vViewPos = mv.xyz;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader:
+      NOISE_GLSL +
+      ATMO_GLSL +
+      WATER_FOG_GLSL +
+      /* glsl */ `
+      uniform vec3 uLight;
+      uniform vec3 uAmb;
+      uniform vec3 uGlow;
+      uniform vec3 uKelpA;
+      uniform vec3 uKelpB;
+      uniform float uSurf;
+      varying vec2 vXY;
+      varying vec4 vInfo;
+      varying vec3 vViewPos;
+      varying vec3 vWorld;
+      varying float vH;
+      vec2 uPix;
+      float h11(float x) { return fract(sin(x * 127.1) * 43758.5453); }
+      // one blade sprouting from a stalk at local height 0, rising out to one side
+      float blade(float dx, float dy, float L) {
+        float t = dx / L;
+        if (t <= 0.0 || t >= 1.0) return 0.0;
+        float cy = t * L * 0.55 + 0.05 * sin(t * 6.0);
+        float th = 0.17 * sin(3.14159 * pow(t, 0.6)) + 0.012;
+        float d = abs(dy - cy) - max(th, uPix.y * 0.5);
+        return 1.0 - smoothstep(-uPix.y, uPix.y, d);
+      }
+      void main() {
+        float X = vXY.x;
+        float Y = vXY.y;
+        // never thinner than about a pixel, so the far stalks read as lines, not dots
+        uPix = vec2(fwidth(X), fwidth(Y)) * 0.75;
+        float seed = vInfo.y;
+        float hit = 0.0;
+        float tip = 0.0;
+        for (int k = 0; k < 3; k++) {
+          float sk = seed + float(k) * 7.31;
+          float xk = (h11(sk) - 0.5) * vInfo.x * 0.55 + 0.25 * sin(Y * 0.18 + sk * 3.0);
+          float top = vH * (0.45 + 0.55 * step(0.25, h11(sk + 1.7)));
+          if (Y > top) continue;
+          float dx = X - xk;
+          hit = max(hit, 1.0 - smoothstep(-uPix.x, uPix.x, abs(dx) - max(0.05, uPix.x * 0.5)));
+          float sp = 1.1 + 0.4 * h11(sk + 3.3);
+          float cell = floor(Y / sp + sk);
+          for (int j = 0; j < 2; j++) {
+            float c = cell - float(j);
+            float side = mod(c, 2.0) * 2.0 - 1.0;
+            float yl = Y - (c - sk) * sp;
+            float L = 1.0 + 1.0 * h11(c * 1.13 + sk);
+            float b = blade(dx * side, yl, L) * smoothstep(-0.05, 0.05, yl);
+            hit = max(hit, b);
+            tip = max(tip, b * clamp(dx * side / L, 0.0, 1.0));
+          }
+        }
+        // the canopy: fronds lying along the underside of the surface
+        float over = Y - (vH - 1.2);
+        if (over > 0.0) {
+          float e = X / (vInfo.x * 0.5);
+          for (int k = 0; k < 2; k++) {
+            float yy = vH - 0.35 - float(k) * 0.45 + 0.25 * sin(X * 1.7 + seed * 3.0 + float(k) * 2.0);
+            float d = abs(Y - yy) - 0.07 - uPix.y * 0.5;
+            hit = max(hit, (1.0 - smoothstep(-uPix.y, uPix.y, d)) * (1.0 - smoothstep(0.6, 0.95, abs(e))));
+          }
+        }
+        if (hit < 0.03) discard;
+        vec3 kelp = mix(uKelpA, uKelpB, vInfo.w) * vInfo.z;
+        float depth = max(uSurf - vWorld.y, 0.0);
+        float att = exp(-depth * 0.045);
+        vec3 V = normalize(cameraPosition - vWorld);
+        float through = pow(max(dot(-V, uLight), 0.0), 2.0);
+        vec3 col = kelp * (uAmb * (0.55 + 0.25 * tip) + uSunColor * att * 0.35) + uGlow * kelp * through * att * (1.2 + 1.6 * tip);
+        gl_FragColor = vec4(waterFog(max(col, 0.0), vViewPos), hit);
+      }`,
+    side: THREE.DoubleSide,
+    transparent: true,
+  });
+  const mesh = new THREE.Mesh(g, material);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 1;
+  return mesh;
+}
+
+// ---------------------------------------------------------------------------------------------
 // The underside of the sea surface. Inside Snell's window (about 49 degrees round straight up)
 // you see the sky through rippling water; outside it the surface mirrors the dim water below.
 
@@ -455,6 +609,12 @@ function createSurface(atmo, windowCol, deepCol, moon) {
         float centre = smoothstep(edge, 1.0, rd.y);
         vec3 sky = uWindow * (0.7 + 0.45 * h) * (0.75 + 0.35 * centre);
         sky += uSunColor * (pow(sd, 14.0) * 1.2 + pow(sd, 160.0) * mix(6.0, 2.0, uMoonish)) * (0.7 + 0.6 * h);
+        // at night the moon itself, broken up by the ripples into a wobbling disc with a halo
+        if (uMoonish > 0.5) {
+          vec3 rr = normalize(rd + vec3(n2 - 0.5, 0.0, n3 - 0.5) * 0.03);
+          float md = dot(rr, sunU);
+          sky += uSunColor * (smoothstep(0.9988, 0.9993, md) * 5.0 + pow(max(md, 0.0), 40.0) * 0.9 + pow(max(md, 0.0), 6.0) * 0.25);
+        }
         vec3 col = mix(uDeep * (0.6 + 0.6 * h), sky, inWindow) + uSunColor * seam * mix(0.025, 0.45, inWindow);
         // a bright ring right at the window's rim
         float rim = (rd.y - edge) * 22.0;
@@ -593,7 +753,7 @@ function urchinGeometry(rng, light, colors) {
   core.scale(1, 0.7, 1);
   core.deleteAttribute('uv');
   parts.push(paint(core, () => lin(colors[0], 0.8)));
-  const n = 30;
+  const n = 22;
   for (let i = 0; i < n; i++) {
     // spines spread evenly over the upper dome
     const y = 1 - (i / (n - 1)) * 1.15;
@@ -633,6 +793,46 @@ function starfishGeometry(light, colors) {
   g.computeVertexNormals();
   paint(g, (x, y, z) => mix3(lin(colors[0]), lin(colors[1]), smoothstep(0.1, 0.45, Math.hypot(x, z))));
   return bakeLight(g, light, { translucency: 0.1 });
+}
+
+// A sea anemone: a short column with a crown of plump tentacles curling up and out.
+function anemoneGeometry(rng, light, [colBase, colTip]) {
+  const parts = [];
+  const col = new THREE.CylinderGeometry(0.32, 0.4, 0.5, 9, 1, true);
+  col.translate(0, 0.25, 0);
+  const disc = new THREE.CircleGeometry(0.33, 9);
+  disc.rotateX(-Math.PI / 2);
+  disc.translate(0, 0.5, 0);
+  for (const g of [col, disc]) {
+    const o = g.toNonIndexed();
+    g.dispose();
+    o.deleteAttribute('uv');
+    parts.push(paint(o, () => lin(colBase, 0.8)));
+  }
+  const n = 22;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + rng.range(-0.1, 0.1);
+    const r = i % 2 ? 0.28 : 0.18;
+    const len = rng.range(0.35, 0.55);
+    const cone = new THREE.ConeGeometry(0.05, len, 3, 2, true);
+    cone.translate(0, len / 2, 0);
+    const pos = cone.attributes.position;
+    for (let v = 0; v < pos.count; v++) {
+      const t = pos.getY(v) / len;
+      pos.setZ(v, pos.getZ(v) + t * t * 0.25); // curl outwards
+    }
+    cone.rotateX(0.5 + (i % 2) * 0.35);
+    cone.rotateY(-a + Math.PI / 2);
+    cone.translate(Math.cos(a) * r, 0.48, Math.sin(a) * r);
+    const o = cone.toNonIndexed();
+    cone.dispose();
+    o.deleteAttribute('uv');
+    parts.push(paint(o, (x, y) => mix3(lin(colBase), lin(colTip, 1.3), smoothstep(0.5, 0.85, y))));
+  }
+  const g = mergeGeometries(parts);
+  parts.forEach((p) => p.dispose());
+  g.computeVertexNormals();
+  return bakeLight(g, light, { translucency: 0.5 });
 }
 
 // A tuft of algae blades from one foot.
@@ -697,6 +897,138 @@ function otterGeometry(fur) {
   parts.forEach((p) => p.dispose());
   paint(g, (x, y) => mix3(lin(fur), lin(fur, 1.8), smoothstep(0.05, 0.25, y)));
   return g;
+}
+
+// A glowing jelly, about a metre tall: a pulsing bell with a scalloped rim, four frilly oral arms
+// and long trailing tentacles. aPart: 0 bell, 1 arm or tentacle; aAlong: 0 at the bell, 1 at the tip.
+function jellyGeometry() {
+  const P = [];
+  const part = [];
+  const along = [];
+  const push = (p, k, a) => {
+    P.push(...p);
+    part.push(k);
+    along.push(a);
+  };
+  const segU = 14;
+  const segV = 6;
+  const bell = (u, v) => {
+    const a = (u / segU) * Math.PI * 2;
+    const t = v / segV; // 0 top, 1 rim
+    const r = 0.5 * Math.sin(t * Math.PI * 0.55) * (1 + 0.06 * Math.sin(a * 8) * t);
+    const y = 0.42 * Math.cos(t * Math.PI * 0.55) - 0.05 * t;
+    return [Math.cos(a) * r, y, Math.sin(a) * r];
+  };
+  for (let v = 0; v < segV; v++)
+    for (let u = 0; u < segU; u++) {
+      const a = bell(u, v);
+      const b = bell(u + 1, v);
+      const c = bell(u + 1, v + 1);
+      const d = bell(u, v + 1);
+      const ta = v / segV;
+      const tb = (v + 1) / segV;
+      push(a, 0, ta), push(c, 0, tb), push(b, 0, ta);
+      push(a, 0, ta), push(d, 0, tb), push(c, 0, tb);
+    }
+  // ribbons hanging below the bell: [count, radius, length, width]
+  const ribbons = [
+    [4, 0.08, 1.1, 0.09],
+    [10, 0.45, 2.2, 0.02],
+  ];
+  for (const [count, rad, len, wid] of ribbons) {
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + 0.3;
+      const x0 = Math.cos(a) * rad;
+      const z0 = Math.sin(a) * rad;
+      const ex = -Math.sin(a) * wid;
+      const ez = Math.cos(a) * wid;
+      const n = 8;
+      for (let j = 0; j < n; j++) {
+        const t0 = j / n;
+        const t1 = (j + 1) / n;
+        const y0 = -0.05 - t0 * len;
+        const y1 = -0.05 - t1 * len;
+        const w0 = 1 - t0 * 0.7;
+        const w1 = 1 - t1 * 0.7;
+        const A = [x0 - ex * w0, y0, z0 - ez * w0];
+        const B = [x0 + ex * w0, y0, z0 + ez * w0];
+        const C = [x0 + ex * w1, y1, z0 + ez * w1];
+        const D = [x0 - ex * w1, y1, z0 - ez * w1];
+        push(A, 1, t0), push(B, 1, t0), push(C, 1, t1);
+        push(A, 1, t0), push(C, 1, t1), push(D, 1, t1);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute('aPart', new THREE.Float32BufferAttribute(part, 1));
+  g.setAttribute('aAlong', new THREE.Float32BufferAttribute(along, 1));
+  return g;
+}
+
+function jellyMaterial(atmo, colorA, colorB) {
+  return new THREE.ShaderMaterial({
+    name: 'KelpJelly',
+    uniforms: { uTime: atmo.uniforms.uTime, uFogDensity: atmo.uniforms.uFogDensity, uA: { value: colorA }, uB: { value: colorB } },
+    vertexShader: /* glsl */ `
+      attribute float aPart;
+      attribute float aAlong;
+      uniform float uTime;
+      varying float vPart;
+      varying float vAlong;
+      varying float vRim;
+      varying float vDist;
+      varying float vPulse;
+      void main() {
+        vec3 base = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+        float ph = fract(dot(base, vec3(0.137, 0.271, 0.191))) * 6.283;
+        float pulse = 0.5 + 0.5 * sin(uTime * 1.3 + ph);
+        vec3 p = position;
+        if (aPart < 0.5) {
+          // the bell squeezes in at the rim and stretches up, then relaxes
+          float k = aAlong * aAlong;
+          p.xz *= 1.0 - 0.18 * pulse * k;
+          p.y += 0.06 * pulse * (1.0 - aAlong);
+        } else {
+          float lag = aAlong * 2.2;
+          p.x += sin(uTime * 0.9 + ph - lag) * 0.18 * aAlong + sin(uTime * 1.7 + ph * 2.0 - lag * 2.0) * 0.05 * aAlong;
+          p.z += cos(uTime * 0.7 + ph - lag) * 0.18 * aAlong;
+          p.xz *= 1.0 - 0.15 * pulse * (1.0 - aAlong);
+        }
+        vec4 mv = modelViewMatrix * instanceMatrix * vec4(p, 1.0);
+        vec3 nrm = normalize(mat3(modelViewMatrix) * mat3(instanceMatrix) * vec3(position.x, position.y * 0.4, position.z));
+        vRim = 1.0 - abs(dot(nrm, normalize(-mv.xyz)));
+        vPart = aPart;
+        vAlong = aAlong;
+        vDist = length(mv.xyz);
+        vPulse = pulse;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uA;
+      uniform vec3 uB;
+      uniform float uFogDensity;
+      varying float vPart;
+      varying float vAlong;
+      varying float vRim;
+      varying float vDist;
+      varying float vPulse;
+      void main() {
+        float fade = exp(-vDist * uFogDensity * 0.7);
+        vec3 col;
+        if (vPart < 0.5) {
+          float rim = pow(clamp(vRim, 0.0, 1.0), 2.0);
+          col = mix(uA, uB, vAlong) * (0.25 + 1.4 * rim + 0.5 * smoothstep(0.75, 1.0, vAlong)) * (0.8 + 0.4 * vPulse);
+        } else {
+          col = mix(uB, uA, vAlong) * (1.0 - vAlong * 0.85) * 0.7;
+        }
+        gl_FragColor = vec4(col * fade, 1.0);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -767,7 +1099,7 @@ export default {
     const height = (x, z) => {
       const ridge = Math.pow(ridged2(noise, x / 26 + ox, z / 26, 4), 1.6) * 3.2;
       const roll = fbm2(noise, x / 70 + ox, z / 70, 3) * 2.2;
-      const lump = fbm2(noise, x / 7, z / 7 + ox, 3) * 0.45;
+      const lump = fbm2(noise, x / 7, z / 7 + ox, 3) * 0.6 + Math.pow(ridged2(noise, x / 3.5 - ox, z / 3.5, 2), 2) * 0.5;
       const d = pathDist(x, z);
       return ridge + roll + lump - 1.5 - 1.2 * (1 - smoothstep(2, 9, d));
     };
@@ -775,19 +1107,19 @@ export default {
     const terrain = buildTerrain({
       atmo,
       size: 170,
-      segments: coarse ? 120 : 150,
+      segments: coarse ? 110 : 132,
       height,
       albedo: (x, z, h, nx, ny) => {
-        const sandy = smoothstep(0.1, -0.5, h + noise.noise(x / 9, z / 9 + ox) * 0.6);
+        const sandy = smoothstep(0.1, 0.55, noise.noise(x / 13 + ox, z / 13) * 0.6 + noise.noise(x / 4, z / 4 - ox) * 0.25 - h * 0.15);
         const g = noise.noise(x / 3.1 + ox, z / 3.1) * 0.5 + 0.5;
-        let c = mix3([0.16, 0.14, 0.12], [0.3, 0.26, 0.2], g);
+        let c = mix3([0.07, 0.065, 0.06], [0.3, 0.26, 0.2], g * g);
         // pink crusts of coralline algae and olive turf on the rock
-        c = mix3(c, [0.5, 0.2, 0.26], smoothstep(0.55, 0.8, noise.noise(x / 2.3, z / 2.3 + ox * 2) * 0.5 + 0.5) * 0.7);
+        c = mix3(c, [0.6, 0.18, 0.28], smoothstep(0.5, 0.75, noise.noise(x / 2.3, z / 2.3 + ox * 2) * 0.5 + 0.5) * 0.85);
         c = mix3(c, [0.2, 0.24, 0.1], smoothstep(0.3, 0.9, ny) * smoothstep(0.45, 0.75, noise.noise(x / 5, z / 5 - ox) * 0.5 + 0.5) * 0.7);
-        return mix3(c, [0.34, 0.31, 0.24], sandy * 0.8);
+        return mix3(c, [0.25, 0.23, 0.18], sandy * 0.75).map((k) => k * 0.3);
       },
       sunDir: lightDir,
-      sun: light.sun,
+      sun: lin(M.sun[0], M.sun[1] * 0.45),
       sky: light.sky,
       ground: light.ground,
       shadowSoftness: 5,
@@ -814,7 +1146,7 @@ export default {
       kelpClump(rng, { fronds: 2, spacing: 1.2, segs: 2, colors: M.kelp }), // for the far ones
     ];
     const spots = [];
-    for (let tries = 0; tries < 4000 && spots.length < 104; tries++) {
+    for (let tries = 0; tries < 4000 && spots.length < 96; tries++) {
       const x = rng.range(-80, 80);
       const z = rng.range(-72, 72);
       const d = pathDist(x, z);
@@ -850,6 +1182,36 @@ export default {
       });
     }
 
+    // ---- the far forest, layer on layer of painted stalks fading into the water
+    {
+      const cards = [];
+      const want = coarse ? 260 : 420;
+      for (let tries = 0; tries < 9000 && cards.length < want; tries++) {
+        const x = rng.range(-120, 120);
+        const z = rng.range(-110, 110);
+        const d = pathDist(x, z);
+        if (d < 11) continue;
+        if (rng.next() > 0.35 + 0.65 * smoothstep(10, 30, d)) continue;
+        if (spots.some((s) => (s[0] - x) ** 2 + (s[1] - z) ** 2 < 9)) continue;
+        if (cards.some((c) => (c.x - x) ** 2 + (c.z - z) ** 2 < 6)) continue;
+        const y = height(x, z) - 0.2;
+        cards.push({ x, y, z, h: SURF - 0.3 - y, w: rng.range(2.6, 4.6), seed: rng.range(0, 100), tone: rng.range(0.75, 1.15), hue: rng.next() });
+      }
+      const kc = M.kelp.map((h) => lin(h));
+      const mid = mix3(kc[0], kc[1], 0.6).map((k) => k * 0.85);
+      scene.add(
+        createKelpCards(atmo, cards, {
+          uSurf: { value: SURF },
+          uSurge: { value: surge },
+          uLight: { value: lightDir },
+          uAmb: kelpMat.uniforms.uAmb,
+          uGlow: kelpMat.uniforms.uGlow,
+          uKelpA: { value: new THREE.Color(mid[0] * HUES[0][0], mid[1] * HUES[0][1], mid[2] * HUES[0][2]) },
+          uKelpB: { value: new THREE.Color(mid[0] * HUES[1][0], mid[1] * HUES[1][1], mid[2] * HUES[1][2]) },
+        }),
+      );
+    }
+
     // ---- the floor's own life: boulders, algae tufts, urchins, starfish
     const area = [-70, 70, -62, 62];
     const lit = (key) => waterLit(withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo), { caustic: 0.7, key });
@@ -857,10 +1219,10 @@ export default {
     add({
       geometry: boulder({ rng, noise, light, stone: lin('#7a6e60'), stoneDark: lin('#3a3530'), moss: lin('#8a3a4a'), mossFrom: 0.45, detail: 2, squash: 0.65, rough: 0.22, cuts: 5 }),
       material: lit('rock'),
-      count: 110,
+      count: 150,
       accept: (x, z) => {
         const d = pathDist(x, z);
-        return d > 3.2 && d < 40;
+        return d > 2.6 && d < 26;
       },
       minScale: 1.2,
       maxScale: 3.4,
@@ -871,8 +1233,8 @@ export default {
       add({
         geometry: tuftGeometry(rng, light, { blades: 7, width: 0.1, height: [0.4, 0.9], lean: [-0.3, 0.4], colors: cols, segments: 3 }),
         material: swaying(0.18, 0.7, `kelp-tuft${i}`),
-        count: 260,
-        accept: (x, z) => pathDist(x, z) < 24 && noise.noise(x / 6 + i * 20, z / 6 + ox) > -0.1,
+        count: 200,
+        accept: (x, z) => pathDist(x, z) < 22 && noise.noise(x / 6 + i * 20, z / 6 + ox) > -0.1,
         minScale: 0.7,
         maxScale: 1.8,
         tilt: 0.2,
@@ -881,10 +1243,10 @@ export default {
     add({
       geometry: urchinGeometry(rng, light, ['#2a1030', '#8a4aa0']),
       material: lit('urchin'),
-      count: 170,
-      accept: (x, z) => pathDist(x, z) < 20 && noise.noise(x / 4 + 70, z / 4 + ox) > 0.05,
-      minScale: 0.14,
-      maxScale: 0.26,
+      count: 200,
+      accept: (x, z) => pathDist(x, z) < 16 && noise.noise(x / 4 + 70, z / 4 + ox) > -0.1,
+      minScale: 0.22,
+      maxScale: 0.4,
       sink: 0.2,
       tilt: 0.3,
     });
@@ -892,13 +1254,26 @@ export default {
       add({
         geometry: starfishGeometry(light, cols),
         material: lit(`star${i}`),
-        count: 70,
-        accept: (x, z) => pathDist(x, z) < 16 && terrain.normalAt(x, z)[1] > 0.6,
-        minScale: 0.18,
-        maxScale: 0.32,
+        count: 80,
+        accept: (x, z) => pathDist(x, z) < 14 && terrain.normalAt(x, z)[1] > 0.6,
+        minScale: 0.25,
+        maxScale: 0.42,
         sink: 0.0,
         tilt: 0.35,
         aspect: [1, 1],
+      }),
+    );
+
+    [['#c03a5a', '#ffb0c8'], ['#d0702a', '#ffd090'], ['#b8b0a0', '#fff4e8']].forEach((cols, i) =>
+      add({
+        geometry: anemoneGeometry(rng, light, cols),
+        material: swaying(0.06, 0.9, `anemone${i}`),
+        count: 45,
+        accept: (x, z) => pathDist(x, z) < 12 && noise.noise(x / 5 - i * 30, z / 5 + ox) > 0.2,
+        minScale: 0.25,
+        maxScale: 0.45,
+        sink: 0.05,
+        tilt: 0.25,
       }),
     );
 
@@ -1055,6 +1430,40 @@ export default {
       scene.add(otter);
     }
 
+    // ---- at night, a few jellies drifting up through the forest, glowing as they pulse
+    if (M.jellies) {
+      const count = M.jellies;
+      const mesh = new THREE.InstancedMesh(jellyGeometry(), jellyMaterial(atmo, new THREE.Color(...lin('#7ad8ff', 1.4)), new THREE.Color(...lin('#c890ff', 1.6))), count);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 6;
+      const list = [];
+      for (let i = 0; i < count; i++) list.push({ ahead: rng.range(0.06, 0.5), side: rng.range(-7, 7), h: rng.range(2, 18), s: rng.range(0.5, 1.1), ph: rng.range(0, 6.28), rise: rng.range(0.03, 0.08) });
+      const m = new THREE.Matrix4();
+      const q = new THREE.Quaternion();
+      const e = new THREE.Euler();
+      const p = new THREE.Vector3();
+      const sc = new THREE.Vector3();
+      addUpdater((t) => {
+        list.forEach((j, i) => {
+          const a = camA0 + j.ahead + t * speed * 0.6;
+          const [px, pz] = pathAt(a);
+          const [tx, tz] = tangentAt(a);
+          const side = j.side + 1.5 * Math.sin(t * 0.05 + j.ph);
+          const fl = terrain.heightAt(px, pz);
+          const y = fl + 2 + ((j.h + t * j.rise) % 20);
+          p.set(px - tz * side, Math.min(y, SURF - 2), pz + tx * side);
+          e.set(Math.sin(t * 0.3 + j.ph) * 0.15, j.ph, Math.cos(t * 0.27 + j.ph) * 0.15);
+          q.setFromEuler(e);
+          const fadeIn = smoothstep(0, 1.5, (j.h + t * j.rise) % 20) * (1 - smoothstep(17, 20, (j.h + t * j.rise) % 20));
+          sc.setScalar(j.s * Math.max(fadeIn, 0.001));
+          m.compose(p, q, sc);
+          mesh.setMatrixAt(i, m);
+        });
+        mesh.instanceMatrix.needsUpdate = true;
+      });
+      scene.add(mesh);
+    }
+
     // ---- drifting specks, and at night living sparks of plankton
     const snow = createParticles({
       rng,
@@ -1084,6 +1493,22 @@ export default {
       scene.add(glow.object);
       addUpdater(glow.update);
     }
+    if (M.sparks) {
+      // a few big soft glows close by, out of focus
+      const big = createParticles({
+        rng,
+        count: M.sparks,
+        box: [26, 16, 26],
+        color: ['#60ffd8', 1.4],
+        size: 0.22,
+        velocity: [surge.x * 0.08, 0.03, surge.y * 0.08],
+        sway: 1.0,
+        opacity: 0.55,
+        twinkle: 1,
+      });
+      scene.add(big.object);
+      addUpdater(big.update);
+    }
 
     return {
       post: { exposure: M.exposure, bloom: M.bloom, godRays: M.godRays, vignette: 0.5, grade: M.grade },
@@ -1093,7 +1518,7 @@ export default {
         const [x, z] = pathAt(a);
         const [tx, tz] = tangentAt(a + 0.06);
         const floor = terrain.heightAt(x, z);
-        const y = Math.max(floor + 3, 7.5 + 2.5 * Math.sin(t * 0.027));
+        const y = Math.max(floor + 3, 6.5 + 2.5 * Math.sin(t * 0.027));
         pos.set(x, y, z);
         // look along the path, turning a little in and out, and up towards the light now and then
         const yaw = 0.35 * Math.sin(t * 0.019 + 1) + 0.12;
@@ -1101,7 +1526,7 @@ export default {
         const sy = Math.sin(yaw);
         const fx = tx * cy - tz * sy;
         const fz = tx * sy + tz * cy;
-        const pitch = 0.42 + 0.2 * Math.sin(t * 0.031) + 0.06 * Math.sin(t * 0.077) - narrow * 0.06;
+        const pitch = (M.pitch ?? 0.24) + 0.2 * Math.sin(t * 0.031) + 0.06 * Math.sin(t * 0.077) - narrow * 0.06;
         target.set(x + fx * 20, y + Math.tan(pitch) * 20, z + fz * 20);
       },
     };
