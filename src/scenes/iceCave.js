@@ -14,7 +14,7 @@ const PALETTES = [
   {
     // clear midday: sapphire ice, white daylight
     zenith: '#1f5cb4', horizon: '#86bdee', ground: '#9fb4c8', sun: ['#fff2da', 2.2], sunEl: 19,
-    day: ['#cdf2ff', 2.3], absorb: [1.7, 0.42, 0.19], mouth: ['#eaf6ff', 1.45], deep: ['#062a6e', 0.3],
+    day: ['#cdf2ff', 2.0], absorb: [1.7, 0.42, 0.19], mouth: ['#eaf6ff', 1.45], deep: ['#062a6e', 0.3],
     snowSun: ['#fff0d8', 1.05], snowSky: ['#7fa8e0', 0.5], stars: 0, halo: 0.05, band: 0.3,
     shaft: { strength: 0.08, threshold: 1.5, tint: '#d8ecff' },
     exposure: 0.92, grade: { contrast: 1.12, saturation: 1.1, lift: '#020a1c' },
@@ -194,8 +194,8 @@ function iceMaterial(atmo, P, shape, loose) {
             ? /* glsl */ `
         // a loose piece is lit from every side: bright through its thin edges, frosted on top
         vec3 above = iceGlow(vec3(vWorld.x, uOval.y + uOval.z, vWorld.z), 0.3);
-        col = mix(col, above, 0.25 + 0.5 * pow(1.0 - NdV, 2.0));
-        col += above * smoothstep(0.35, 0.95, N.y) * (0.25 + 0.45 * dsNoise3(vWorld * 7.0));
+        col = mix(col, above, 0.45 + 0.45 * pow(1.0 - NdV, 2.0));
+        col += above * smoothstep(0.35, 0.95, N.y) * (0.3 + 0.6 * dsNoise3(vWorld * 7.0)) + uMouthLight * smoothstep(0.5, 1.0, N.y) * 0.1;
         col *= 0.45 + 0.55 * smoothstep(-0.05, 0.45, vWorld.y);`
             : ''
         }
@@ -415,7 +415,8 @@ function wallGeometry(shape, noise, ox) {
   const n = g.attributes.normal;
   const mid = Math.floor(nv / 2) * (na + 1) + Math.floor(na / 2); // the crown of the roof
   if (n.getY(mid) > 0) for (let k = 0; k < n.array.length; k++) n.array[k] *= -1;
-  return { geometry: g, at: (i, j) => new THREE.Vector3().fromArray(pos, (i * (na + 1) + j) * 3), nv, na };
+  const down = (i, j) => -n.getY(i * (na + 1) + j);
+  return { geometry: g, down, at: (i, j) => new THREE.Vector3().fromArray(pos, (i * (na + 1) + j) * 3), nv, na };
 }
 
 function withThick(g, value) {
@@ -446,7 +447,7 @@ export default {
   title: 'Ice Cave',
   subtitle: 'Daylight sinking through a blue glacier',
   swatch: ['#8fe0ff', '#0a3a9a'],
-  seed: 1,
+  seed: 18,
 
   build({ scene, atmo, rng, noise, camera, addUpdater }) {
     const P = rng.pick(PALETTES);
@@ -504,10 +505,11 @@ export default {
     const pieces = [];
     // a fringe of icicles round the mouth, and a few clusters further in
     const hang = (i, j, len, r) => {
+      if (shell.down(i, j) < 0.62) return; // only where the roof really looks down
       const at = shell.at(i, j);
       pieces.push(withThick(icicle(rng, len, r).translate(at.x, at.y + 0.25, at.z), rng.range(-1.6, -0.6)));
     };
-    for (let k = 0; k < 46; k++) {
+    for (let k = 0; k < 64; k++) {
       const j = Math.floor(lerp(0.24, 0.76, rng.next()) * shell.na);
       const len = 0.35 + 2.3 * Math.pow(rng.next(), 2.2);
       hang(shell.nv - Math.floor(rng.next() * 3), j, len, 0.07 + len * 0.055);
@@ -515,33 +517,30 @@ export default {
     for (let c = 0; c < 5; c++) {
       const i0 = Math.floor(lerp(0.42, 0.92, rng.next()) * shell.nv);
       const j0 = Math.floor(lerp(0.28, 0.72, rng.next()) * shell.na);
-      for (let k = 0; k < 9; k++) {
+      for (let k = 0; k < 12; k++) {
         const len = 0.25 + 1.3 * Math.pow(rng.next(), 2);
         hang(clamp(i0 + Math.round(rng.range(-3, 3)), 0, shell.nv), clamp(j0 + Math.round(rng.range(-5, 5)), 0, shell.na), len, 0.05 + len * 0.055);
       }
     }
-    // blocks that have fallen from the roof and washed smooth
+    // blocks that have fallen from the roof: clear chunks with broken faces
     for (let k = 0; k < 15; k++) {
       const v = rng.range(4.5, length - 1);
-      const s = (0.25 + 0.95 * Math.pow(rng.next(), 2.4)) * smoothstep(-2, 9, v);
-      const sd = rng.sign();
-      const x = streamX(v) + sd * (shape.stream.x + rng.range(-0.4, 3.2) + s * 0.4);
-      const g = new THREE.IcosahedronGeometry(1, s > 0.7 ? 11 : 6);
+      const s = (0.25 + 0.65 * Math.pow(rng.next(), 2.4)) * smoothstep(-2, 9, v);
+      const x = streamX(v) + rng.sign() * (shape.stream.x + rng.range(-0.4, 3.2) + s * 0.4);
+      const g = new THREE.IcosahedronGeometry(1, s > 0.5 ? 14 : 9);
       const q = g.attributes.position;
-      const o = rng.range(0, 90);
+      const cuts = [];
+      for (let i = 0; i < 13; i++) cuts.push([new THREE.Vector3(rng.range(-1, 1), rng.range(-0.8, 1), rng.range(-1, 1)).normalize(), rng.range(0.62, 0.95)]);
+      const dir = new THREE.Vector3();
       for (let i = 0; i < q.count; i++) {
-        const [a, b, c] = [q.getX(i), q.getY(i), q.getZ(i)];
-        const r = 1 + noise.noise3d(a * 0.9 + o, b * 0.9, c * 0.9) * 0.38 + noise.noise3d(a * 2.2 + o, b * 2.2, c * 2.2) * 0.14 - Math.abs(noise.noise3d(a * 1.5, b * 1.5 + o, c * 1.5)) * 0.16;
-        q.setXYZ(i, a * r, b * r * 0.72, c * r);
+        dir.fromBufferAttribute(q, i).normalize();
+        let r = 1.05;
+        for (const [n, far] of cuts) r = Math.min(r, far / Math.max(dir.dot(n), 0.05));
+        q.setXYZ(i, dir.x * r, dir.y * r * 0.8, dir.z * r);
       }
       g.rotateY(rng.range(0, 6)).scale(s * rng.range(0.9, 1.5), s, s);
-      // smooth shading on a split-vertex sphere: use the direction from the middle, squashed
-      const nn = g.attributes.normal;
-      for (let i = 0; i < q.count; i++) {
-        const l = Math.hypot(q.getX(i), q.getY(i) * 1.9, q.getZ(i)) || 1;
-        nn.setXYZ(i, lerp(nn.getX(i), q.getX(i) / l, 0.45), lerp(nn.getY(i), (q.getY(i) * 1.9) / l, 0.45), lerp(nn.getZ(i), q.getZ(i) / l, 0.45));
-      }
-      pieces.push(withThick(g.translate(x, s * 0.22, -v), rng.range(-1.4, 0)));
+      g.computeVertexNormals();
+      pieces.push(withThick(g.translate(x, s * 0.12, -v), rng.range(-1.4, 0)));
     }
     const loose = mergeGeometries(pieces);
     pieces.forEach((g) => g.dispose());
