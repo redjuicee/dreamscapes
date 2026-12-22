@@ -31,7 +31,7 @@ const LITE = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coa
 const PALETTES = [
   {
     // ruby and sapphire, noon
-    sun: ['#fff0dc', 17], side: ['#ffe9cc', 7], sky: ['#fff4e6', 2.7], stone: '#c4b196', ambient: ['#8c90b8', 0.5], bounce: ['#d08a80', 0.6], haze: ['#4c4a72', 0.16], air: 0.85,
+    sun: ['#fff0dc', 17], side: ['#ffe9cc', 7], sky: ['#fff4e6', 2.35], stone: '#c4b196', ambient: ['#8c90b8', 0.5], bounce: ['#d08a80', 0.6], haze: ['#4c4a72', 0.16], air: 0.85,
     glass: { field: '#0a2ccc', petal: '#d40a1c', heart: '#ffb020', edge: '#ffe2a0', round: '#1c62f0', flower: '#e81430', band: '#ff9a18', outer: '#5a10b0', leaf: '#0c9a58' },
     pale: ['#ffe6b8', '#ffc860', '#5a86ff', '#e84050'],
     candle: 1, grade: { contrast: 1.08, saturation: 1.12, lift: '#0a0812' },
@@ -245,21 +245,21 @@ function halfBay({ top = null, span = 1 } = {}) {
   // --- the pier, a core with eight shafts round it
   const shafts = [];
   for (let i = 0; i < 8; i++) shafts.push([i % 2 ? 0.58 : 0.64, (i * Math.PI) / 4, i % 2 ? 0.17 : 0.25]);
-  m.post(PIER, -B, bundle(0.6, shafts), 56, [
+  m.post(PIER, -B, bundle(0.6, shafts), 48, [
     [0, 0.34], [0.26, 0.34], [0.32, 0.28], [0.52, 0.27], [0.6, 0.32], [0.7, 0.3], [0.78, 0.15], [0.86, 0.19], [0.93, 0.05], [0.98, 0],
-    [2.2, 0], [3.5, 0], [3.55, 0.06], [3.63, 0.07], [3.7, 0], [4.8, 0], [5.95, 0], [6.0, 0.07], [6.08, 0.07], [6.13, 0.01],
+    [3.5, 0], [3.55, 0.06], [3.63, 0.07], [3.7, 0], [5.95, 0], [6.0, 0.07], [6.08, 0.07], [6.13, 0.01],
     [6.4, 0.06], [6.62, 0.17], [6.78, 0.33], [6.8, 0.38], [7.0, 0.38], [7.04, 0.32], [SPRING, 0.32],
   ], 1);
   // --- the arch between two piers, moulded right round from the nave to the aisle
   const half = B - 0.95;
-  const roll = (a, x, r, from, to, n = 5) => Array.from({ length: n + 1 }, (_, i) => {
+  const roll = (a, x, r, from, to, n = 4) => Array.from({ length: n + 1 }, (_, i) => {
     const t = (from + ((to - from) * i) / n) * DEG;
     return [a + Math.cos(t) * r, x + Math.sin(t) * r];
   });
   const front = [[0.82, FACE], [0.8, FACE - 0.13], [0.7, FACE - 0.15], [0.62, FACE], ...roll(0.47, FACE + 0.08, 0.12, 330, 150), [0.32, FACE + 0.22], ...roll(0.2, FACE + 0.27, 0.11, 330, 150), [0.04, FACE + 0.42], [0, FACE + 0.46]];
   const profile = [...front, ...front.map(([a, x]) => [a, FACE + BACK - x]).reverse()];
   const lift = (path) => path.map(([z, y, oz, oy]) => ({ p: [0, y, z], o: [0, oy, oz], b: [1, 0, 0] }));
-  m.sweep(lift(archPath(0, half, SPRING, SPRING, 11)), profile, 3);
+  m.sweep(lift(archPath(0, half, SPRING, SPRING, 9)), profile, 3);
   const over = arched(0, half, SPRING, 0.82);
   const under = (s) => (Math.abs(s) < half + 0.82 ? over(s) : SPRING);
   const flat = (v) => () => v;
@@ -907,15 +907,16 @@ float arcade(float z, float y, float soft) {
 
 vec3 endGlass(vec2 q, float lod) {
   vec2 uv = (q - vec2(${f(END.x0)}, ${f(END.y0)})) / vec2(${f(END.w)}, ${f(END.h)});
-  vec2 k = step(vec2(0.0), uv) * step(uv, vec2(1.0));
-  return textureLod(uEnd, uv, lod).rgb * k.x * k.y;
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec3(0.0);
+  return textureLod(uEnd, uv, lod).rgb;
 }
 
 vec3 sideGlass(float z, float y, vec3 w, float lod) { // w: half width, sill, height
   float q = z - (floor(z / BAY) + 0.5) * BAY;
   vec2 uv = vec2(q / w.x * 0.5 + 0.5, (y - w.y) / w.z);
-  vec2 k = smoothstep(vec2(0.0), vec2(0.03), uv) * smoothstep(vec2(1.0), vec2(0.97), uv);
-  return z < 0.0 ? vec3(0.0) : textureLod(uSideMap, uv, lod).rgb * k.x * k.y;
+  if (z < 0.0 || any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) return vec3(0.0);
+  vec2 k = smoothstep(vec2(0.0), vec2(0.03), uv) * (1.0 - smoothstep(vec2(0.97), vec2(1.0), uv));
+  return textureLod(uSideMap, uv, lod).rgb * k.x * k.y;
 }
 const vec3 WHIGH = vec3(${f(HIGH.half)}, ${f(HIGH.sill)}, ${f(HIGH.top - HIGH.sill)});
 const vec3 WLOW = vec3(${f(LOW.half)}, ${f(LOW.sill)}, ${f(LOW.top - LOW.sill)});
@@ -999,6 +1000,7 @@ varying vec3 vP;     // in the building's own frame: the sun is always at -x
 varying vec3 vN;
 varying vec2 vI;
 varying vec4 vL;
+invariant gl_Position;  // drawn twice, and both must land on the same depth
 void main() {
   vP = position;
   vN = normal;
@@ -1073,7 +1075,7 @@ void main() {
   vec2 h2 = vec2(dsHash12(id + kind * 17.0), dsHash12(id + 41.0));
 
   vec4 g1 = textureGrad(uGrain, q * 0.31 + h2 * 0.37 * step(kind, 0.5), qx * 0.31, qy * 0.31);
-  vec4 g2 = textureGrad(uGrain, q.yx * 1.13 + 0.3, qx.yx * 1.13, qy.yx * 1.13);
+  vec4 g2 = textureLod(uGrain, q.yx * 1.13 + 0.3, log2(max(px * 578.0, 1.0)));
   vec2 slope = (g1.rg - 0.5) * 0.9 + (g2.rg - 0.5) * 0.7;
   // blocks bulge a little and lose their edges
   vec2 edge = smoothstep(vec2(0.05), vec2(0.0), fb) * sign(fract(b) - 0.5) * (1.0 - smoothstep(0.01, 0.05, px));
@@ -1084,9 +1086,9 @@ void main() {
   vec3 alb = uStone * tone * (0.72 + 0.62 * g1.b) * (0.82 + 0.3 * g2.b);
   // warm and cool blocks, damp stains, soot high up and wear at hand height
   alb *= mix(vec3(1.06, 1.0, 0.9), vec3(0.93, 1.0, 1.08), h2.y);
-  float stain = textureGrad(uGrain, q * vec2(0.07, 0.035) + 0.7, qx * 0.05, qy * 0.05).a;
+  float stain = textureLod(uGrain, q * vec2(0.07, 0.035) + 0.7, 1.0).a;
   alb *= mix(vec3(0.62, 0.6, 0.58), vec3(1.05), smoothstep(0.25, 0.62, stain));
-  alb *= 1.0 - 0.6 * seam;
+  alb *= 1.0 - 0.45 * seam;
   float ao = 1.0;
   // carved leaves on the capitals
   if (kind > 0.5 && kind < 1.5 && vP.y > 6.12 && vP.y < 6.8 && abs(vP.x) < 9.0) {
@@ -1164,7 +1166,7 @@ void main() {
 
   vec3 alb = uStone * mix(vec3(0.46, 0.44, 0.43), vec3(0.92, 0.9, 0.86), h2.x * 0.6 + g1.b * 0.5) * (0.85 + 0.25 * g2.b);
   alb *= mix(vec3(1.05, 1.0, 0.92), vec3(0.92, 1.0, 1.06), h2.y);
-  alb *= 1.0 - 0.72 * gap;
+  alb *= 1.0 - 0.58 * gap;
   float polish = 1.0;
   #ifdef RUIN
   float turf = smoothstep(0.42, 0.62, texture2D(uGrain, q * 0.06 + 0.37).a * 0.75 + 0.3 * g1.b - 0.12 * worn);
@@ -1237,7 +1239,7 @@ void main() {
   vec3 rd = vP - ro;
   float dist = max(length(rd), 1e-3);
   rd /= dist;
-  const int STEPS = 26;
+  const int STEPS = 24;
   float t0 = 1.5;
   float dt = max(dist - t0, 0.0) / float(STEPS);
   float fe = pow(max(dot(rd, uToEnd), 0.0), 3.0);
@@ -1418,8 +1420,8 @@ export default {
   id: 'rose-window',
   title: 'Rose Window',
   subtitle: 'Sun through a wall of stained glass, crossing a silent nave',
-  swatch: ['#e0263c', '#1c2f8c'],
-  seed: 1,
+  swatch: ['#e0364a', '#2a2f9c'],
+  seed: 2,
 
   build({ scene, atmo, rng, noise, renderer, camera, addUpdater }) {
     const P = rng.pick(PALETTES);
@@ -1554,24 +1556,46 @@ export default {
     add(paneGeo, shader('SideGlass', PANE_VS, GLASS_FS, { uWhich: { value: 1 }, uPane: { value: side.texture } }, { side: THREE.DoubleSide }));
 
     // --- the small picture of lit dust, drawn just before the room
+    // The big plain surfaces on their own, without mouldings and tracery.
+    const bulk = new THREE.BufferGeometry();
+    for (const k in stoneGeo.attributes) bulk.setAttribute(k, stoneGeo.attributes[k]);
+    {
+      const all = stoneGeo.index.array;
+      const kind = stoneGeo.attributes.aInfo.array;
+      const some = new Uint32Array(all.length);
+      let n = 0;
+      for (let i = 0; i < all.length; i += 3) {
+        if (kind[all[i] * 2] === 3 || kind[all[i] * 2] > 5) continue;
+        some.set(all.subarray(i, i + 3), n);
+        n += 3;
+      }
+      bulk.setIndex(new THREE.BufferAttribute(some.slice(0, n), 1));
+    }
+    // Piers hide aisles hide windows: lay down their depth first, so that most pixels are only lit once.
+    const depth = shader('NaveDepth', STONE_VS, 'void main() { gl_FragColor = vec4(0.0); }', {}, { side: facing, colorWrite: false });
+    const veil = add(bulk, depth);
     const airScene = new THREE.Scene();
     const airMat = shader('NaveAir', STONE_VS, AIR_FS, {}, { side: facing });
     const airWide = shader('NaveAirGlass', PANE_VS, AIR_FS, {}, { side: THREE.DoubleSide });
-    for (const [g, m] of [[floorGeo, airMat], [stoneGeo, airMat], [endGeo, airWide], [paneGeo, airWide]]) {
+    // behind everything, a plain shell: where the bulk has a gap, the march still has somewhere to end
+    const shell = new THREE.BoxGeometry(28.5, 24, 48).translate(0, 11.5, 23.2);
+    for (const [g, m, order] of [[bulk, depth, -3], [floorGeo, airMat, 0], [bulk, airMat, 0], [endGeo, airWide, 0], [paneGeo, airWide, 0], [shell, airWide, 1]]) {
       const mesh = new THREE.Mesh(g, m);
+      mesh.renderOrder = order;
       mesh.frustumCulled = false;
       airScene.add(mesh);
     }
+    veil.renderOrder = -3;
     floor.renderOrder = -2;
     stone.renderOrder = -1;
     const size = new THREE.Vector2();
-    floor.onBeforeRender = (r, _, cam) => {
+    veil.onBeforeRender = (r, _, cam) => {
       const into = r.getRenderTarget();
       if (into) size.set(into.width, into.height);
       else r.getDrawingBufferSize(size);
       uniforms.uRes.value.copy(size);
-      const w = Math.max(Math.ceil(size.x / 3), 1);
-      const h = Math.max(Math.ceil(size.y / 3), 1);
+      const w = Math.max(Math.ceil(size.x / 3.5), 1);
+      const h = Math.max(Math.ceil(size.y / 3.5), 1);
       if (air.width !== w || air.height !== h) air.setSize(w, h);
       const autoClear = r.autoClear;
       r.autoClear = true;
@@ -1581,8 +1605,8 @@ export default {
       r.autoClear = autoClear;
     };
     // hand everything back when the scene closes
-    floor.dispose = () => {
-      for (const x of [end, side, grain, air, airMat, airWide]) x.dispose();
+    veil.dispose = () => {
+      for (const x of [end, side, grain, air, airMat, airWide, bulk, shell]) x.dispose();
     };
 
     const scale = { value: 800 };
