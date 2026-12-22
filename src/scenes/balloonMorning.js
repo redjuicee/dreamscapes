@@ -366,7 +366,7 @@ function addRockDetail(material) {
 // Morning mist lying in the valleys: a few soft sheets one above another. Each corner of a sheet
 // knows how far above the ground it hangs, so the mist thins away where it meets rock.
 function valleyMist(atmo, P, terrain, fwd, right, levels) {
-  const N = 110;
+  const N = 84;
   const near = 60;
   const far = 2500;
   const position = [];

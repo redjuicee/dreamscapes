@@ -708,7 +708,7 @@ export default {
           for (let u = 0.18; u < 0.93; u += rng.range(0.03, 0.055)) {
             const h = rng.range(0.1, 0.24);
             const c = lin(rng.pick(['#7a2a12', '#24502a', '#d8c8a8', '#8a5a1a', '#e8e0d0', '#2a3a5a', '#a8281c'])).map((v) => v * rng.range(0.5, 1.1));
-            b.lathe(px(u), y + 0.015, zz + 0.1, [[0.036, 0], [0.036, h * 0.65], [0.013, h * 0.8], [0.013, h]], 9, c, K.glass, 1);
+            b.lathe(px(u), y + 0.015, zz + 0.1, [[0.036, 0], [0.036, h * 0.65], [0.013, h * 0.8], [0.013, h]], zz > -13 ? 8 : 5, c, K.glass, 1);
           }
         }
       }
@@ -719,7 +719,7 @@ export default {
           const h = rng.range(0.1, 0.28);
           const c = lin(rng.pick(['#7a2a12', '#24502a', '#d8c8a8', '#8a5a1a', '#e8e0d0', '#2a3a5a'])).map((v) => v * rng.range(0.5, 1.1));
           const r = rng.range(0.028, 0.045);
-          b.lathe(X(D - 0.14), y + 0.02, zz, [[r, 0], [r, h * 0.62], [r * 0.4, h * 0.78], [r * 0.4, h]], 8, c, K.glass, 1);
+          b.lathe(X(D - 0.14), y + 0.02, zz, [[r, 0], [r, h * 0.62], [r * 0.4, h * 0.78], [r * 0.4, h]], zz > -13 ? 7 : 4, c, K.glass, 1);
         }
       }
       // the cook, leaning over a pot
@@ -912,8 +912,8 @@ export default {
                 if (side > 0) b.quad(f[0], f[2], f[1], f[1], [0.02, 0.022, 0.028], K.metal);
                 else b.quad(f[0], f[1], f[2], f[2], [0.02, 0.022, 0.028], K.metal);
               }
-              for (const r of [0.2, 0.145, 0.09, 0.04]) b.rod(arc(zz + 0.1, fy, r, 0, 360, 14).map(([a, h]) => [X(-0.41), h, a]), r > 0.19 ? 0.012 : 0.005, r > 0.19 ? darkSteel : steel, K.metal, 0, 4);
-              for (let i = 0; i < 6; i++) b.rod([[X(-0.41), fy, zz + 0.1], [X(-0.41), fy + Math.sin(i * 1.047) * 0.2, zz + 0.1 + Math.cos(i * 1.047) * 0.2]], 0.005, steel, K.metal, 0, 3);
+              for (const r of zz > -16 ? [0.2, 0.145, 0.09, 0.04] : [0.2]) b.rod(arc(zz + 0.1, fy, r, 0, 360, 12).map(([a, h]) => [X(-0.41), h, a]), r > 0.19 ? 0.012 : 0.005, r > 0.19 ? darkSteel : steel, K.metal, 0, 4);
+              for (let i = 0; i < (zz > -16 ? 6 : 0); i++) b.rod([[X(-0.41), fy, zz + 0.1], [X(-0.41), fy + Math.sin(i * 1.047) * 0.2, zz + 0.1 + Math.cos(i * 1.047) * 0.2]], 0.005, steel, K.metal, 0, 3);
               for (let i = 0; i < 5; i++) b.box(X(-0.405), fy + 0.16 - i * 0.08, zz - 0.25, 0.012, 0.014, 0.2, darkSteel, K.metal);
               b.box(X(-0.2), fy - 0.28, zz, 0.42, 0.04, 0.6, darkSteel, K.metal);
               b.rod([[X(-0.1), y - hh / 2 - 0.5, zz - 0.36], [X(-0.06), y - hh / 2 - 1.6, zz - 0.4]], 0.02, lin('#a8a8a0'));
