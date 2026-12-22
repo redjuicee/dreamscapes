@@ -240,24 +240,31 @@ function shoreMesh(atmo, P, shape) {
         float slope = d > -1.0 ? (wave(b.x, d + 0.3, wob).x - w.x) / 0.3 * exp(-dist / 160.0) : 0.0;
         slope = clamp(slope, -0.9, 0.9);
         vec2 rp = p * 0.55 + uTime * vec2(0.16, 0.11);
-        vec2 rip = vec2(dsNoise(rp) - dsNoise(rp + vec2(0.4, 0.0)), dsNoise(rp + 7.0) - dsNoise(rp + vec2(7.0, 7.4)));
+        vec2 rip = vec2(0.0);
+        if (film > 0.0) rip = vec2(dsNoise(rp) - dsNoise(rp + vec2(0.4, 0.0)), dsNoise(rp + 7.0) - dsNoise(rp + vec2(7.0, 7.4)));
         vec2 rq = p * 2.3 - uTime * vec2(0.3, 0.22);
-        rip += 0.55 * fine * vec2(dsNoise(rq) - dsNoise(rq + vec2(0.4, 0.0)), dsNoise(rq + 7.0) - dsNoise(rq + vec2(7.0, 7.4)));
+        if (film * fine > 0.0) rip += 0.55 * fine * vec2(dsNoise(rq) - dsNoise(rq + vec2(0.4, 0.0)), dsNoise(rq + 7.0) - dsNoise(rq + vec2(7.0, 7.4)));
         rip *= (0.05 + 0.3 * deep) * (1.0 - 0.6 * smoothstep(60.0, 900.0, dist));
         vec3 Nw = normalize(vec3(-seaward.x * slope + rip.x, 1.0, -seaward.y * slope + rip.y));
 
         // sand: long soft ripples and grain when dry, smooth and shining when wet
-        float wet = smoothstep(-13.0, -5.0, d + (dsNoise(p * 0.3) - 0.5) * 3.0);
-        vec2 sg = vec2(dsNoise(p * 0.8) - dsNoise(p * 0.8 + vec2(0.3, 0.0)), dsNoise(p * 0.8 + 5.0) - dsNoise(p * 0.8 + vec2(5.0, 5.3)));
+        float patch_ = dsNoise(p * 0.3);
+        float wet = smoothstep(-13.0, -5.0, d + (patch_ - 0.5) * 3.0);
+        vec2 sg = vec2(0.0);
+        float lump = 0.0;
+        if (film < 1.0) {
+          lump = dsNoise(p * 0.8);
+          sg = vec2(lump - dsNoise(p * 0.8 + vec2(0.3, 0.0)), dsNoise(p * 0.8 + 5.0) - dsNoise(p * 0.8 + vec2(5.0, 5.3)));
+        }
         sg += fine * (vec2(dsHash12(floor(p * 60.0)), dsHash12(floor(p * 60.0) + 9.0)) - 0.5) * 0.12 * (1.0 - wet);
         // close to, the ribs that the last tide pressed into the beach, still holding a little water
-        float closeK = (1.0 - smoothstep(0.03, 0.14, px)) * (1.0 - film);
+        float closeK = (1.0 - smoothstep(0.03, 0.12, px)) * (1.0 - film) * (1.0 - wet * wet);
         float rib = 0.0;
         float ribK = 0.0;
         if (closeK > 0.0) {
-          float ph = d * 8.5 + 3.4 * dsNoise(p * 0.55) + 1.6 * dsNoise(p * 1.7 + 6.0);
+          float ph = d * 8.5 + 3.6 * lump + 1.1 * sin(b.x * 0.7);
           rib = 0.5 + 0.5 * sin(ph);
-          ribK = closeK * smoothstep(0.3, 0.62, dsNoise(p * 0.35 + 21.0)) * (1.0 - smoothstep(-2.2, -0.6, d - s.x + 0.6));
+          ribK = closeK * smoothstep(0.3, 0.62, patch_) * (1.0 - smoothstep(-2.2, -0.6, d - s.x + 0.6));
           sg += seaward * cos(ph) * ribK * mix(0.16, 0.9, wet);
         }
         vec3 Ns = normalize(vec3(sg.x * mix(1.0, 0.12, wet), 1.0, sg.y * mix(1.0, 0.12, wet)));
@@ -276,9 +283,9 @@ function shoreMesh(atmo, P, shape) {
         vec2 muv = (p - uMap.xy) / uMap.z + 0.5;
         float inside = step(0.0, muv.x) * step(muv.x, 1.0) * step(0.0, muv.y) * step(muv.y, 1.0);
         float bed = texture2D(uShore, clamp(muv, 0.0, 1.0)).r * 16.0 - 8.0;
-        float surge = sin(uTime * 0.7 + dsNoise(p * 0.06) * 7.0);
+        float surge = inside > 0.0 ? sin(uTime * 0.7 + dsNoise(p * 0.06) * 7.0) : 0.0;
         float zone = smoothstep(-6.6 + surge * 0.9, -2.0, bed) * inside * smoothstep(12.0, 30.0, d);
-        g.x += zone * (0.1 + 0.95 * smoothstep(0.4, 0.85, dsNoise(p * 0.3 + uTime * 0.12) * 0.5 + 0.5 * dsNoise(p * 0.9 - uTime * 0.1)));
+        if (zone > 0.0) g.x += zone * (0.1 + 0.95 * smoothstep(0.4, 0.85, dsNoise(p * 0.3 + uTime * 0.12) * 0.5 + 0.5 * dsNoise(p * 0.9 - uTime * 0.1)));
         // what lies ahead along the reflected ray is mirrored in the wet sand and calm water
         vec2 ahead = -V.xz / max(length(V.xz), 1e-3);
         vec2 p2 = p + ahead * dist * 0.2 + rip * 6.0;
@@ -305,7 +312,8 @@ function shoreMesh(atmo, P, shape) {
           vec2 q = p * 3.4;
           vec2 qi = floor(q);
           float qh = dsHash12(qi + 5.0);
-          float line = exp(-pow(abs(d + 7.6 + 1.6 * (dsNoise(vec2(b.x * 0.3, 8.0)) - 0.5)) / 0.9, 2.0));
+          float line = (d + 7.6 + 0.5 * sin(b.x * 0.35) + 0.3 * sin(b.x * 0.93)) / 0.9;
+          line = exp(-line * line);
           if (qh > 0.955 - 0.5 * line) {
             float an = qh * 91.0;
             vec2 qd = mat2(cos(an), sin(an), -sin(an), cos(an)) * (fract(q) - 0.3 - 0.4 * vec2(dsHash12(qi + 2.0), dsHash12(qi + 9.0)));

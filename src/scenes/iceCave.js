@@ -184,10 +184,10 @@ function iceMaterial(atmo, P, shape, loose) {
         vec2 p1 = vWall * vec2(0.52, 0.3) + warp;
         vec2 p2 = vWall * vec2(1.75, 1.1) + warp * 2.0;
         float fw = max(length(dFdx(p1)), length(dFdy(p1)));
-        vec3 s1 = scoops(p1);
-        vec3 s2 = scoops(p2);
         float k1 = 1.0 - smoothstep(0.25, 0.8, fw);
         float k2 = 1.0 - smoothstep(0.07, 0.24, fw);
+        vec3 s1 = k1 > 0.0 ? scoops(p1) : vec3(0.0);
+        vec3 s2 = k2 > 0.0 ? scoops(p2) : vec3(0.0);
         float calm = 0.45 + 0.55 * smoothstep(0.3, 0.65, dsNoise(vWall * 0.11 + 5.0));
         k2 *= calm;
         vec2 slope = s1.yz * vec2(0.52, 0.3) * 1.55 * k1 + s2.yz * vec2(1.75, 1.1) * 0.15 * k2;
@@ -245,7 +245,8 @@ function iceMaterial(atmo, P, shape, loose) {
         // thin bands of ash from old eruptions, folded into the ice
         float lay = vWorld.y * 0.62 + vWorld.x * 0.1 - vWorld.z * 0.045 + dsNoise3(vWorld * 0.13 + 3.0) * 3.2;
         float ln = dsNoise(vec2(lay * 1.35, 3.0));
-        float ash = smoothstep(0.66, 0.8, ln) * (0.45 + 0.55 * dsNoise3(vWorld * vec3(1.6, 3.0, 1.2)));
+        float ash = smoothstep(0.66, 0.8, ln);
+        if (ash > 0.0) ash *= 0.45 + 0.55 * dsNoise3(vWorld * vec3(1.6, 3.0, 1.2));
         col *= mix(vec3(1.0), vec3(0.34, 0.4, 0.46), ash * 0.8);
         // clouds of fine bubbles and pale healed cracks
         float bub = smoothstep(0.55, 0.85, dsNoise3(vWorld * vec3(0.42, 0.7, 0.3) + 11.0));
@@ -332,10 +333,10 @@ function floorMaterial(atmo, P, shape) {
         // pebbles, large and small
         float kp = 1.0 - smoothstep(0.1, 0.45, px * 2.6);
         vec2 pw = p * 2.6 + vec2(dsNoise(p * 1.1), dsNoise(p * 1.1 + 5.0)) * 1.4;
-        vec3 s1 = scoops(pw);
-        vec3 s2 = scoops(p * 6.5 + 7.0);
         float kq = 1.0 - smoothstep(0.1, 0.45, px * 6.5);
         float bump = smoothstep(0.35, 0.7, dsNoise(p * 0.8 + 3.0));
+        vec3 s1 = kp * bump > 0.0 ? scoops(pw) : vec3(0.0);
+        vec3 s2 = kq > 0.0 ? scoops(p * 6.5 + 7.0) : vec3(0.0);
         vec2 g = s1.yz * 0.5 * bump * kp + s2.yz * 0.3 * kq + (vec2(dsNoise(p * 14.0), dsNoise(p * 14.0 + 9.0)) - 0.5) * 0.5 * kq;
         float tone = 0.6 + 0.8 * dsNoise(pw * 1.3) * kp;
         vec3 stone = mix(vec3(0.01, 0.012, 0.016), vec3(0.05, 0.052, 0.058), 0.5 * tone + 0.35 * dsNoise(p * 9.0) * kq);
@@ -400,7 +401,8 @@ function floorMaterial(atmo, P, shape) {
         float under = 0.0;
         for (int i = 0; i < 12; i++) {
           vec2 db = (p - uBlock[i].xy) / uBlock[i].z;
-          under = max(under, uBlock[i].w * exp(-dot(db, db) * 0.9));
+          float k = max(1.0 - 0.3 * dot(db, db), 0.0);
+          under = max(under, uBlock[i].w * k * k * k);
         }
         col = col * (1.0 - 0.62 * under) + roof * vec3(0.05, 0.12, 0.16) * under;
 
@@ -615,6 +617,7 @@ export default {
     pieces.forEach((g) => g.dispose());
     const ice = new THREE.Mesh(loose, iceMaterial(atmo, P, shape, true));
     ice.frustumCulled = false;
+    ice.renderOrder = -1; // before the walls behind them
     scene.add(ice);
 
     // ---------------------------------------------------------------- floor and stream
