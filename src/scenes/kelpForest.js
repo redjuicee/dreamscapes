@@ -1013,7 +1013,7 @@ function jellyMaterial(atmo, colorA, colorB) {
       varying float vDist;
       varying float vPulse;
       void main() {
-        float fade = exp(-vDist * uFogDensity * 0.7);
+        float fade = exp(-vDist * uFogDensity * 0.7) * smoothstep(1.5, 6.0, vDist);
         vec3 col;
         if (vPart < 0.5) {
           float rim = pow(clamp(vRim, 0.0, 1.0), 2.0);
@@ -1444,7 +1444,7 @@ export default {
       mesh.frustumCulled = false;
       mesh.renderOrder = 6;
       const list = [];
-      for (let i = 0; i < count; i++) list.push({ ahead: rng.range(0.06, 0.5), side: rng.range(-7, 7), h: rng.range(2, 18), s: rng.range(0.5, 1.1), ph: rng.range(0, 6.28), rise: rng.range(0.03, 0.08) });
+      for (let i = 0; i < count; i++) list.push({ ahead: rng.range(0.06, 0.5), side: rng.sign() * rng.range(3, 9), h: rng.range(2, 18), s: rng.range(0.5, 1.1), ph: rng.range(0, 6.28), rise: rng.range(0.03, 0.08) });
       const m = new THREE.Matrix4();
       const q = new THREE.Quaternion();
       const e = new THREE.Euler();
