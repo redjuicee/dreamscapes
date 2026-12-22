@@ -610,15 +610,15 @@ export default {
 
     // -------------------------------------------------------------- ferns, grass and mossy stones
     {
-      const fern = frondPlant({ rng: small, light, dark: lin('#0a160a'), leaf: lin('#2c4a1c'), fronds: 12, rings: 2, width: 0.14, steps: 4, rise: [0.3, 0.8], arch: 1.6 });
+      const fern = frondPlant({ rng: small, light, dark: lin('#0a160a'), leaf: lin('#3e6426'), fronds: 12, rings: 2, width: 0.14, steps: 4, rise: [0.3, 0.8], arch: 1.6 });
       const spots = [];
       for (let tries = 0; tries < 20000 && spots.length < (COARSE ? 150 : 210); tries++) {
         const z = small.range(-90, 75);
         const s = small.sign();
-        const d = small.range(0.2, 7);
+        const d = 0.15 + Math.pow(small.next(), 1.7) * 6.5; // most crowd the bank and lean over the water
         const x = mid(z) + s * (half(z) + d);
         if (groundAt(x, z) < 0.02) continue;
-        spots.push({ x, z, k: small.range(0.6, 1.25), yaw: small.range(0, 6.28) });
+        spots.push({ x, z, k: small.range(0.7, 1.5), yaw: small.range(0, 6.28) });
       }
       const ferns = plant(fern, foliageMaterial(atmo, { shape: 'spray', cells: 1, teeth: 15, base: swayMat(0.03, 0.8, 'creek-fern') }), spots, groundAt, { rng: small, tilt: 0.15, sink: 0.04 });
       scene.add(ferns);
