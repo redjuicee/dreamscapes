@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { NOISE_GLSL } from '../atmosphere.js';
+import { createParticles } from '../particles.js';
 import { clamp, fbm2, smoothstep } from '../util.js';
 
 // A living ink-wash painting. Nothing here is lit: at load a brush painter fills one big texture with
@@ -15,7 +16,7 @@ const MOODS = [
   {
     // ink with pale mineral blue and green
     paper: '#f5eedc', ink: '#1b1c1c', wash: '#4f9c8d', wash2: '#3f7fa6', accent: '#c23a22',
-    washAmount: 1.25, body: 0.8, sky: 0.03, sun: 'pale', leaf: 0, bloom: 0.8, sail: 1,
+    washAmount: 1.9, body: 0.8, sky: 0.015, sun: 'pale', leaf: 0, bloom: 0.8, sail: 1,
   },
   {
     // white ink on indigo, with a moon and one lantern
@@ -25,12 +26,12 @@ const MOODS = [
   {
     // autumn: ochre slopes and red leaves
     paper: '#f7ecd6', ink: '#1d1712', wash: '#c98a3a', accent: '#bf3a1c',
-    washAmount: 1.05, body: 0.85, sky: 0.02, sun: 'pale', leaf: 1, bloom: 0.8,
+    washAmount: 1.9, body: 0.85, sky: 0.02, sun: 'pale', leaf: 1, bloom: 0.8,
   },
   {
     // snow: the sky is the wash and the peaks are bare paper
-    paper: '#f3efe6', ink: '#1a1c20', wash: '#6f8397', accent: '#c0301f',
-    washAmount: 0.45, body: 0.2, sky: 0.62, sun: 'none', leaf: 0, bloom: 0.5, snow: 1, sail: 1,
+    paper: '#f3efe6', ink: '#1a1c20', wash: '#4f6f92', accent: '#c0301f',
+    washAmount: 0.6, body: 0.2, sky: 0.55, sun: 'none', leaf: 0, bloom: 0.5, snow: 1, sail: 1,
   },
 ];
 
@@ -362,7 +363,7 @@ function paintOldPine(b, rng, M) {
   const pad = (l, k, wide) => pads.push([l[Math.round(k * 16)][0], l[Math.round(k * 16)][1] + wide * 0.2, wide]);
   for (const [i, ks] of [[0, [0.62, 1]], [1, [0.55, 0.78, 1]], [2, [1]], [3, [0.6, 1]], [4, [0.45, 0.75, 1]], [5, [0.6, 1]], [6, [0.4, 0.9]]]) for (const k of ks) pad(boughs[i], k, rng.range(58, 84) * (k > 0.9 ? 0.85 : 1));
   pads.forEach((p, i) => i % 2 && paintNeedles(b, rng, M, ...p, 0.7));
-  b.stroke(trunk, 50, { d: 0.6, dry: 0.1, head: 0.02, tail: 1.15 });
+  b.stroke(trunk, 50, { d: 0.9, dry: 0, head: 0.02, tail: 0.85 });
   b.stroke(trunk, 46, { d: 0.95, dry: 0.56, head: 0.02, tail: 1.1 });
   b.stroke(trunk.map(([x, y], i) => [x + 13 * (1 - i / 44), y - 6]), 20, { d: 1, dry: 0.42, head: 0.02, tail: 1 });
   // scales of bark
@@ -373,7 +374,7 @@ function paintOldPine(b, rng, M) {
     const cx = x + rng.range(-1, 1) * r;
     b.stroke([[cx - 6, y + 5], [cx + 1, y - 3], [cx + 7, y + 6]], 4, { d: 1.3, dry: 0.25 });
   }
-  for (const l of boughs) b.stroke(l, 21, { d: 1.35, dry: 0.42, head: 0.02, tail: 1.1 });
+  for (const l of boughs) b.stroke(l, 23, { d: 1.35, dry: 0.12, head: 0.02, tail: 1.1 });
   for (const l of boughs) {
     for (let i = 0; i < 4; i++) {
       const [x, y] = l[4 + i * 3];
@@ -460,10 +461,10 @@ function paintNearBank(b, rng, noise, M) {
 
 // Reeds at the water's edge, 512 square.
 function paintReeds(b, rng, M) {
-  for (let i = 0; i < 46; i++) {
+  for (let i = 0; i < 32; i++) {
     const x = 256 + rng.range(-1, 1) * rng.range(20, 170);
     const l = rng.range(120, 400) * (1.1 - Math.abs(x - 256) / 260);
-    const lean = rng.range(-0.1, 0.42);
+    const lean = rng.range(-0.3, 0.6);
     const foot = rng.range(14, 60);
     const pts = [];
     for (let j = 0; j <= 9; j++) pts.push([x + lean * l * Math.pow(j / 9, 2.1), foot + l * (j / 9) * (1 - 0.18 * lean * (j / 9))]);
@@ -555,7 +556,7 @@ function paintBoat(b, rng, M) {
   b.stroke([[fx + 4, 112], [fx + 50, 156], [fx + 104, 190]], 4, { ...o, dry: 0.05 });
   if (M.night) {
     b.stroke([[108, 90], [106, 128], [122, 146]], 5, o);
-    b.dab(125, 128, 14, 18, 0, { d: 1.9, dry: 0, pig: [0, 0, 1] });
+    b.dab(125, 126, 20, 25, 0, { d: 1.9, dry: 0, pig: [0, 0, 1] });
   }
 }
 
@@ -889,7 +890,7 @@ const DISC_FS = /* glsl */ `
   void main() {
     float r = length(vP) * 1.12;
     float n = dsFbm(vP * 2.2 + 3.0);
-    float e = r + (dsNoise(vP * 9.0) - 0.5) * 0.018 + (n - 0.5) * 0.02;
+    float e = r + (dsFbm(vP * 14.0) - 0.47) * 0.035 + (n - 0.5) * 0.02;
     float disc = 1.0 - smoothstep(0.975, 1.0, e);
     // brushed on in one loaded sweep: thinner where the brush ran dry, pooled along the lower rim
     float tone = 0.72 + 0.55 * n + 0.35 * smoothstep(0.8, 0.98, e) - 0.25 * smoothstep(-0.2, 0.9, vP.y + vP.x * 0.4);
@@ -912,7 +913,7 @@ const FALL_FS = /* glsl */ `
   uniform float uSeed;
   void main() {
     float v = 0.5 - 0.5 * vP.y; // 0 at the lip
-    float wide = mix(0.34, 0.62, v) + 0.1 * (dsNoise(vec2(v * 7.0, uSeed)) - 0.5);
+    float wide = mix(0.36, 0.8, v) + 0.1 * (dsNoise(vec2(v * 7.0, uSeed)) - 0.5);
     float x = vP.x + 0.14 * sin(v * 5.0 + uSeed);
     float body = 1.0 - smoothstep(wide - 0.16, wide, abs(x));
     float fall = v * 3.2 - uTime * 0.36 + 0.35 * v * v;
@@ -928,17 +929,27 @@ const BLOT_FS = /* glsl */ `
   uniform float uAge;   // 0..1
   uniform float uAmount;
   void main() {
-    float grow = 1.0 - exp(-uAge * 5.0);
+    float grow = 1.0 - exp(-uAge * 4.0);
     vec2 p = vP;
-    vec2 w = vec2(dsFbm(p * 2.1 + uSeed), dsFbm(p * 2.1 + uSeed + 31.0)) - 0.47;
-    vec2 w2 = vec2(dsNoise(p * 7.0 + uSeed * 1.3 + w * 4.0), dsNoise(p * 7.0 - uSeed + w * 4.0)) - 0.5;
-    p += w * (0.35 + 0.95 * grow) + w2 * 0.2 * grow;
-    float r = length(p) / (0.08 + 0.6 * grow);
-    float inside = 1.0 - smoothstep(0.82, 1.0, r);
-    float d = inside * (0.28 + 0.75 * smoothstep(0.35, 0.98, r)) + 0.5 * exp(-r * r * 5.0) * (1.0 - grow * 0.6);
-    d *= smoothstep(0.0, 0.03, uAge) * pow(max(1.0 - uAge, 0.0), 1.5) * mix(1.9, 0.75, grow);
-    d *= 1.0 - smoothstep(0.75, 1.0, length(vP));
+    vec2 w = vec2(dsFbm(p * 1.9 + uSeed), dsFbm(p * 1.9 + uSeed + 31.0)) - 0.47;
+    p += w * (0.3 + 1.3 * grow);
+    // threads of ink curl off ahead of the cloud
+    float n = dsFbm(p * 4.5 + w * 5.0 + uSeed + uTime * 0.012);
+    float thread = 1.0 - abs(2.0 * n - 0.94);
+    float r = length(p) / (0.07 + 0.62 * grow) + (n - 0.47) * 1.1 * grow;
+    float cloud = 1.0 - smoothstep(0.1, 1.0, r);
+    float d = cloud * (0.3 + 1.1 * pow(max(thread, 0.0), 5.0)) + 0.8 * exp(-r * r * 7.0) * (1.0 - grow);
+    d *= smoothstep(0.0, 0.05, uAge) * pow(max(1.0 - uAge, 0.0), 1.3) * mix(1.7, 0.62, grow);
+    d *= 1.0 - smoothstep(0.7, 1.0, length(vP));
     gl_FragColor = vec4(vec3(d, d * 0.35, 0.0) * uAmount, 0.0);
+  }`;
+
+// Lantern light soaking into the paper round it.
+const GLOW_FS = /* glsl */ `
+  void main() {
+    float r = length(vP);
+    float d = (1.0 - smoothstep(0.0, 1.0, r)) * (0.5 + 0.06 * sin(uTime * 2.3) + 0.05 * sin(uTime * 5.1));
+    gl_FragColor = vec4(0.0, 0.0, d * d * 1.6, 0.0);
   }`;
 
 const SKY_FS = /* glsl */ `
@@ -946,12 +957,21 @@ const SKY_FS = /* glsl */ `
   uniform float uNight;
   void main() {
     // broad wet washes laid sideways across the top of the sheet
-    vec2 q = vP * vec2(1.7, 2.6);
+    vec2 p = vP * vec2(1.0, 1.9); // the sheet runs on well above a tall screen
+    vec2 q = p * vec2(1.7, 2.6);
     float n = dsFbm(q + vec2(uTime * 0.004, 4.0));
     float m = dsFbm(q * vec2(0.8, 2.2) + 7.0 + n * 1.4);
-    float d = uSky * smoothstep(-0.35, 0.75, vP.y + (n - 0.5) * 0.7) * (0.45 + 1.1 * m);
-    float cloud = (0.05 + 0.2 * uNight) * smoothstep(0.5, 0.72, m) * smoothstep(0.0, 0.6, vP.y);
-    gl_FragColor = vec4(d + cloud * 0.7, d * 0.7 + cloud, 0.0, 0.0);
+    float d = uSky * smoothstep(-0.35, 0.75, p.y + (n - 0.5) * 0.7) * (0.45 + 1.1 * m);
+    float cloud = (0.05 + 0.2 * uNight) * smoothstep(0.5, 0.72, m) * smoothstep(0.0, 0.6, p.y);
+    float speck = 0.0;
+    if (uNight > 0.0) {
+      // stars flicked off a brush: few, uneven, some large
+      vec2 g = p * vec2(64.0, 30.0);
+      float h = dsHash12(floor(g));
+      vec2 o = vec2(fract(h * 71.3), fract(h * 317.7)) * 0.7 + 0.15;
+      speck = step(0.9, h) * smoothstep(-0.3, -0.05, p.y) * (1.0 - smoothstep(0.02 + 0.07 * fract(h * 911.0), 0.05 + 0.09 * fract(h * 911.0), length((fract(g) - o) * vec2(1.0, 1.0))));
+    }
+    gl_FragColor = vec4(d * 0.85 + cloud * 0.7 + speck * 0.9, d * 1.3 + cloud, 0.0, 0.0);
   }`;
 
 // Cranes in a loose skein. Each is a painted body between two painted wings, and the wings bend as
@@ -1015,7 +1035,7 @@ function createCranes(rng, uniforms, count) {
           float lift = o * sin(mix(a1, a2, 0.6));
           float reach = o * cos(a1) * 0.42;
           // the two wings are seen a little from below: one leans back, the other forward
-          float chord = (position.y - 0.62) * 0.62;
+          float chord = (position.y - 0.62) * 0.78;
           p = vec2(chord * 0.55 + 0.06 - reach * (aPart > 0.0 ? 1.0 : -0.35), lift * 1.05 + chord * 0.42 + 0.03);
         }
         p.y += 0.04 * cos(ph) * power;
@@ -1038,7 +1058,7 @@ function createCranes(rng, uniforms, count) {
 // The sheet of paper. It works in the colours you finally see, so its last step runs the tone curve
 // backwards: paper then comes out of ACES as exactly the paper that was picked.
 
-export const UNTONE_GLSL = /* glsl */ `
+const UNTONE_GLSL = /* glsl */ `
   vec3 untone(vec3 display) {
     vec3 c = pow(max(display, 0.0) * 0.9479 + 0.0521, vec3(2.4)); // sRGB to linear, near enough for paint
     const mat3 outInv = mat3(0.643038, 0.059269, 0.005962, 0.311187, 0.931436, 0.063929, 0.045775, 0.009295, 0.930118);
@@ -1100,7 +1120,7 @@ function createSheet(renderer, inkScene, paper, M, uniforms) {
         vec4 sheet = texture2D(uPaper, q * 2.0);
         vec4 loose = texture2D(uPaper, q * 0.61 + 0.37);
         // ink creeps along the fibres, so no edge is ever quite clean
-        vec2 creep = (sheet.gb - 0.5) * 5.0 + (loose.gb - 0.5) * 9.0;
+        vec2 creep = (sheet.gb - 0.5) * 4.0 + (loose.gb - 0.5) * 6.0;
         vec2 uv = vUv + creep * px / uRes;
         float lod = log2(max(px, 0.2));
         vec3 d = textureLod(uInk, uv, 0.0).rgb;
@@ -1116,7 +1136,7 @@ function createSheet(renderer, inkScene, paper, M, uniforms) {
 
         vec3 col = uPaperCol * (1.0 + 0.07 * tooth + 0.05 * (loose.a - 0.5));
         float away = length((vUv - 0.5) * vec2(0.8, 1.0));
-        col *= mix(vec3(1.0), mix(vec3(0.95, 0.92, 0.86), vec3(0.72, 0.74, 0.8), uNight), smoothstep(0.3, 0.75, away));
+        col *= mix(vec3(1.0), mix(vec3(0.96, 0.94, 0.89), vec3(0.72, 0.74, 0.8), uNight), smoothstep(0.3, 0.75, away));
         vec3 wash = mix(uWashCol, uWash2Col, smoothstep(0.35, 0.65, texture2D(uPaper, q * 0.11 + 0.2).a));
         col = mix(col, wash, 1.0 - exp(-d.g * uWashAmount));
         col = mix(col, uAccentCol, 1.0 - exp(-d.b * 2.4));
@@ -1141,7 +1161,7 @@ export default {
   title: 'Ink Mountains',
   subtitle: 'A river painted in ink, still wet on the paper',
   swatch: ['#f3e9d5', '#c8321d'],
-  seed: 1,
+  seed: 2,
 
   build({ scene, atmo, rng, noise, renderer, camera, addUpdater }) {
     const M = rng.pick(MOODS);
@@ -1174,19 +1194,19 @@ export default {
     const farthest = [];
     for (let i = 0; i < 13; i++) {
       const x = -330 + 55 * i + rng.range(-18, 18);
-      farthest.push({ tile: col(), x, y: -14, z: -470 + rng.range(-30, 30), size: rng.range(85, 140), flip: rng.next() < 0.5, dens: 0.13, soft: 2.2, mist: 34, deep: 4.2 });
+      farthest.push({ tile: col(), x, y: -14, z: -470 + rng.range(-30, 30), size: rng.range(125, 215), flip: rng.next() < 0.5, dens: 0.2, soft: 2.4, mist: 40, deep: 5 });
     }
     const far = [];
-    for (let i = 0; i < 6; i++) huddle(far, { x: -200 + 80 * i + rng.range(-16, 16), z: -265 + rng.range(-20, 20), high: rng.range(62, 112), count: 3, spread: 24, dens: 0.27, soft: 1.1, mist: 17, deep: 2.4 });
+    for (let i = 0; i < 6; i++) huddle(far, { x: -200 + 80 * i + rng.range(-16, 16), z: -265 + rng.range(-20, 20), high: rng.range(44, 82), count: 3, spread: 24, dens: 0.36, soft: 1.3, mist: 11, deep: 2.4 });
     const middle = [];
-    huddle(middle, { x: X(-62), z: -150, high: 74, count: 4, spread: 20, dens: 0.52, soft: 0.5, mist: 9, deep: 1.5 });
+    huddle(middle, { x: X(rng.range(-70, -54)), z: -150, high: rng.range(60, 78), count: 4, spread: 20, dens: 0.52, soft: 0.5, mist: 9, deep: 1.5 });
     huddle(middle, { x: X(-104), z: -138, high: 58, count: 4, spread: 18, dens: 0.55, soft: 0.5, mist: 8, deep: 1.5 });
-    huddle(middle, { x: X(16), z: -165, high: 56, count: 3, spread: 15, dens: 0.44, soft: 0.6, mist: 9, deep: 1.6 });
+    huddle(middle, { x: X(rng.range(6, 18)), z: -165, high: rng.range(44, 60), count: 3, spread: 15, dens: 0.44, soft: 0.6, mist: 9, deep: 1.6 });
     huddle(middle, { x: X(92), z: -150, high: 88, count: 4, spread: 22, dens: 0.5, soft: 0.5, mist: 10, deep: 1.5 });
     middle.push({ tile: 'spit', x: X(-34), y: -2.2, z: -112, size: 10, flip: side > 0, dens: 0.55, soft: 0.3 });
     // The great rock is set by hand, so its waterfall always has a clear drop between the towers in front.
     const heroX = X(33);
-    const heroSize = 64;
+    const heroSize = rng.range(58, 68);
     const summit = [];
     const cliff = [];
     const tower = (list, tile, dx, dz, size, dens = 1, flip = rng.next() < 0.5) =>
@@ -1203,11 +1223,17 @@ export default {
     {
       const c = cliff.find((q) => q.tile === 'col' + LEDGE && q.flip === false);
       const [tx, ty] = tops['col' + LEDGE];
-      cliff.push({ tile: 'pavilion', x: c.x + (tx / 1024 - 0.25) * c.size, y: c.y + (ty / 1024) * c.size - 1.9, z: c.z + 0.1, size: 8.4, dens: 1.1 });
+      cliff.push({ tile: 'pavilion', x: c.x + (tx / 1024 - 0.25) * c.size, y: c.y + (ty / 1024) * c.size - 2.9, z: c.z + 0.1, size: 12.5, dens: 1.15 });
     }
     cliff.push({ tile: 'spit2', x: X(17), y: -1.6, z: -62, size: 7, flip: side < 0, dens: 0.9 });
+    // sometimes a second great rock stands across the water, and the river runs out between the two
+    const gate = rng.next() < 0.5;
+    if (gate) {
+      huddle(cliff, { x: X(-47), z: -84, high: rng.range(50, 60), count: 6, spread: 15, dens: 1, mist: 5, deep: 1 });
+      huddle(middle, { x: X(-14), z: -170, high: 50, count: 3, spread: 14, dens: 0.42, soft: 0.6, mist: 9, deep: 1.6 });
+    }
     const front = [
-      { tile: 'bank', x: X(-15.5), y: -2.4, z: -27, size: 17.5, flip: side < 0, dens: 1.1, sway: 0.05 },
+      { tile: 'bank', x: X(gate ? -13 : -15.5), y: gate ? -3.3 : -2.4, z: -27, size: gate ? 14 : 17.5, flip: side < 0, dens: 1.1, sway: 0.05 },
       { tile: 'reeds', x: X(17), y: -1.0, z: -25, size: 6.4, flip: side > 0, dens: 1.0, sway: 0.14 },
       { tile: 'reeds', x: X(21), y: -1.2, z: -23, size: 7.6, flip: side < 0, dens: 1.15, sway: 0.16 },
     ];
@@ -1215,7 +1241,7 @@ export default {
     const add = (mesh) => (ink.add(mesh), mesh);
     const back = add(patch('InkSky', { uTime, uSky: { value: M.sky }, uNight: { value: M.night ?? 0 } }, SKY_FS, 0));
     back.position.set(0, 160, -900);
-    back.scale.set(900, 420, 1);
+    back.scale.set(900, 800, 1);
 
     if (M.sun !== 'none') {
       const pig = { red: [0, 0, 0.85], pale: [0.03, 0.16, 0], moon: [1.5, 0, 0] }[M.sun];
@@ -1229,15 +1255,15 @@ export default {
       m.position.set(x, y, z);
       m.scale.set(w, h, 1);
     };
-    bank(3, 0, 40, -380, 420, 30, 0.8);
+    bank(3, 0, 34, -380, 420, 26, 0.8);
     add(cardMesh(far, shared, 4));
-    bank(5, 0, 22, -205, 240, 15, 0.8);
+    bank(5, 0, 17, -205, 240, 13, 0.75);
     add(cardMesh(middle, shared, 6));
     bank(8, X(-10), 11, -108, 130, 8, 0.85);
     add(cardMesh(summit, shared, 9));
     const fall = add(patch('InkFall', { uTime, uSeed: { value: rng.range(0, 9) } }, FALL_FS, 9));
     fall.position.set(heroX - side * 1.2, 23, -88);
-    fall.scale.set(3.4, 21, 1);
+    fall.scale.set(4.2, 21, 1);
     add(cardMesh(cliff, shared, 10));
 
     const cranes = add(createCranes(rng, shared, 7));
@@ -1253,7 +1279,28 @@ export default {
 
     const boat = add(cardMesh([{ tile: 'boat', x: 0, y: -0.9, z: 0, size: 3.7, flip: side > 0, dens: 1.15 }], shared, 12));
     const wake = add(cardMesh([{ tile: 'ripple1', x: 0, y: -1.5, z: 0, size: 1.7, dens: 0.8 }], shared, 12));
+    if (M.night) {
+      const glow = patch('InkGlow', { uTime }, GLOW_FS, 12);
+      glow.position.set(side * 1.9, 0.92, 0);
+      glow.scale.setScalar(2.1);
+      boat.add(glow);
+    }
     add(cardMesh(front, shared, 13));
+
+    if (M.snow) {
+      // flakes are flecks of bare paper, which show against the washed sky and the rocks
+      const flakes = createParticles({ rng, count: 1700, box: [110, 60, 90], color: ['#000000', 1], size: 0.3, velocity: [0.5, -1.5, 0.2], sway: 1.2, additive: false });
+      flakes.object.material.fragmentShader = /* glsl */ `
+        varying float vAlpha;
+        void main() {
+          float d = length(gl_PointCoord - 0.5);
+          gl_FragColor = vec4(0.0, 0.0, 0.0, (1.0 - smoothstep(0.25, 0.5, d)) * 0.9 * vAlpha);
+        }`;
+      Object.assign(flakes.object.material, PIGMENT);
+      flakes.object.renderOrder = 14;
+      ink.add(flakes.object);
+      addUpdater(flakes.update);
+    }
 
     // the odd drop of ink let go in the mist
     const blots = [0, 1].map((i) => {
