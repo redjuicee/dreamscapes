@@ -10,9 +10,9 @@ import { fbm2, heading, lin, mix3, ridged2, smoothstep, sunDirection } from '../
 // Underwater, the shared "sky" becomes the water around you: bright overhead, fading to deep
 // blue all round, and the fog is the water itself. The surface is a real plane above you.
 const PALETTES = [
-  { zenith: '#8fe9ea', horizon: '#0a4268', ground: '#03182a', sun: '#e4fff6', fog: '#0c5274', sand: '#ead9ad' },
-  { zenith: '#9af0dc', horizon: '#084e62', ground: '#031c24', sun: '#eefff0', fog: '#0d5c6a', sand: '#ecdcb2' },
-  { zenith: '#86d8f4', horizon: '#09386a', ground: '#03142c', sun: '#dcf6ff', fog: '#0a4678', sand: '#e2d6b4' },
+  { zenith: '#8fe9ea', horizon: '#0a4c86', ground: '#03182a', sun: '#e8fff4', fog: '#0d6090', sand: '#ead9ad' },
+  { zenith: '#9af0dc', horizon: '#07607c', ground: '#031c24', sun: '#f4fff0', fog: '#0c7288', sand: '#ecdcb2' },
+  { zenith: '#86d8f4', horizon: '#0a4488', ground: '#03142c', sun: '#e4f8ff', fog: '#0b5698', sand: '#e2d6b4' },
 ];
 
 const CORALS = {
@@ -61,17 +61,24 @@ function merge(parts) {
 function staghornGeometry(rng, [base, tip], light) {
   const parts = [];
   const grow = (a, dir, len, r, depth) => {
-    const b = a.clone().addScaledVector(dir, len);
-    const g = prep(limb(a, b, r, depth === 0 ? r * 0.5 : r * 0.74, depth === 0 ? 3 : 4));
-    parts.push(paint(g, (x, y, z) => mix3(lin(base), lin(tip), smoothstep(0.1, 0.95, y) * 0.55 + (depth === 0 ? 0.45 * smoothstep(0, len, Math.hypot(x - a.x, y - a.y, z - a.z)) : 0))));
-    if (depth === 0) return;
+    // each finger curves up towards the light, and the last ones close in a rounded, pale growing tip
+    const mid = a.clone().addScaledVector(dir, len * 0.55);
+    const up = dir.clone().add(new THREE.Vector3(0, 0.45, 0)).normalize();
+    const b = mid.clone().addScaledVector(up, len * 0.5);
+    const tone = (x, y, z) => mix3(lin(base), lin(tip), smoothstep(0.1, 0.95, y) * 0.5 + (depth === 0 ? 0.5 * smoothstep(0, len, Math.hypot(x - a.x, y - a.y, z - a.z)) : 0));
+    const r1 = depth === 0 ? r * 0.72 : r * 0.76;
+    parts.push(paint(prep(limb(a, mid, r, (r + r1) / 2, depth ? 5 : 4)), tone), paint(prep(limb(mid, b, (r + r1) / 2, r1, depth ? 5 : 4)), tone));
+    if (depth === 0) {
+      parts.push(paint(prep(limb(b, b.clone().addScaledVector(up, r * 1.1), r1, r * 0.12, 4)), () => mix3(lin(tip), [1, 1, 1], 0.35)));
+      return;
+    }
     const n = 2 + (rng.next() < 0.45 ? 1 : 0);
     for (let i = 0; i < n; i++) {
       const d = dir.clone().add(new THREE.Vector3(rng.range(-0.7, 0.7), rng.range(0.1, 0.5), rng.range(-0.7, 0.7))).normalize();
       grow(b, d, len * rng.range(0.6, 0.8), r * 0.72, depth - 1);
     }
   };
-  const stems = 5 + Math.floor(rng.next() * 3);
+  const stems = 4 + Math.floor(rng.next() * 3);
   for (let i = 0; i < stems; i++) {
     const az = rng.range(0, Math.PI * 2);
     const dir = new THREE.Vector3(Math.cos(az) * 0.6, 1, Math.sin(az) * 0.6).normalize();
@@ -212,10 +219,10 @@ function rockGeometry(rng, light, noise) {
 // A green turtle facing +Z, about one unit long: the shell and head in one piece, flippers apart so
 // they can row.
 function turtleParts(light) {
-  const shellTop = lin('#5a4a2c', 0.7);
-  const seam = lin('#94946a', 0.8);
-  const skin = lin('#6c8474', 0.75);
-  const pale = lin('#c4ccaa', 0.75);
+  const shellTop = lin('#7a5a30', 1.0);
+  const seam = lin('#d0c488', 1.0);
+  const skin = lin('#7fa088', 1.0);
+  const pale = lin('#e0e4c0', 1.0);
   const shell = new THREE.SphereGeometry(0.5, 26, 16);
   shell.scale(0.78, 0.36, 1);
   const pos = shell.attributes.position;
@@ -337,9 +344,17 @@ function withCaustics(material, { add, mul, sand = false }) {
             crust = mix(crust, vec3(0.42, 0.3, 0.74), smoothstep(0.55, 0.75, a2));
             crust = mix(crust, vec3(0.5, 0.56, 0.24), smoothstep(0.45, 0.28, a2) * 0.7);
             float lum = dot(gl_FragColor.rgb, vec3(0.3, 0.5, 0.2));
-            gl_FragColor.rgb = mix(gl_FragColor.rgb, crust * lum * (1.1 + 2.6 * lump * lump), reef * 0.85);
+            // lumps lit from the sun's side, so the crusts stand up from the rock
+            vec3 q1 = rp + uSunDir * 0.14;
+            float lump1 = dsNoise3(q1 * 2.4) * 0.6 + dsNoise3(q1 * 6.0) * 0.4;
+            float relief = clamp(1.0 + 3.4 * (lump - lump1) * keep, 0.35, 1.9);
+            float pores = 1.0 - 0.45 * smoothstep(0.62, 0.8, dsNoise3(rp * 15.0)) * keep;
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, crust * lum * (1.2 + 2.6 * lump * lump) * relief * pores, reef * 0.9);
           }`
-              : ''
+              : `// polyps: a fine nap over every coral, gone before it would shimmer
+          float cfw = length(fwidth(vReefWorld));
+          float nap = 1.0 - smoothstep(0.02, 0.09, cfw);
+          if (nap > 0.0) gl_FragColor.rgb *= mix(1.0, 0.66 + 0.62 * dsNoise3(vReefWorld * 17.0) + 0.24 * (dsNoise3(vReefWorld * 37.0) - 0.5), nap);`
           }
           vec3 cn = cross(dFdx(vReefWorld), dFdy(vReefWorld));
           cn /= max(length(cn), 1e-12);
@@ -490,7 +505,7 @@ export default {
       sunColor: [P.sun, 1],
       glow: [1.2, 4, 0, 1],
       horizonGlow: 0,
-      fog: { density: 0.014, falloff: 0.002, base: 0, tint: [P.fog, 0.4], noise: [0.2, 0.03, 0.4, 0.2] },
+      fog: { density: 0.0115, falloff: 0.002, base: 0, tint: [P.fog, 0.4], noise: [0.2, 0.03, 0.4, 0.2] },
       clouds: { cover: 0 },
       stars: 0,
       milkyWay: 0,
@@ -546,7 +561,7 @@ export default {
 
     const light = { sunDir, sun: lin('#fff8ea', 1.6), sky: lin('#62b4c0', 0.95), ground: lin('#1c4a54', 0.6) };
     // Sand tinted teal by the water above it, so it reads as seabed rather than glaring white.
-    const sand = mix3(lin(P.sand, 0.36), lin('#3fa49c', 0.36), 0.18);
+    const sand = mix3(lin(P.sand, 0.5), lin('#d8b070', 0.5), 0.3);
     const [tcx, tcz] = toWorld(0, 70);
     const terrain = buildTerrain({
       atmo,
@@ -624,7 +639,7 @@ export default {
       add({ geometry: tableGeometry(rng, cols, light), material: lit(), count: 120, accept: reefAccept(0.5, 20 + i * 11, 0.15), minScale: 1.8, maxScale: 3.2, tilt: 0.1 }),
     );
     CORALS.staghorn.forEach((cols, i) =>
-      add({ geometry: staghornGeometry(rng, cols, light), material: lit(), count: i === 3 ? 90 : 190, accept: reefAccept(0.35, i * 13, 0.0), minScale: 1.4, maxScale: 2.8, aspect: [0.9, 1.4] }),
+      add({ geometry: staghornGeometry(rng, cols, light), material: lit(), count: i === 3 ? 80 : 160, accept: reefAccept(0.35, i * 13, 0.0), minScale: 1.4, maxScale: 2.8, aspect: [0.9, 1.4] }),
     );
     // Soft corals: billowing bushes of tiny polyps in hot colours, opening and closing in the swell.
     [['#7a1c4e', '#ff6a9a', '#ffd0dc'], ['#8a3a10', '#ff9a3c', '#ffe0a0'], ['#3c2a86', '#9a7cff', '#e0d4ff'], ['#8a5a08', '#ffd23c', '#fff4b0']].forEach(([d, l, t], i) =>
@@ -655,8 +670,8 @@ export default {
       geometry: tuftGeometry(rng, light, { blades: 9, width: 0.06, height: [0.6, 1.0], lean: [-0.15, 0.15], colors: ['#2f5a2a', '#9cc45e'] }),
       material: swaying(0.22, 1.1, 'reef-grass'),
       count: 500,
-      accept: atWorld((x, z, u, v) => reefMask(x, z) < 0.4 && rng.next() < near(u, v) && noise.noise(x / 22 + 50, z / 22 + ox) > 0.1),
-      minScale: 0.9,
+      accept: atWorld((x, z, u, v) => reefMask(x, z) < 0.4 && rng.next() < near(u, v) && noise.noise(x / 13 + 50, z / 13 + ox) > 0.32 && noise.noise(x / 3, z / 3 + ox) > -0.2),
+      minScale: 0.7,
       maxScale: 2.0,
       tilt: 0.15,
     });
@@ -802,11 +817,11 @@ export default {
 
     return {
       post: {
-        exposure: 0.9,
+        exposure: 0.98,
         bloom: [0.35, 0.6, 1.3],
         godRays: { strength: 0.5, threshold: 1.8, tint: '#c4fbff' },
         vignette: 0.45,
-        grade: { contrast: 1.08, saturation: 1.15, lift: '#00101a' },
+        grade: { contrast: 1.14, saturation: 1.3, lift: '#000c18' },
       },
       cameraAt(t, pos, target) {
         const along = camAlong(t);
