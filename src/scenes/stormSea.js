@@ -529,7 +529,7 @@ function createScud(atmo, { height, windAngle, speed, cover, opacity, tone, stre
         rag = mix(0.5, rag, 1.0 - smoothstep(0.4, 1.2, px * 0.016 * uStretch * 10.0));
         d = smoothstep(0.02, 0.95, d * (0.45 + rag * 1.0) - 0.08);
         if (d <= 0.0) discard;
-        float lit = clamp(0.35 + (n - dsFbm(q + warp * 1.2 + vec2(0.05, 0.0))) * 6.0, 0.0, 1.0);
+        float lit = clamp(0.2 + (n - uScud.y) * 1.5 + (dsNoise(q * 3.0 + warp) - 0.5) * 0.6, 0.0, 1.0);
         vec3 col = mix(uCloudShade, uCloudLit, 0.15 + lit * 0.3) * uScud.w;
         col = atmoFog(col, vViewPos);
         float fade = 1.0 - smoothstep(1400.0, 2800.0, dist);
