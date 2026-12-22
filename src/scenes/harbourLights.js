@@ -120,7 +120,9 @@ function towerMaterial(atmo, P, round) {
         vec3 sunFlat = normalize(vec3(uSunDir.x, 0.0, uSunDir.z) + 1e-4);
         col += uFacade * uRim * pow(max(dot(N, sunFlat), 0.0), 2.0) * (0.4 + 0.6 * rel);
 
-        if (N.y < 0.5) {
+        // walls only: roofs and undersides have no across-the-face direction, and normalising a zero
+        // vector gives NaN on a real GPU, which the mirror and the bloom then spread over the whole frame
+        if (abs(N.y) < 0.5) {
           // facade coordinates: across the face and up
 #ifdef ROUND
           vec2 d = vWorld.xz - vBase.xz;
@@ -170,7 +172,7 @@ function towerMaterial(atmo, P, round) {
           // unlit glass mirrors the sky; lit glass glows
           vec3 R = reflect(-V, N);
           R.y = abs(R.y) * 0.6 + 0.02;
-          float fres = 0.04 + 0.96 * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+          float fres = 0.04 + 0.96 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0);
           vec3 glass = atmoBase(normalize(R)) * (style > 0.5 ? 0.55 : 0.25) * (0.3 + fres);
           col = mix(col, glass + lamp * on, win);
           col += glass * (style > 0.5 ? 0.25 : 0.0) * (1.0 - win);
@@ -188,7 +190,7 @@ function towerMaterial(atmo, P, round) {
           float strip = step(0.93, fract(seed * 5.17)) * (1.0 - smoothstep(0.0, max(fwidth(u) * 1.5, 0.35), abs(fract(u / 18.0 + seed) - 0.5) * 18.0));
           col += crownCol * strip * 0.35 * smoothstep(0.05, 0.2, rel);
         } else {
-          // roofs: dark, with the odd plant room light
+          // roofs and undersides: dark
           col *= 0.7;
         }
 
