@@ -20,7 +20,7 @@ const HIGH = 9;
 const PALETTES = [
   {
     // late gold sun, green shadows
-    sun: ['#ffc070', 5.2], air: 0.00048, skyLow: ['#ffdca4', 2.6], skyHigh: ['#8fb4d8', 1.5], cloud: ['#fff0d8', 3.2],
+    sun: ['#ffc070', 5.2], air: 0.0002, skyLow: ['#ffdca4', 1.7], skyHigh: ['#8fb4d8', 1.2], cloud: ['#fff0d8', 2.0],
     ambient: ['#5a6a70', 0.2], lamp: ['#ff9a42', 1.5], haze: ['#a88454', 0.24], deep: ['#5c3416', 0.42],
     wood: '#5a3420', stone: '#8c7458', brass: '#c8923c', glow: '#ffd890', spark: '#ffcf7a',
     books: ['#7a2018', '#234a3c', '#1f3454', '#8a5a24', '#4c2a4a'],

@@ -76,7 +76,7 @@ vec3 beamAir(vec3 ro, vec3 rd, float dist) {
     if (K <= 1e-4) continue;
     float hl = sqrt(K / A);
     // only the stretch in front of us, short of the surface, and on this side of the opening
-    float lo = max(tc - hl, 0.0);
+    float lo = max(tc - hl, 7.0); // haze right at the eye would veil the whole view
     float hi = min(tc + hl, dist);
     if (abs(b.z) > 1e-5) {
       float ts = -a.z / b.z;
@@ -86,7 +86,7 @@ vec3 beamAir(vec3 ro, vec3 rd, float dist) {
     float x0 = lo - tc;
     float x1 = hi - tc;
     float mass = max(K * ((x1 - x0) - (x1 * x1 * x1 - x0 * x0 * x0) / (3.0 * hl * hl)), 0.0);
-    mass = 16.0 * (1.0 - exp(-mass / 16.0)); // looking along a beam should not white out the view
+    mass = 11.0 * (1.0 - exp(-mass / 11.0)); // looking along a beam should not white out the view
     float tm = (lo + hi) * 0.5;
     vec3 m = a + b * tm;
     float shafts = 0.55 + 0.9 * dsNoise(vec2(m.x * 1.1 + float(i) * 7.0, uTime * 0.03)) * dsNoise(vec2(m.x * 0.37 + 3.0, m.y * 0.12 - uTime * 0.02)) * 2.0;
