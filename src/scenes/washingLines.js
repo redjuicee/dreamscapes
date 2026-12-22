@@ -35,7 +35,7 @@ const MOODS = {
   windy: {
     zenith: '#4a5668', horizon: '#a8b2b8', ground: '#3a3c40', skyCurve: 0.7, sunEl: 24, sunAz: [40, 60],
     sun: '#e8ecf0', sunK: 0.55, sky: ['#a8b4c4', 0.85], bounce: ['#c8ccd0', 0.12], glow: [0.15, 6, 0, 0.6], horizonGlow: 0.05,
-    clouds: { cover: 0.7, lit: ['#c8ccd4', 0.95], shade: '#5a606c', opacity: 0.9, scale: 0.6 }, haze: ['#9aa4ac', 0.5], fog: 0.0034,
+    clouds: { cover: 0.82, lit: ['#b8bec8', 0.95], shade: '#3e4450', opacity: 0.95, scale: 0.42 }, haze: ['#9aa4ac', 0.5], fog: 0.0034,
     deep: '#152a36', scatter: '#2a5a60', glitter: 0.12, wind: 1.5, exposure: 0.84, rays: 0, rain: 1,
     grade: { contrast: 1.14, saturation: 0.92, lift: '#0a0e14', gain: '#f4f8fa' },
   },
@@ -686,8 +686,8 @@ export default {
         const r = rng.range(0.1, 0.18);
         b.lathe(bx + rng.range(-0.14, 0.14), ROOF + 0.27, bz + rng.range(-0.14, 0.14), [[r, 0], [r * 0.9, r * 0.35], [r * 0.5, r * 0.6], [0.001, r * 0.7]], 6, rng.pick([...sheetCols, ...brights]), K.leaf, 0, Math.PI * 2, rng.range(0, 3));
       }
-      const cx = S * 3.6;
-      const cz = -7.4;
+      const cx = S * 7.4;
+      const cz = -8.2;
       const white = lin('#eeeeea');
       b.box(cx, ROOF + 0.44, cz, 0.46, 0.05, 0.44, white, K.paint);
       b.box(cx, ROOF + 0.72, cz + 0.22, 0.46, 0.5, 0.04, white, K.paint);
@@ -719,7 +719,7 @@ export default {
       const cx = (x0 + x1) / 2;
       const cz = (z0 + z1) / 2;
       const gLow = groundAt(z0) - 1;
-      const floors = 2 + Math.floor(rng.next() * (detail > 1 ? 2.4 : 3)) + (rng.next() < 0.12 ? 1 : 0);
+      const floors = 2 + Math.floor(rng.next() * (detail > 1 ? 2.4 : 3)) + (rng.next() < 0.12 && -z1 > 40 ? 1 : 0);
       const top = groundAt(z1) + floors * 3.05 + rng.range(0.2, 0.9);
       const col = rng.pick(plasters);
       const ph0 = rng.range(0.6, 1.1);
@@ -1121,8 +1121,8 @@ export default {
       },
       cameraAt(t, pos, target) {
         const sway = Math.sin(t * 0.021) * 1.4;
-        pos.set(S * (1.6 + 0.4 * narrow) + sway * 0.5, EYE + Math.sin(t * 0.37) * 0.012, -5.6 + narrow * 1.6 + Math.sin(t * 0.016) * 0.4);
-        const az = -S * (8 + 24 * narrow) + Math.sin(t * 0.013) * 4;
+        pos.set(S * (1.6 + 0.4 * narrow) + sway * 0.5, EYE + Math.sin(t * 0.37) * 0.012, -4.0 + narrow * 0.6 + Math.sin(t * 0.016) * 0.4);
+        const az = -S * (11 + 22 * narrow) + Math.sin(t * 0.013) * 4;
         const a = (az * Math.PI) / 180;
         target.set(pos.x + Math.sin(a) * 100, pos.y - 10.5 + narrow * 4 + Math.sin(t * 0.017) * 1.5, pos.z - Math.cos(a) * 100);
       },
