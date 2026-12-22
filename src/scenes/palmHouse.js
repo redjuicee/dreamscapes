@@ -39,14 +39,14 @@ const MOODS = {
   morning: {
     sun: ['#fff2dc', 3.4], az: -38, el: 38, sky: { zenith: ['#4f8ad0', 0.85], horizon: ['#cfe2ec', 0.95], ground: ['#7c8a70', 0.6] },
     clouds: { cover: 0.42, scale: 1.4, lit: ['#ffffff', 1.25], shade: ['#9fb4cc', 0.85], opacity: 0.9, height: 0.3, wind: [0.004, 0.0015] },
-    amb: ['#d4e4dc', 0.5], bounce: ['#a8a070', 0.2], haze: ['#d4e0cc', 0.5], hazeK: 0.006, air: 0.05, mist: 0.24, wet: 0.25,
+    amb: ['#d4e4dc', 0.5], bounce: ['#a8a070', 0.2], haze: ['#d4e0cc', 0.45], hazeK: 0.0045, air: 0.075, mist: 0.24, wet: 0.25,
     water: '#16382e', iron: '#f0ede4', leafTint: [1, 1, 1],
     post: { exposure: 0.95, bloom: [0.32, 0.6, 0.95], vignette: 0.38, grade: { contrast: 1.1, saturation: 1.12, lift: '#020604', gain: '#fffdf6' } },
   },
   golden: {
     sun: ['#ffbe74', 4.0], az: -58, el: 17, sky: { zenith: ['#5b7cba', 0.95], horizon: ['#ffd0a0', 1.15], ground: ['#6a5a44', 0.55] },
     clouds: { cover: 0.32, scale: 1.3, lit: ['#ffe0c0', 1.3], shade: ['#8a7c9c', 0.8], opacity: 0.85, height: 0.28, wind: [0.004, 0.001] },
-    amb: ['#e8d4b4', 0.42], bounce: ['#b08850', 0.24], haze: ['#f0cc98', 0.6], hazeK: 0.008, air: 0.08, mist: 0.2, wet: 0.2,
+    amb: ['#e8d4b4', 0.42], bounce: ['#b08850', 0.24], haze: ['#f0cc98', 0.55], hazeK: 0.0055, air: 0.12, mist: 0.2, wet: 0.2,
     water: '#1c3428', iron: '#f2e8dc', leafTint: [1.04, 1.0, 0.9],
     post: { exposure: 0.98, bloom: [0.42, 0.62, 0.9], vignette: 0.42, grade: { contrast: 1.08, saturation: 1.12, lift: '#060402', gain: '#fff8ec' } },
   },
@@ -626,6 +626,7 @@ function treeFern(G, rng, crowns, { x, z, h, color }) {
   G.pen({ kind: FERN, color: [0.36, 0.27, 0.19], phase, occ: 0.8 });
   G.tube(trunk, (q) => lerp(0.2, 0.15, q) * (1 + 0.08 * Math.sin(q * 40)), 9);
   const top = trunk[12];
+  G.lathe(top[0], top[1], top[2], [[0.15, 0], [0.13, 0.08], [0.08, 0.14], [0.001, 0.16]], 9);
   const n = 16;
   for (let i = 0; i < n; i++) {
     const ring_ = i / n;
@@ -1280,11 +1281,11 @@ void main() {
       rough = mix(0.3, 0.08, uWet * smoothstep(0.35, 0.75, dsNoise(vP.xz * 0.55 + 3.0)));
       spec = 0.05;
     } else if (kind == ${STONE}) {
-      base *= 0.8 + 0.3 * dsFbm(vP.xz * 3.0 + vP.y * 2.0) + 0.1 * dsNoise(vP.xz * 30.0 + vP.y * 20.0);
+      base *= 0.75 + 0.35 * dsNoise3(vP * 2.5) + 0.12 * dsNoise3(vP * 23.0);
       float damp = 1.0 - smoothstep(0.0, 0.25, vP.y - ${f(POOL.y)});
       float near = 1.0 - smoothstep(0.0, 0.3, abs(length(vP.xz - vec2(${f(POOL.x)}, ${f(POOL.z)})) - ${f(POOL.r)}));
       base *= 1.0 - 0.35 * damp * near;
-      base = mix(base, vec3(0.12, 0.2, 0.06), smoothstep(0.62, 0.8, dsNoise(vP.xz * 4.0 + vP.y)) * 0.5);
+      base = mix(base, vec3(0.12, 0.2, 0.06), smoothstep(0.62, 0.8, dsNoise3(vP * 3.0 + 7.0)) * 0.5);
       rough = 0.6;
     } else if (kind == ${BRICK}) {
       vec2 g = vec2(vP.z, vP.y) / vec2(0.23, 0.075);
@@ -1310,8 +1311,9 @@ void main() {
       rough = 0.85;
     } else if (kind == ${FERN}) {
       // a tree fern's trunk is a mat of brown root hairs
-      float hair = dsNoise(vec2(uv.y * 60.0, vP.y * 6.0)) * dsNoise(vec2(uv.y * 23.0 + 5.0, vP.y * 1.5));
-      base *= 0.6 + 0.9 * hair;
+      float hair = dsNoise(vec2(uv.y * 70.0, vP.y * 9.0)) * dsNoise(vec2(uv.y * 23.0 + 5.0, vP.y * 1.5));
+      float scar = smoothstep(0.55, 0.8, dsNoise(vec2(uv.y * 12.0, vP.y * 5.0) + 3.0));
+      base *= (0.45 + 1.2 * hair) * (1.0 - 0.35 * scar);
       rough = 1.0;
     } else if (kind == ${LEAF}) {
       float rib = 1.0 - smoothstep(0.0, 0.08 + fwidth(uv.y) * 1.5, abs(uv.y));
@@ -1464,6 +1466,35 @@ function hullGeometry() {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   return g;
 }
+
+// Dust and pollen drifting through the warm air, seen only where the sun catches it.
+const MOTE_VS = /* glsl */ `
+attribute vec4 aSeed;
+uniform float uScale;
+uniform vec3 uBox0;
+uniform vec3 uBoxSize;
+varying vec3 vCol;
+void main() {
+  float h = aSeed.w;
+  vec3 p = uBox0 + aSeed.xyz * uBoxSize;
+  p += vec3(sin(uTime * 0.05 + h * 40.0), 0.5 * sin(uTime * 0.03 + h * 17.0), cos(uTime * 0.04 + h * 23.0)) * 0.8;
+  p.y = uBox0.y + mod(p.y - uBox0.y + uTime * 0.02, uBoxSize.y);
+  vec3 lit = sunVis(p, 0.05);
+  vec3 d = p - cameraPosition;
+  float fwd = max(dot(d, uL) / max(length(d), 1e-3), 0.0);
+  float tw = 0.6 + 0.4 * sin(uTime * (0.7 + h) + h * 60.0);
+  vCol = uSun * lit * (0.25 + 2.0 * fwd * fwd * fwd * fwd) * 0.5 * tw;
+  vec4 mv = viewMatrix * vec4(p, 1.0);
+  gl_Position = projectionMatrix * mv;
+  gl_PointSize = clamp(uScale * 0.014 / -mv.z, 1.0, 4.0);
+}`;
+const MOTE_FS = /* glsl */ `
+varying vec3 vCol;
+void main() {
+  float a = 1.0 - smoothstep(0.1, 0.5, length(gl_PointCoord - 0.5));
+  if (a < 0.01 || dot(vCol, vCol) < 1e-6) discard;
+  gl_FragColor = vec4(vCol * a, 1.0);
+}`;
 
 // ------------------------------------------------------------------------------------------ drops
 
@@ -1619,6 +1650,30 @@ export default {
       pts.renderOrder = 5;
       scene.add(pts);
       addUpdater((t, cam, h) => (m.uniforms.uScale.value = h / (2 * Math.tan((cam.fov * DEG) / 2))));
+    }
+
+    // motes in the sunbeams
+    if (!P.night && !P.rain) {
+      const count = LITE ? 900 : 2200;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(count * 3), 3));
+      g.setAttribute('aSeed', new THREE.Float32BufferAttribute(Float32Array.from({ length: count * 4 }, () => rng.next()), 4));
+      const scale = { value: 600 };
+      const m = new THREE.ShaderMaterial({
+        name: 'PalmMotes',
+        uniforms: { ...uniforms, uScale: scale, uBox0: { value: new THREE.Vector3(-9, 0.3, -26) }, uBoxSize: { value: new THREE.Vector3(18, 13, 38) } },
+        defines,
+        vertexShader: NOISE_GLSL + ATMO_GLSL + LIGHT_GLSL + MOTE_VS,
+        fragmentShader: MOTE_FS,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const pts = new THREE.Points(g, m);
+      pts.frustumCulled = false;
+      pts.renderOrder = 6;
+      scene.add(pts);
+      addUpdater((t, cam, h) => (scale.value = h / (2 * Math.tan((cam.fov * DEG) / 2))));
     }
 
     // butterflies over the pool, on fine days
