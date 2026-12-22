@@ -30,6 +30,8 @@ import orbitDawn from './orbitDawn.js';
 import totality from './totality.js';
 import galaxyRise from './galaxyRise.js';
 import worldTree from './worldTree.js';
+import floatingArchive from './floatingArchive.js';
+import moonDoors from './moonDoors.js';
 import harbourLights from './harbourLights.js';
 import neonAlley from './neonAlley.js';
 import calderaTown from './calderaTown.js';
@@ -71,6 +73,8 @@ export const SCENES = [
   totality,
   galaxyRise,
   worldTree,
+  floatingArchive,
+  moonDoors,
   harbourLights,
   neonAlley,
   calderaTown,
