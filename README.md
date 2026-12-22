@@ -45,6 +45,16 @@ Pick a scenery and watch it come alive. Every scene is drawn live in your browse
 | | **Jellyfish Bloom** | Glowing jellyfish pulsing through the deep, trailing beaded tentacles under slow beams of light |
 | | **Balloon Morning** | Dozens of hot-air balloons lifting off at sunrise over a valley of rock chimneys, with a snowy volcano behind |
 | | **Winter Village** | A snowed-in mountain village after dark, with warm windows, a lit tree in the square, chimney smoke and slow snow |
+| | **Prism Spring** | A rainbow-ringed hot spring from above, with steam over deep blue water and tiny walkers on the boardwalk |
+| | **Rose Window** | A great stone nave where the sun throws the colours of a round stained-glass window across the floor |
+| | **Paper Valley** | A pop-up landscape of cut and folded paper, with a little train, sheep, sliding waves and origami birds |
+| | **Murmuration** | Tens of thousands of starlings folding into one living cloud over a still winter marsh |
+| | **Clockwork Hall** | Inside a clock tower, with daylight through the dial, meshing brass wheels, a slow pendulum and a watching cat |
+| | **Ink Mountains** | A living ink-wash painting on rice paper: steep peaks in the mist, cranes, a small boat and one red sun |
+| | **Still Baths** | An endless tiled swimming hall, with sunlight rippling over arches, water and a tree on its own island |
+| | **Dewdrop Web** | A spider's web at first light, with the meadow upside down in every drop |
+| | **Cloud Whales** | A pod of whales swimming between sunlit cloud towers, high above the fields |
+| | **Window Seat** | Tea by the window of an old railway carriage, with the country rolling past forever |
 
 Each scene has endless variations. Press **R** (or *New variation*) to roll a new one; the address bar keeps the scene and its seed (`#aurora-lake/1234`), so you can share a favourite.
 
