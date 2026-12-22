@@ -3,8 +3,7 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, ATMO_GLSL } from '../atmosphere.js';
 import { builder } from '../builder.js';
-import { puff } from '../natureKit.js';
-import { createStalks } from '../flora.js';
+import { createStalks, foliageMaterial, leafyTree, plant } from '../flora.js';
 import { clamp, lerp, lin, makeRng, sunDirection } from '../util.js';
 
 // A travelling fair pitched in a field for the night. A big wheel turns slowly with its spokes of
@@ -407,42 +406,78 @@ function horseGeometry() {
   return b.geometry();
 }
 
-// A standing figure about 1.75 m tall in dark clothes, lit by whatever is near.
-function personGeometry() {
-  const b = builder();
+// People, about 1.75 m tall: legs and shoes, a coat or a jacket or a dress, arms, a neck, a round
+// head with hair or a hat. Parts of kind 4 take each person's coat colour. Bodies are built round
+// and then pressed a little flatter front to back; heads stay round.
+function figure(body, head, { x = 0, z = 0, s = 1, coat = 'long', hat = null, hair = '#2a1e18', skin = '#a87a60', left = null, right = null, balloon = null, scarf = null }) {
+  const P = (px, py, pz) => [x + px * s, py * s, z + pz * s];
+  const turn = (bb, profile, seg, color, k = 0, e = 0, cx = 0, cy = 0, cz = 0, sweep, a0) =>
+    bb.lathe(x + cx * s, cy * s, z + cz * s, profile.map(([r, h]) => [r * s, h * s]), seg, color, k, e, sweep, a0);
   const cloth = [1, 1, 1];
-  for (const s of [-1, 1]) b.rod([[s * 0.085, 0.86, 0], [s * 0.095, 0.45, 0.01], [s * 0.1, 0.03, 0.03]], 0.075, tone(cloth, 0.55), 4, 0, 5);
-  b.box(0, 0.02, 0.06, 0.32, 0.05, 0.24, col('#1a1614'), 0);
-  b.lathe(0, 0, 0, [[0.0, 0.78], [0.15, 0.8], [0.17, 0.95], [0.19, 1.2], [0.23, 1.36], [0.2, 1.45], [0.08, 1.5], [0.0, 1.5]], 9, cloth, 4);
-  b.lathe(0, 0, 0, [[0.0, 1.5], [0.06, 1.52], [0.11, 1.6], [0.11, 1.7], [0.07, 1.76], [0.0, 1.78]], 9, col('#3a2a22'), 0);
-  for (const s of [-1, 1]) b.rod([[s * 0.22, 1.4, 0], [s * 0.25, 1.05, 0.02], [s * 0.24, 0.78, 0.06]], 0.055, cloth, 4, 0, 4);
-  return b.geometry();
+  const legs = coat === 'dress' ? col('#1c1618') : tone(cloth, 0.42);
+  for (const sd of [-1, 1]) {
+    body.rod([P(sd * 0.085, 0.86, 0), P(sd * 0.09, 0.47, 0.015), P(sd * 0.092, 0.09, 0)], 0.056 * s, legs, coat === 'dress' ? 0 : 4, 0, 6);
+    body.rod([P(sd * 0.093, 0.045, -0.035), P(sd * 0.098, 0.04, 0.11)], 0.042 * s, col('#141210'), 0, 0, 5);
+  }
+  const top = [[0.2, 1.32], [0.205, 1.39], [0.15, 1.455], [0.06, 1.485], [0, 1.49]];
+  const torso = {
+    long: [[0, 0.44], [0.205, 0.46], [0.19, 0.7], [0.165, 0.95], [0.168, 1.15], ...top],
+    jacket: [[0, 0.74], [0.18, 0.75], [0.17, 0.95], [0.17, 1.15], ...top],
+    dress: [[0, 0.5], [0.26, 0.52], [0.21, 0.74], [0.145, 0.98], [0.15, 1.15], [0.185, 1.32], [0.19, 1.39], [0.14, 1.45], [0.06, 1.48], [0, 1.485]],
+  }[coat];
+  turn(body, torso, 11, cloth, 4);
+  if (coat === 'jacket') turn(body, [[0, 0.76], [0.155, 0.765], [0.155, 0.9], [0, 0.9]], 10, legs, 4);
+  if (scarf) turn(body, [[0.075, 1.43], [0.115, 1.45], [0.105, 1.53], [0.07, 1.545]], 10, col(scarf), 0);
+  // arms: hanging loose unless a hand reaches for something
+  for (const sd of [-1, 1]) {
+    const want = sd < 0 ? left : right;
+    const hand = want ?? [sd * 0.235, 0.86, 0.05];
+    const elbow = want ? [lerp(sd * 0.22, want[0], 0.35), lerp(1.36, want[1], 0.55) - 0.06, lerp(0, want[2], 0.5) + 0.03] : [sd * 0.25, 1.12, 0.0];
+    body.rod([P(sd * 0.19, 1.39, 0), P(...elbow), P(...hand)], 0.05 * s, cloth, 4, 0, 5);
+    turn(head, [[0, -0.045], [0.032, -0.03], [0.036, 0.0], [0.026, 0.03], [0, 0.04]], 6, col(skin), 0, 0, hand[0], hand[1], hand[2]);
+  }
+  // neck, head, hair
+  head.rod([P(0, 1.45, 0), P(0, 1.55, 0)], 0.042 * s, col(skin), 0, 0, 6);
+  turn(head, [[0, 1.525], [0.06, 1.54], [0.093, 1.585], [0.1, 1.645], [0.09, 1.705], [0.055, 1.75], [0, 1.765]], 11, col(skin));
+  const hc = col(hair);
+  turn(head, [[0.096, 1.6], [0.106, 1.65], [0.1, 1.71], [0.065, 1.765], [0, 1.782]], 11, hc, 0, 0, 0, 0, -0.012, Math.PI * 1.3, Math.PI * 0.5 - Math.PI * 0.65);
+  turn(head, [[0.092, 1.69], [0.08, 1.735], [0.05, 1.772], [0, 1.785]], 11, hc);
+  if (hat === 'beanie') turn(head, [[0, 1.655], [0.109, 1.66], [0.104, 1.73], [0.07, 1.79], [0.03, 1.81], [0, 1.812]], 11, col('#7a2a2a'), 0);
+  if (hat === 'brim') {
+    turn(head, [[0, 1.69], [0.19, 1.69], [0.19, 1.703], [0.11, 1.71], [0, 1.71]], 12, col('#2a2420'), 0);
+    turn(head, [[0.105, 1.705], [0.1, 1.79], [0.09, 1.82], [0, 1.83]], 11, col('#2a2420'), 0);
+  }
+  if (balloon) {
+    const h = balloon.at;
+    const top = [h[0] + 0.12, h[1] + 0.75, h[2] + 0.05];
+    head.rod([P(...h), P(top[0], top[1] - 0.02, top[2])], 0.004, col('#d8d8d8'), 0, 0, 3);
+    turn(head, [[0, -0.02], [0.08, 0.04], [0.15, 0.16], [0.155, 0.28], [0.09, 0.38], [0, 0.4]].map(([r, y]) => [r / s, y / s]), 10, col(balloon.color), 2, 0.2, top[0], top[1], top[2]);
+  }
 }
 
-// Tree clump for the far edge of the field, about one unit tall.
-function treeGeometry(rng) {
-  const parts = [];
-  for (let i = 0; i < 7; i++) {
-    const a = rng.range(0, Math.PI * 2);
-    const r = rng.range(0, 0.25);
-    const c = new THREE.Vector3(Math.cos(a) * r, rng.range(0.5, 0.85) - r * 0.5, Math.sin(a) * r);
-    const g = puff(c, rng.range(0.2, 0.3), rng.range(0.7, 0.9), 1, 0.2);
-    parts.push(g.index ? g.toNonIndexed() : g);
-  }
-  parts.push(new THREE.CylinderGeometry(0.03, 0.05, 0.6, 5, 1, true).translate(0, 0.3, 0).toNonIndexed());
-  for (const g of parts) g.deleteAttribute('uv');
-  const g = mergeGeometries(parts);
-  const count = g.attributes.position.count;
-  const colr = new Float32Array(count * 3);
-  const info = new Float32Array(count * 2);
-  for (let i = 0; i < count; i++) {
-    const k = 0.6 + 0.6 * clamp(g.attributes.position.getY(i), 0, 1);
-    colr.set([k, k, k], i * 3);
-    info.set([4, 0], i * 2);
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(colr, 3));
-  g.setAttribute('aInfo', new THREE.BufferAttribute(info, 2));
-  return g;
+// One geometry per kind of person (or group), so each can be placed as an instance.
+function peopleGeometries() {
+  const make = (...figs) => {
+    const body = builder();
+    const head = builder();
+    for (const f of figs) figure(body, head, f);
+    const g = body.geometry();
+    g.scale(1, 1, 0.74);
+    const out = mergeGeometries([g, head.geometry()]);
+    g.dispose();
+    return out;
+  };
+  return [
+    make({ coat: 'long', hair: '#3a2a1e' }),
+    make({ coat: 'jacket', scarf: '#c8a040', hat: 'beanie', hair: '#1a1412', skin: '#8a5e44' }),
+    make({ coat: 'long', hat: 'brim', hair: '#5a4a3a', skin: '#c09478' }),
+    // a couple, hand in hand
+    make({ x: -0.27, coat: 'jacket', hair: '#2a1a14', right: [0.2, 0.95, 0.08] }, { x: 0.27, s: 0.95, coat: 'dress', hair: '#6a3a22', skin: '#c49a7e', left: [-0.2, 1.0, 0.08] }),
+    // a child holding a balloon
+    make({ s: 0.62, coat: 'jacket', hair: '#4a3020', skin: '#c49a7e', right: [0.22, 1.5, 0.1], balloon: { at: [0.22, 1.5, 0.1], color: '#ff3a5a' } }),
+    // a grown-up and a child, hand in hand
+    make({ x: -0.18, coat: 'long', hair: '#1a1412', skin: '#8a5e44', right: [0.16, 0.86, 0.06] }, { x: 0.3, s: 0.6, coat: 'dress', hair: '#2a1a14', skin: '#8a5e44', left: [-0.35, 1.25, 0.06], right: [0.26, 1.48, 0.12], balloon: { at: [0.26, 1.48, 0.12], color: '#ffd23a' } }),
+  ];
 }
 
 const around = (x, y, z, ry, ox, oz) => new THREE.Vector3(x, y, z).applyAxisAngle(Y, ry).add(new THREE.Vector3(ox, 0, oz)).toArray();
@@ -860,45 +895,62 @@ export default {
     {
       const spots = [];
       for (let i = 0; i < 26; i++) {
-        const z = small.range(-50, -2);
+        const z = small.range(-50, -6);
         const x = small.range(-3.2, 2.6) + (z < -40 ? -1 : 0);
-        spots.push({ x, z, walk: small.next() < 0.5 ? small.range(0.8, 1.3) : 0, h: small.range(0.78, 1.06), seed: small.next(), at: small.next() });
+        spots.push({ x, z, walk: small.next() < 0.5 ? small.range(0.8, 1.3) : 0, h: small.range(0.92, 1.06), seed: small.next(), at: small.next() });
       }
-      for (let i = 0; i < 5; i++) spots.push({ x: hub.x + 4 + i * 0.7, z: hub.z + 9 + i * 0.5, walk: 0, h: small.range(0.85, 1.05), seed: small.next() });
-      for (let i = 0; i < 4; i++) spots.push({ x: carC.x - 7.6 - i * 0.4, z: carC.z + 2.5 + i * 0.8, walk: 0, h: small.range(0.65, 1.02), seed: small.next() });
-      const mesh = new THREE.InstancedMesh(personGeometry(), mat, spots.length);
-      const coats = ['#3a3a4a', '#4a2a2a', '#2a3a4a', '#5a4a3a', '#6a5a4a', '#2a2a2a', '#7a3a3a', '#3a4a3a'];
-      spots.forEach((s, i) => mesh.setColorAt(i, new THREE.Color(...col(small.pick(coats)))));
-      mesh.frustumCulled = false;
-      scene.add(mesh);
+      for (let i = 0; i < 5; i++) spots.push({ x: hub.x + 4 + i * 0.7, z: hub.z + 9 + i * 0.5, walk: 0, h: small.range(0.92, 1.05), seed: small.next() });
+      for (let i = 0; i < 4; i++) spots.push({ x: carC.x - 7.6 - i * 0.4, z: carC.z + 2.5 + i * 0.8, walk: 0, h: small.range(0.9, 1.04), seed: small.next() });
+      // which kind of person each one is: mostly singles, some couples, children with balloons
+      const kinds = peopleGeometries();
+      const weights = [0.24, 0.24, 0.16, 0.16, 0.1, 0.1];
+      const meshes = kinds.map((g) => ({ g, list: [] }));
+      spots.forEach((s) => {
+        let u = small.next();
+        let k = 0;
+        while (k < weights.length - 1 && u > weights[k]) u -= weights[k++];
+        s.mesh = meshes[k];
+        s.idx = meshes[k].list.length;
+        meshes[k].list.push(s);
+      });
+      const coats = ['#3a3a4a', '#4a2a2a', '#2a3a4a', '#5a4a3a', '#6a5a4a', '#2a2a2a', '#7a3a3a', '#3a4a3a', '#5a3a5a', '#2a4a4a'];
+      for (const m of meshes) {
+        m.mesh = new THREE.InstancedMesh(m.g, mat, Math.max(1, m.list.length));
+        m.mesh.count = m.list.length;
+        for (let i = 0; i < m.list.length; i++) m.mesh.setColorAt(i, new THREE.Color(...col(small.pick(coats))));
+        m.mesh.frustumCulled = false;
+        if (m.list.length) scene.add(m.mesh);
+      }
       const m = new THREE.Matrix4();
       const q = new THREE.Quaternion();
       const p = new THREE.Vector3();
       const sc = new THREE.Vector3();
+      const near = -7; // where strollers turn back, well short of the camera
       const place = (t) => {
-        spots.forEach((s, i) => {
+        spots.forEach((s) => {
           let x = s.x;
           let z = s.z;
           let face = s.seed * 6.28;
           if (s.walk) {
             // strolling round the lane: up one side, round the far end, back down the other
-            const L = 2 * 44 + Math.PI * 2.2;
+            const run = 48 + near;
+            const L = 2 * run + Math.PI * 2.2;
             const u = (((s.at * L + s.walk * t) % L) + L) % L;
             const lane = (s.seed - 0.5) * 1.2;
-            if (u < 44) [x, z, face] = [-2.2 + lane, -4 - u, Math.PI];
-            else if (u < 44 + Math.PI * 2.2) {
-              const a = (u - 44) / 2.2;
-              [x, z, face] = [-Math.cos(a) * (2.2 - lane) , -48 - Math.sin(a) * 2.2, Math.PI - a];
-            } else [x, z, face] = [2.2 - lane, -48 + (u - 44 - Math.PI * 2.2), 0];
+            if (u < run) [x, z, face] = [-2.2 + lane, near - u, Math.PI];
+            else if (u < run + Math.PI * 2.2) {
+              const a = (u - run) / 2.2;
+              [x, z, face] = [-Math.cos(a) * (2.2 - lane), -48 - Math.sin(a) * 2.2, Math.PI - a];
+            } else [x, z, face] = [2.2 - lane, -48 + (u - run - Math.PI * 2.2), 0];
           }
           const bob = s.walk ? Math.abs(Math.sin(t * 4.2 + s.seed * 20)) * 0.035 : 0;
           p.set(x, bob, z);
           q.setFromAxisAngle(Y, face);
           sc.set(s.h, s.h, s.h);
           m.compose(p, q, sc);
-          mesh.setMatrixAt(i, m);
+          s.mesh.mesh.setMatrixAt(s.idx, m);
         });
-        mesh.instanceMatrix.needsUpdate = true;
+        for (const k of meshes) k.mesh.instanceMatrix.needsUpdate = true;
       };
       place(0);
       addUpdater(place);
@@ -942,8 +994,14 @@ export default {
       for (const s of [-1, 1]) for (const x of [11, 16, 21, 26]) b.rod([[s * x, 0, 6 - (x - 6.5) * 0.072], [s * x, 1.25, 6 - (x - 6.5) * 0.072]], 0.07, fence, 0, 0, 4);
     }
     {
-      const geo = treeGeometry(small);
-      const list = [];
+      // trees with trunks, limbs and ragged leafy crowns, dark against the sky
+      const tc = col(P.trees);
+      const look = { rng: small, light: { sunDir: sunDir.clone().setY(Math.max(sunDir.y, 0.3)).normalize(), sun: [0.5, 0.45, 0.4], sky: [1, 1, 1], ground: [0.35, 0.35, 0.35] }, bark: tone(tc, 0.9), dark: tone(tc, 0.55), leaf: tone(tc, 1.7) };
+      const kinds = [
+        leafyTree({ ...look, cards: 420, cardSize: 0.12, puffs: 8, puffSize: [0.08, 0.13], limbs: 6, reach: 0.82, sides: 4, crown: { y: 0.66, r: 0.46, h: 0.26 }, droop: 0.3 }),
+        leafyTree({ ...look, cards: 360, cardSize: 0.12, puffs: 7, puffSize: [0.07, 0.12], limbs: 5, reach: 0.7, sides: 4, fork: 0.42, crown: { y: 0.74, r: 0.32, h: 0.3 } }),
+      ];
+      const spots = [[], []];
       // a hedgerow of copses round the field, thicker in clumps, with a few tall ones standing out
       for (let c = 0; c < 26; c++) {
         const a = lerp(-1.5, 1.5, c / 25) + small.range(-0.04, 0.04);
@@ -952,25 +1010,21 @@ export default {
         for (let i = 0; i < n; i++) {
           const aa = a + small.range(-0.035, 0.035);
           const rr = r + small.range(-8, 12);
-          list.push([Math.sin(aa) * rr, -Math.cos(aa) * rr - 10, small.range(9, 17) * (small.next() < 0.12 ? 1.35 : 1)]);
+          const h = small.range(9, 17) * (small.next() < 0.12 ? 1.35 : 1);
+          spots[i % 2].push({ x: Math.sin(aa) * rr, z: -Math.cos(aa) * rr - 10, y: -0.5, k: h * 1.15, w: small.range(0.8, 1.1), yaw: small.range(0, 6.3), tint: small.range(0.8, 1.3) });
         }
       }
       for (let i = 0; i < 30; i++) {
         const a = small.range(-1.2, 1.2);
         const r = small.range(230, 320);
-        list.push([Math.sin(a) * r, -Math.cos(a) * r, small.range(18, 30)]);
+        spots[i % 2].push({ x: Math.sin(a) * r, z: -Math.cos(a) * r, y: -0.5, k: small.range(18, 30) * 1.15, w: small.range(0.8, 1.1), yaw: small.range(0, 6.3), tint: small.range(0.8, 1.3) });
       }
-      const trees = new THREE.InstancedMesh(geo, mat, list.length);
-      const m = new THREE.Matrix4();
-      const q = new THREE.Quaternion();
-      list.forEach(([x, z, h], i) => {
-        q.setFromAxisAngle(Y, small.range(0, 6.3));
-        m.compose(new THREE.Vector3(x, -0.5, z), q, new THREE.Vector3(h * small.range(0.65, 0.95), h, h * small.range(0.65, 0.95)));
-        trees.setMatrixAt(i, m);
-        trees.setColorAt(i, new THREE.Color(...col(P.trees, small.range(0.8, 1.3))));
+      const leafMat = foliageMaterial(atmo, { shape: 'leaf', cells: 3 });
+      kinds.forEach((g, i) => {
+        const trees = plant(g, leafMat, spots[i], () => 0, { sink: 0 });
+        trees.frustumCulled = false;
+        scene.add(trees);
       });
-      trees.frustumCulled = false;
-      scene.add(trees);
     }
 
     const staticMesh = new THREE.Mesh(statics.geometry(), mat);
