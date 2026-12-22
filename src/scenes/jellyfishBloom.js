@@ -192,7 +192,13 @@ const JELLY_FS =
       float hem = smoothstep(0.9, 0.99, u);
       float freckle = smoothstep(0.7, 0.86, dsNoise(vec2(v * 7.0, u * 16.0) + vMisc.y * 50.0)) * smoothstep(0.1, 0.4, u) * (1.0 - hem);
       float wave = exp(-sq((run - u) * 6.0));
-      col = vA * (0.035 + 0.8 * edge) + mix(vA, vB, 0.6) * ribs * 0.16;
+      // canals that fork on their way to the hem, faint rings of muscle, and a bright bead on every lappet
+      float fork = v * 16.0 + sin(u * 21.0 + vMisc.y * 9.0) * 0.35 * u;
+      float canal = pow(abs(cos(fork)), 40.0) * smoothstep(0.45, 0.62, u) + pow(abs(cos(fork * 2.0 + sin(u * 33.0) * 0.4)), 30.0) * smoothstep(0.7, 0.82, u) * 0.7;
+      float rings = 0.5 + 0.5 * sin(u * 95.0);
+      float bead = pow(0.5 + 0.5 * cos(v * 32.0), 6.0) * exp(-sq((u - 0.965) / 0.018));
+      col = vA * (0.035 + 0.8 * edge) + mix(vA, vB, 0.6) * (ribs * 0.16 + canal * 0.2 * (1.0 - hem) + rings * rings * 0.035 * smoothstep(0.3, 0.8, u));
+      col += vB * bead * (0.7 + 0.5 * sin(uTime * 0.9 + v * 3.0 + vMisc.y * 20.0));
       col += vB * (hem * 0.38 + freckle * 0.12 + wave * 0.18);
       col += uTop * max(N.y, 0.0) * (0.05 + 0.35 * edge);
       alpha = 0.08 + 0.5 * edge + 0.12 * hem;
@@ -207,10 +213,13 @@ const JELLY_FS =
     } else if (part < 2.5) {
       float fade = pow(1.0 - u, 1.1) * smoothstep(0.0, 0.05, u);
       float frill = 0.35 + 0.65 * v * v;
-      float veins = 0.75 + 0.25 * sin(u * 60.0 + v * 3.0);
+      // lace: gathered folds, thin between them and bright along the ruffled hem
+      float fold = dsNoise(vec2(u * 34.0 + sin(v * 3.0) * 1.5, v * 2.6 + vGeo.w * 30.0));
+      float veins = 0.3 + 1.25 * smoothstep(0.38, 0.72, fold) * smoothstep(1.0, 0.8, fold);
+      veins += 0.9 * smoothstep(0.75, 0.97, abs(v)) * (0.6 + 0.4 * sin(u * 80.0 + vGeo.w * 9.0));
       float wave = exp(-sq((run - 1.0 - u * 1.4) * 4.0));
-      col = mix(vB, vA, smoothstep(0.0, 0.7, u)) * (frill * veins * 0.42 + wave * 0.25) * fade;
-      alpha = 0.28 * fade * frill;
+      col = mix(vB, vA, smoothstep(0.0, 0.7, u)) * (frill * veins * 0.36 + wave * 0.25) * fade;
+      alpha = 0.26 * fade * frill * min(veins, 1.0);
     } else {
       float fade = pow(1.0 - u, 1.25) * smoothstep(0.0, 0.02, u);
       float bead = pow(max(0.5 + 0.5 * sin(u * 120.0 + vGeo.w * 50.0), 0.0), 8.0);
@@ -438,7 +447,7 @@ export default {
     }
 
     const snow = createParticles({ rng, count: 1300, box: [44, 30, 44], color: [P.top, 0.8], size: 0.035, velocity: [0.05, -0.12, 0.03], sway: 0.5, opacity: 0.6, twinkle: 0.4 });
-    const sparks = createParticles({ rng, count: 170, box: [36, 24, 36], color: [P.jellies[2][0], 2.2], size: 0.055, velocity: [-0.04, 0.1, 0.05], sway: 0.9, opacity: 0.9, twinkle: 1 });
+    const sparks = createParticles({ rng, count: 260, box: [36, 24, 36], color: [P.jellies[2][0], 2.2], size: 0.055, velocity: [-0.04, 0.1, 0.05], sway: 0.9, opacity: 0.9, twinkle: 1 });
     for (const p of [snow, sparks]) {
       // keep motes off the lens, where they turn into blobs
       p.object.material.vertexShader = p.object.material.vertexShader.replace('smoothstep(0.4, 2.5, dist)', 'smoothstep(2.0, 7.0, dist)');
