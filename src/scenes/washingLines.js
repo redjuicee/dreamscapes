@@ -35,13 +35,13 @@ const MOODS = {
   windy: {
     zenith: '#4a5668', horizon: '#a8b2b8', ground: '#3a3c40', skyCurve: 0.7, sunEl: 24, sunAz: [40, 60],
     sun: '#e8ecf0', sunK: 0.55, sky: ['#a8b4c4', 0.85], bounce: ['#c8ccd0', 0.12], glow: [0.15, 6, 0, 0.6], horizonGlow: 0.05,
-    clouds: { cover: 0.82, lit: ['#b8bec8', 0.95], shade: '#3e4450', opacity: 0.95, scale: 0.42 }, haze: ['#9aa4ac', 0.5], fog: 0.0034,
+    clouds: { cover: 0.55, lit: ['#b8bec8', 0.95], shade: '#3e4450', opacity: 0.7, scale: 0.6 }, haze: ['#9aa4ac', 0.5], fog: 0.0034,
     deep: '#152a36', scatter: '#2a5a60', glitter: 0.12, wind: 1.5, exposure: 0.84, rays: 0, rain: 1,
     grade: { contrast: 1.14, saturation: 0.92, lift: '#0a0e14', gain: '#f4f8fa' },
   },
 };
 
-const K = { wall: 0, roof: 1, tile: 2, metal: 3, leaf: 4, glass: 5, paint: 6, pave: 7 };
+const K = { wall: 0, roof: 1, tile: 2, metal: 3, leaf: 4, glass: 5, paint: 6, pave: 7, far: 8 };
 const ROOF = 44; // our roof, metres above the sea
 const EYE = ROOF + 1.62;
 
@@ -175,10 +175,24 @@ function townMaterial(atmo, shared) {
             gloss = 2.0;
           } else if (k < 6.5) {
             alb *= 0.8 + 0.25 * dsNoise(vec2(u * 12.0, vWorld.y * 1.5));
-          } else {
+          } else if (k < 7.5) {
             // the street and harbour stones
             vec2 q = vWorld.xz * 1.4;
             alb *= 0.8 + 0.3 * dsHash12(floor(q + floor(q.y) * 0.5));
+          } else {
+            // far houses: rows of windows and shutters drawn on the plaster
+            float fl = vWorld.y - groundAt(vWorld.z);
+            float fy = fract(fl / 3.05);
+            float cu = u / 2.4 + 0.5;
+            float fx = fract(cu);
+            vec2 cell = vec2(floor(cu), floor(fl / 3.05));
+            float h = dsHash12(cell + floor(vWorld.z * 0.37) * 7.13);
+            float w = step(0.34, fy) * step(fy, 0.8) * step(0.32, fx) * step(fx, 0.68) * step(0.2, h) * step(1.0, fl);
+            float sh = step(0.21, fx) * step(fx, 0.79) * step(0.34, fy) * step(fy, 0.8) * step(0.2, h) * step(1.0, fl) * step(0.45, h);
+            vec3 shut = mix(vec3(0.07, 0.17, 0.12), vec3(0.2, 0.09, 0.04), step(0.75, h));
+            alb *= 0.88 + 0.2 * dsNoise(vWorld.xy * 0.3);
+            alb = mix(alb, shut, sh * (1.0 - w) * 0.85);
+            alb = mix(alb, h > 0.7 ? shut : vec3(0.035, 0.035, 0.04), w * 0.9);
           }
           float nl = dot(N, uSunDir);
           float shade = nl > 0.0 || through > 0.0 ? sunShadow(vWorld, N) : 0.0;
@@ -398,6 +412,65 @@ function rainShafts(atmo, centers, colour) {
   return mesh;
 }
 
+// A low, heavy deck of rain cloud for the windy day: lumpy grey bellies with darker bases and a few
+// paler gaps, drawn on a dome that follows the camera.
+function cloudDeck(atmo, dark, pale) {
+  const g = new THREE.SphereGeometry(5000, 64, 20, 0, Math.PI * 2, 0, Math.PI / 2);
+  const m = new THREE.ShaderMaterial({
+    name: 'CloudDeck',
+    uniforms: { ...atmo.uniforms, uDark: { value: new THREE.Color(...dark) }, uPale: { value: new THREE.Color(...pale) } },
+    vertexShader: /* glsl */ `
+      varying vec3 vDir;
+      void main() {
+        vDir = position;
+        gl_Position = projectionMatrix * viewMatrix * vec4(position + cameraPosition, 1.0);
+      }`,
+    fragmentShader:
+      NOISE_GLSL +
+      ATMO_GLSL +
+      /* glsl */ `
+      uniform vec3 uDark;
+      uniform vec3 uPale;
+      varying vec3 vDir;
+      float lumps(vec2 p) {
+        float v = 0.0;
+        float a = 0.55;
+        for (int i = 0; i < 4; i++) {
+          float n = dsNoise(p);
+          v += a * (1.0 - abs(n * 2.0 - 1.0));
+          p = mat2(1.7, 1.1, -1.1, 1.7) * p + 3.1;
+          a *= 0.5;
+        }
+        return v;
+      }
+      void main() {
+        vec3 rd = vDir / max(length(vDir), 1e-3);
+        if (rd.y <= 0.0) discard;
+        vec2 uv = rd.xz / (rd.y + 0.2) * 0.62 + vec2(uTime * 0.007, uTime * 0.0025);
+        float big = dsFbm(uv * 0.55 + 7.0);
+        float d = lumps(uv * 1.8) * 0.75 + big * 0.6;
+        float cover = smoothstep(0.42, 0.78, d);
+        // lit from above: a step towards the light reads the cloud's top, its belly stays dark
+        vec2 toSun = normalize(uSunDir.xz + vec2(1e-4)) * 0.06;
+        float d2 = lumps(uv * 1.8 + toSun) * 0.75 + dsFbm(uv * 0.55 + 7.0 + toSun * 0.3) * 0.6;
+        float lit = clamp(0.5 + (d2 - d) * 4.0 + (d - 0.6) * 0.8, 0.0, 1.0);
+        vec3 col = mix(uDark, uPale, lit);
+        col = mix(col, uPale * 1.1, (1.0 - cover) * 0.6);
+        float hz = exp(-rd.y * 7.0);
+        col = mix(col, atmoBase(rd), hz * 0.85);
+        float a = (0.55 + 0.45 * cover) * smoothstep(0.0, 0.06, rd.y);
+        gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
+      }`,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.BackSide,
+  });
+  const mesh = new THREE.Mesh(g, m);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = -5;
+  return mesh;
+}
+
 // ---------------------------------------------------------------------------------------------
 
 export default {
@@ -409,6 +482,8 @@ export default {
 
   build({ scene, atmo, rng, noise, renderer, camera, addUpdater }) {
     const light = window.matchMedia('(pointer: coarse)').matches;
+    // 0 on a wide screen, 1 on a tall phone
+    const narrow = 1 - clamp((camera.aspect - 0.6) / 0.9, 0, 1);
     const P = MOODS[rng.pick(['morning', 'noon', 'evening', 'windy'])];
     const S = rng.sign(); // which side the sun stands
     const sunDir = sunDirection(S * rng.range(P.sunAz[0], P.sunAz[1]), P.sunEl);
@@ -428,7 +503,7 @@ export default {
 
     const wind = {
       uWind: { value: P.wind },
-      uWindDir: { value: new THREE.Vector2(S * 0.8, 0.6).normalize() },
+      uWindDir: { value: new THREE.Vector2(S * 0.8, -0.6).normalize() },
     };
 
     const b = builder();
@@ -441,7 +516,8 @@ export default {
     const greens = ['#3d6a2e', '#4f7a34', '#2e5a2a', '#5a8040'].map((c) => lin(c));
     const flowers = ['#e0303a', '#f05a7a', '#f0f0e8', '#f0a030', '#c03070'].map((c) => lin(c));
 
-    // little leafy clumps: dozens of small cards around a centre
+    // little leafy clumps: dozens of small pointed leaves facing out from a centre, all of one green,
+    // and on flowering plants a few round heads of blossom on top
     const bush = (cx, cy, cz, r, n, flower = 0, size = 0.07, squash = 0.8, fine = 1) => {
       n = Math.round(n * fine * fine * 1.3);
       size /= fine;
@@ -450,24 +526,55 @@ export default {
         size *= 1.35;
       }
       const fc = rng.pick(flowers);
+      const green = rng.pick(greens);
+      const leaf = (p, nrm, s, c, petal) => {
+        // a frame on the leaf's plane, turned at random about its normal
+        let tx = [nrm[2], 0, -nrm[0]];
+        let l = Math.hypot(...tx);
+        if (l < 0.2) {
+          tx = [1, 0, 0];
+          l = 1;
+        }
+        tx = tx.map((v) => v / l);
+        let ty = [nrm[1] * tx[2] - nrm[2] * tx[1], nrm[2] * tx[0] - nrm[0] * tx[2], nrm[0] * tx[1] - nrm[1] * tx[0]];
+        const t = rng.range(0, 6.283);
+        const [c0, s0] = [Math.cos(t), Math.sin(t)];
+        [tx, ty] = [tx.map((v, o) => v * c0 + ty[o] * s0), tx.map((v, o) => -v * s0 + ty[o] * c0)];
+        const at = (i2, j) => [0, 1, 2].map((o) => p[o] + tx[o] * s * i2 + ty[o] * s * j);
+        if (petal) b.quad(at(-0.7, 0), at(0, -0.7), at(0.7, 0), at(0, 0.7), c, K.leaf);
+        else b.quad(at(-0.42, -0.1), at(0, -0.9), at(0.42, -0.1), at(0, 1.15), c, K.leaf, 0, [c, c.map((v) => v * 0.55), c, c.map((v) => v * 1.15)]);
+      };
+      const out = (h, a) => {
+        const q = Math.sqrt(Math.max(0, 1 - h * h));
+        return [Math.cos(a) * q, h, Math.sin(a) * q];
+      };
       for (let i = 0; i < n; i++) {
         const a = rng.range(0, 6.283);
-        const h = rng.range(-0.4, 1);
-        const q = Math.sqrt(1 - h * h);
-        const R = r * (0.7 + 0.35 * rng.next());
-        const p = [cx + Math.cos(a) * q * R, cy + h * R * squash, cz + Math.sin(a) * q * R];
-        const s = size * rng.range(0.7, 1.3);
-        const t = rng.range(0, 6.283);
-        const tx = [Math.cos(t), rng.range(-0.3, 0.6), Math.sin(t)];
-        const ty = [-Math.sin(t) * 0.6, 0.8, Math.cos(t) * 0.6];
-        const at = (i2, j) => [0, 1, 2].map((o) => p[o] + tx[o] * s * i2 + ty[o] * s * j);
-        const bloom = rng.next() < flower * (h * 0.5 + 0.5);
-        const c = (bloom ? fc : rng.pick(greens)).map((v) => v * rng.range(0.75, 1.2) * (0.7 + 0.3 * (h * 0.5 + 0.5)));
-        // a pointed leaf, darker where it joins the stem
-        const dk = c.map((v) => v * 0.55);
-        const lt = c.map((v) => v * 1.15);
-        if (bloom) b.quad(at(-0.8, 0), at(0, -0.8), at(0.8, 0), at(0, 0.8), c, K.leaf);
-        else b.quad(at(-0.5, -0.1), at(0, -0.9), at(0.5, -0.1), at(0, 1.1), c, K.leaf, 0, [c, dk, c, lt]);
+        const h = rng.range(-0.35, 1);
+        const d = out(h, a);
+        const R = r * (0.65 + 0.4 * rng.next());
+        const p = [cx + d[0] * R, cy + d[1] * R * squash, cz + d[2] * R];
+        const nrm = [d[0] * 0.7, 0.5 + d[1] * 0.5, d[2] * 0.7];
+        const nl = Math.hypot(...nrm);
+        const c = green.map((v) => v * rng.range(0.82, 1.12) * (0.6 + 0.4 * (h * 0.5 + 0.5)));
+        leaf(p, nrm.map((v) => v / nl), size * rng.range(0.75, 1.25), c, false);
+      }
+      if (flower > 0) {
+        const heads = Math.round(2 + flower * 9 * Math.min(1.5, r / 0.25));
+        for (let k = 0; k < heads; k++) {
+          const a = rng.range(0, 6.283);
+          const h = rng.range(0.15, 0.95);
+          const d = out(h, a);
+          const R = r * 1.02;
+          const hc = [cx + d[0] * R, cy + d[1] * R * squash + size * 0.5, cz + d[2] * R];
+          const m = Math.round(9 * Math.min(fine, 2.2)) + 3;
+          const hr = size * 1.3;
+          for (let i = 0; i < m; i++) {
+            const dd = out(rng.range(0, 1), rng.range(0, 6.283));
+            const p = [hc[0] + dd[0] * hr, hc[1] + dd[1] * hr * 0.7, hc[2] + dd[2] * hr];
+            leaf(p, dd, size * rng.range(0.5, 0.75), fc.map((v) => v * rng.range(0.8, 1.1)), true);
+          }
+        }
       }
     };
     const pot = (x, y, z, r, plant = true, fine = 1) => {
@@ -537,6 +644,31 @@ export default {
       } else b.quad(pt(-w / 2, y, 0.06), pt(w / 2, y, 0.06), pt(w / 2, y + h, 0.06), pt(-w / 2, y + h, 0.06), trim, K.paint);
     };
 
+    // a town pigeon standing on a ledge, looking along ry
+    const pigeon = (x, y, z, ry, sc = 1) => {
+      const grey = lin(rng.pick(['#9a9ca6', '#a8aab4', '#8c8e98', '#b4b4bc', '#7e7a80', '#c8c4c0']));
+      const dark = grey.map((v) => v * 0.45);
+      b.at(x, y + 0.11 * sc, z, ry, Math.PI / 2 - 0.32, 0);
+      b.lathe(0, 0, 0, [[0.001, -0.17 * sc], [0.035 * sc, -0.12 * sc], [0.075 * sc, -0.04 * sc], [0.088 * sc, 0.04 * sc], [0.072 * sc, 0.11 * sc], [0.001, 0.15 * sc]], 9, grey, K.paint);
+      b.at(x, y, z, ry, 0, 0);
+      // folded wings with their two dark bars, the tail, the neck sheen, the head and beak
+      for (const sd of [-1, 1]) {
+        b.box(sd * 0.068 * sc, 0.135 * sc, -0.05 * sc, 0.02 * sc, 0.075 * sc, 0.2 * sc, grey.map((v) => v * 1.12), K.paint);
+        for (const zz of [-0.07, -0.11]) b.box(sd * 0.079 * sc, 0.135 * sc, zz * sc, 0.006 * sc, 0.06 * sc, 0.018 * sc, dark, K.paint);
+      }
+      b.box(0, 0.085 * sc, -0.21 * sc, 0.075 * sc, 0.018 * sc, 0.14 * sc, grey.map((v) => v * 0.8), K.paint);
+      b.box(0, 0.085 * sc, -0.275 * sc, 0.078 * sc, 0.02 * sc, 0.02 * sc, dark, K.paint);
+      b.lathe(0, 0.15 * sc, 0.08 * sc, [[0.05 * sc, 0], [0.042 * sc, 0.05 * sc], [0.034 * sc, 0.08 * sc]], 8, lin(rng.pick(['#5a7470', '#6a5a78', '#5a6a6a'])), K.metal);
+      b.lathe(0, 0.22 * sc, 0.1 * sc, [[0.001, 0], [0.032 * sc, 0.012 * sc], [0.04 * sc, 0.04 * sc], [0.03 * sc, 0.07 * sc], [0.001, 0.078 * sc]], 8, grey.map((v) => v * 0.85), K.paint);
+      b.box(0, 0.255 * sc, 0.15 * sc, 0.012 * sc, 0.012 * sc, 0.045 * sc, lin('#3a3434'), K.paint);
+      b.box(0, 0.262 * sc, 0.128 * sc, 0.022 * sc, 0.01 * sc, 0.015 * sc, lin('#e8e4e0'), K.paint);
+      for (const sd of [-1, 1]) {
+        b.box(sd * 0.032 * sc, 0.045 * sc, 0.02 * sc, 0.012 * sc, 0.09 * sc, 0.012 * sc, lin('#c86a6a'), K.paint);
+        b.box(sd * 0.031 * sc, 0.258 * sc, 0.13 * sc, 0.008 * sc, 0.012 * sc, 0.012 * sc, lin('#e89040'), K.paint);
+      }
+      b.home();
+    };
+
     // --- laundry: collected here and built into its own mesh -----------------------------------
     const cloth = { pos: [], col: [], q: [], start: [], line: [], pat: [], piece: [], index: [] };
     const sheetCols = ['#fbfaf6', '#f6f2ea', '#eef2f6', '#f8f4e4', '#dfe8f2', '#f4dede', '#e8f0e0', '#f6ecd4', '#d8e6f0'].map((c) => lin(c));
@@ -580,13 +712,15 @@ export default {
     };
     // a line between two poles, hung full of washing. `fine` sets how finely the cloth is cut.
     let pegFine = 1;
-    const washLine = (A, B, fine, fill = 0.85, allSheets = false, small = false) => {
+    const washLine = (A, B, fine, fill = 0.85, allSheets = false, small = false, o = {}) => {
       pegFine = fine;
       const dx = B[0] - A[0];
       const dz = B[2] - A[2];
       const L = Math.hypot(dx, dz);
       const dir = [dx / L, dz / L];
-      const sag = 0.08 + L * 0.018;
+      const sag = o.sag ?? 0.08 + L * 0.018;
+      // a stretch of the line (world x) left bare, to look through
+      const gapAt = (s0, s1) => o.gap && Math.max(A[0] + dir[0] * s0, A[0] + dir[0] * s1) > o.gap[0] && Math.min(A[0] + dir[0] * s0, A[0] + dir[0] * s1) < o.gap[1];
       const pts = [];
       for (let i = 0; i <= 12; i++) {
         const s = (i / 12) * L;
@@ -596,11 +730,11 @@ export default {
       let s = rng.range(0.1, 0.4);
       const sheetDay = allSheets || rng.next() < 0.3;
       while (s < L - 0.4) {
-        if (rng.next() > fill) {
+        if (rng.next() > fill || gapAt(s, s + 0.8)) {
           s += rng.range(0.3, 0.9);
           continue;
         }
-        const r = small ? 0.8 + rng.next() * 0.2 : rng.next();
+        const r = small ? 0.3 + rng.next() * 0.7 : rng.next();
         const nu = Math.max(2, Math.round(fine * 7));
         if (!small && (sheetDay || r < 0.3)) {
           const w = Math.min(rng.range(1.5, 2.3), L - 0.2 - s);
@@ -633,84 +767,75 @@ export default {
     };
 
     // --- the house we stand on ------------------------------------------------------------------
+    // We stand two metres back from the low front parapet, among the washing: lines run out over the
+    // street on both sides of us to poles on the next roofs, and one more crosses just above the
+    // parapet, so sheets and shirts frame the view of the roofs stepping down to the sea.
     const ourGround = groundAt(0);
     const wallCol = rng.pick(plasters);
+    const capCol = lin('#ece6da');
+    const camX = S * 0.25;
+    const camZ = -8.0;
+    // is (x, z) within the view's cone, give or take `deg`?
+    const inView = (x, z, deg) => {
+      const az = (Math.atan2(x - camX, camZ - z) * 180) / Math.PI;
+      return Math.abs(az + S * 9) < deg;
+    };
     b.box(0, (ourGround + ROOF) / 2 - 2, -1, 22, ROOF - ourGround + 4, 18, wallCol, K.wall);
     b.box(0, ROOF + 0.01, -1, 21.6, 0.02, 17.6, rng.pick(roofCols), K.roof);
-    const para = (x, z, w, d) => {
-      b.box(x, ROOF + 0.38, z, w, 0.76, d, wallCol, K.wall);
-      b.box(x, ROOF + 0.8, z, w + 0.1, 0.08, d + 0.1, lin('#e8e2d6'), K.wall);
+    const para = (x, z, w, d, h = 0.6) => {
+      b.box(x, ROOF + h / 2, z, w, h, d, wallCol, K.wall);
+      b.box(x, ROOF + h + 0.035, z, w + 0.1, 0.07, d + 0.1, capCol, K.wall);
     };
-    {
-      // an iron railing along the front, so the town shows through below us
-      b.box(0, ROOF + 0.08, -9.85, 22, 0.16, 0.3, wallCol, K.wall);
-      b.box(0, ROOF + 0.98, -9.85, 22, 0.05, 0.07, iron, K.metal);
-      b.box(0, ROOF + 0.3, -9.85, 22, 0.03, 0.04, iron, K.metal);
-      for (let x = -10.9; x <= 10.9; x += 0.13) b.box(x, ROOF + 0.57, -9.85, 0.018, 0.82, 0.018, iron, K.metal);
-      for (let x = -10.8; x <= 10.9; x += 1.8) b.box(x, ROOF + 0.55, -9.85, 0.05, 0.9, 0.05, iron, K.metal);
+    para(0, -9.85, 22, 0.3);
+    para(-10.85, -1, 0.3, 18, 0.9);
+    para(10.85, -1, 0.3, 18, 0.9);
+    // pots of geraniums, basil and rosemary along the parapet and a planter of herbs at its foot
+    for (let x = -10.4; x < 10.4; ) {
+      const near = Math.abs(x - camX) < 4;
+      const r = near ? rng.range(0.12, 0.2) : rng.range(0.14, 0.24);
+      const under = narrow > 0.5 && Math.abs(x - camX) < 0.6;
+      if (!under && rng.next() < (near ? 0.8 : 0.5)) pot(x, ROOF + 0.67, -9.85, r, true, near ? 2.6 : 0.8);
+      x += r * 2 + rng.range(0.15, near ? 0.5 : 1.4);
     }
-    para(-10.85, -1, 0.3, 18);
-    para(10.85, -1, 0.3, 18);
-    // a stair hut with its door, our way up
+    for (const dx of [S * rng.range(0.45, 0.85), -S * rng.range(1.0, 1.5)]) pigeon(camX + dx, ROOF + 0.705, -9.82, (rng.next() < 0.5 ? 1 : -1) * rng.range(1.3, 1.85), 1.05);
+    // a stair hut with its door, our way up, and the chair and table behind us
     const hutX = -S * 6.5;
     b.box(hutX, ROOF + 1.3, 5, 3.4, 2.6, 3.0, wallCol, K.wall);
     b.box(hutX, ROOF + 2.66, 5, 3.7, 0.12, 3.3, lin('#d8d0c0'), K.wall);
     win(hutX, ROOF + 0.02, 3.5, 0, -1, 0.9, 2.0, rng.pick(shutters), false);
-    // the striped awning on the sunny side over a little table
-    {
-      const ax = S * 8.4;
-      const stripeA = lin(rng.pick(['#e8f0f4', '#f4ece0']));
-      const stripeB = lin(rng.pick(['#3a78b8', '#d84a3a', '#3a9a7a', '#e8a030']));
-      const n = 10;
-      for (let i = 0; i < n; i++) {
-        const x0 = ax - 2 + (i / n) * 4;
-        const x1 = ax - 2 + ((i + 1) / n) * 4;
-        b.quad([x0, ROOF + 2.0, -4.0], [x1, ROOF + 2.0, -4.0], [x1, ROOF + 2.5, -1.0], [x0, ROOF + 2.5, -1.0], i % 2 ? stripeA : stripeB, K.leaf);
-        b.quad([x0, ROOF + 1.78, -4.0], [x1, ROOF + 1.78, -4.0], [x1, ROOF + 2.0, -4.0], [x0, ROOF + 2.0, -4.0], i % 2 ? stripeA : stripeB, K.leaf);
-      }
-      for (const x of [ax - 2, ax + 2]) b.rod([[x, ROOF, -4.0], [x, ROOF + 2.0, -4.0]], 0.03, iron, K.metal, 0, 4);
-      b.lathe(ax, ROOF, -2.5, [[0.04, 0], [0.04, 0.72], [0.55, 0.72], [0.55, 0.76], [0.001, 0.76]], 14, lin('#e8e4dc'), K.metal);
-      for (const dz of [-0.9, 0.9]) {
-        b.box(ax + 0.2, ROOF + 0.45, -2.5 + dz, 0.45, 0.04, 0.45, lin('#3a5a7a'), K.paint);
-        b.box(ax + 0.2, ROOF + 0.22, -2.5 + dz, 0.04, 0.45, 0.04, iron, K.metal);
-      }
-    }
-    for (let x = -10; x < 10; x += rng.range(0.9, 2.2)) if (rng.next() < 0.55) pot(x, ROOF, -9.35, rng.range(0.14, 0.24), true, 2.2);
-    for (let i = 0; i < 4; i++) pot(S * 9.8, ROOF, -1 + i * 1.1, rng.range(0.2, 0.3), true, 1.6);
-    pot(-S * 0.2, ROOF, -9.2, 0.28, true, 2.4);
-    b.box(S * 4.5, ROOF + 0.25, -9.1, 3.0, 0.5, 0.5, lin('#9a6a48'), K.paint);
-    for (let i = 0; i < 6; i++) bush(S * 4.5 + (i - 2.5) * 0.48, ROOF + 0.55, -9.1, 0.28, 70, 0.15, 0.05, 0.6, 2.4);
     tank(-S * 8.6, ROOF, -7.5, 0.55, 1.3, 1);
+    chimney(S * 9, ROOF, 2, 1.2);
+    aerial(S * 9, ROOF, 6);
     {
-      // a wicker basket of washing still to hang, a plastic chair, a bucket
-      const bx = -S * 0.2;
-      const bz = -8.0;
+      // a wicker basket of washing still to hang, and a bucket
+      const bx = camX + S * 1.1;
+      const bz = -8.9;
       b.lathe(bx, ROOF, bz, [[0.26, 0], [0.33, 0.32], [0.35, 0.34], [0.001, 0.3]], 14, lin('#c8a468'), K.paint);
       for (let i = 0; i < 7; i++) {
         const r = rng.range(0.1, 0.18);
         b.lathe(bx + rng.range(-0.14, 0.14), ROOF + 0.27, bz + rng.range(-0.14, 0.14), [[r, 0], [r * 0.9, r * 0.35], [r * 0.5, r * 0.6], [0.001, r * 0.7]], 6, rng.pick([...sheetCols, ...brights]), K.leaf, 0, Math.PI * 2, rng.range(0, 3));
       }
-      const cx = S * 7.4;
-      const cz = -8.2;
-      const white = lin('#eeeeea');
-      b.box(cx, ROOF + 0.44, cz, 0.46, 0.05, 0.44, white, K.paint);
-      b.box(cx, ROOF + 0.72, cz + 0.22, 0.46, 0.5, 0.04, white, K.paint);
-      for (const [dx, dz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) b.box(cx + dx * 0.2, ROOF + 0.21, cz + dz * 0.19, 0.04, 0.44, 0.04, white, K.paint);
-      b.lathe(S * 2.4, ROOF, -8.9, [[0.12, 0], [0.15, 0.28], [0.001, 0.26]], 10, lin('#3a7ab8'), K.paint);
+      b.lathe(camX - S * 1.0, ROOF, -9.3, [[0.12, 0], [0.15, 0.28], [0.001, 0.26]], 10, lin('#3a7ab8'), K.paint);
     }
-    chimney(S * 9, ROOF, 2, 1.2);
-    aerial(S * 9, ROOF, 6);
 
-    // Our two lines run across the roof, the sheets between us and the far roofs.
-    const lineY = ROOF + 1.95;
+    // Our washing. Lines hang high (2.2 m) so we look out under them.
+    const lineY = ROOF + 2.2;
+    const lat = lerp(1.9, 1.2, narrow);
+    const far0 = -18.5;
     const ours = [
-      [[-S * 10.4, lineY, -8.5], [S * 0.3, lineY, -8.5]],
-      [[-S * 10.4, lineY, -6.0], [-S * 1.0, lineY, -6.6]],
-      [[-S * 10.4, lineY, -3.4], [-S * 2.0, lineY, -4.4]],
+      // out over the street, to poles on the next roofs
+      { A: [camX - S * lat, lineY, -9.7], B: [camX - S * (lat + 0.9), lineY, far0], o: { sag: 0.18 } },
+      { A: [camX + S * (lat + 0.2), lineY - 0.05, -9.7], B: [camX + S * (lat + 2.2), lineY - 0.05, far0 + 1.5], o: { sag: 0.2 } },
+      { A: [camX - S * (lat + 2.6), lineY - 0.1, -9.7], B: [camX - S * (lat + 5.2), lineY - 0.1, far0 + 0.5], o: { sag: 0.2, fill: 0.7 } },
+      // and across, just above the parapet, with the middle left open to look through
+      { A: [-10.6, lineY + 0.05, -9.6], B: [10.6, lineY + 0.05, -9.6], o: { sag: 0.14, gap: [camX - 1.15, camX + 1.15], small: true, fill: 0.9 } },
     ];
-    for (const [A, B] of ours) {
-      poles(A, B, lineY - ROOF);
-      washLine(A, B, light ? 1.2 : 1.6, 0.8, false);
+    for (const { A, B, o } of ours) {
+      for (const p of [A, B]) {
+        const low = p[2] < -10 ? ROOF - 12 : ROOF;
+        b.rod([[p[0], low, p[2]], [p[0], p[1] + 0.15, p[2]]], 0.035, iron, K.metal, 0, 5);
+      }
+      washLine(A, B, light ? 1.2 : 1.6, o.fill ?? 0.85, false, o.small ?? false, o);
     }
 
     // --- the town ------------------------------------------------------------------------------
@@ -723,15 +848,22 @@ export default {
       const cx = (x0 + x1) / 2;
       const cz = (z0 + z1) / 2;
       const gLow = groundAt(z0) - 1;
-      const floors = 2 + Math.floor(rng.next() * (detail > 1 ? 2.4 : 3)) + (rng.next() < 0.12 && -z1 > 40 ? 1 : 0);
-      const top = groundAt(z1) + floors * 3.05 + rng.range(0.2, 0.9);
+      const far = -z1;
+      let floors = 2 + Math.floor(rng.next() * (detail > 1 ? 2.4 : 3)) + (rng.next() < 0.12 && far > 40 ? 1 : 0);
+      if (far < 60) {
+        // near us the roofs step down the hill like terraces, each a little below the one behind
+        const want = ROOF - 1.6 - 0.34 * (far - 10) + rng.range(-1.8, 1.8);
+        floors = clamp(Math.round((want - groundAt(z1) - 0.5) / 3.05), 2, 6);
+      }
+      let top = groundAt(z1) + floors * 3.05 + rng.range(0.2, 0.9);
+      if (top > ROOF - 1.0) top = ROOF - 1.0 - rng.range(0, 0.6);
       const col = rng.pick(plasters);
       const ph0 = rng.range(0.6, 1.1);
-      const flat = !(rng.next() < 0.3 && detail < 2);
+      const flat = !(rng.next() < (detail < 2 ? 0.3 : far > 22 ? 0.22 : inView(cx, cz, 14) ? 0.45 : 0));
       const wallTop = flat && detail > 0 ? top + ph0 : top;
       {
         // the walls, and the roof's top face unless a parapet rings it
-        const q = (a, b2, c, e) => b.quad(a, b2, c, e, col, K.wall);
+        const q = (a, b2, c, e) => b.quad(a, b2, c, e, col, detail === 0 ? K.far : K.wall);
         q([x0, gLow, z1], [x1, gLow, z1], [x1, wallTop, z1], [x0, wallTop, z1]);
         q([x1, gLow, z0], [x0, gLow, z0], [x0, wallTop, z0], [x1, wallTop, z0]);
         q([x1, gLow, z1], [x1, gLow, z0], [x1, wallTop, z0], [x1, wallTop, z1]);
@@ -764,7 +896,7 @@ export default {
       }
       if (!flat) {
         // a pitched roof of old tiles
-        const rise = Math.min(w, d) * 0.28;
+        const rise = Math.min(Math.min(w, d) * 0.28, far < 30 ? Math.max(0.8, ROOF - 1.4 - top) : 99);
         const tc = rng.pick(tileCols);
         const eave = 0.25;
         if (w > d) {
@@ -783,6 +915,8 @@ export default {
       const rc = rng.pick(roofCols);
       b.quad([x0, top, z1], [x1, top, z1], [x1, top, z0], [x0, top, z0], rc, K.roof);
       if (detail === 0) {
+        if (rng.next() < 0.4) b.box(rng.next() < 0.5 ? x0 + 1.4 : x1 - 1.4, top + 1.1, z0 + 1.5, 2.2, 2.2, 2.4, col, K.far);
+        if (rng.next() < 0.3) b.box(cx + rng.range(-0.3, 0.3) * w, top + 0.9, cz, 1.0, 1.0, 1.0, lin(rng.pick(['#9aa0a2', '#3a6aa8', '#e8e4d8'])), K.metal);
         roofs.push({ x0, x1, z0, z1, top, detail });
         return;
       }
@@ -801,20 +935,77 @@ export default {
         q([x1, y1, z1], [x1, y1, z0], [a1, y1, c0], [a1, y1, c1], cap);
         q([x0, y1, z0], [x0, y1, z1], [a0, y1, c1], [a0, y1, c0], cap);
       }
-      if (rng.next() < 0.35) tank(cx + rng.range(-0.3, 0.3) * w, top, cz + rng.range(-0.3, 0.3) * d, rng.range(0.4, 0.6), rng.range(0.9, 1.4), Math.floor(rng.next() * 3));
-      if (rng.next() < 0.35) chimney(x0 + rng.range(0.6, w - 0.6), top, z0 + rng.range(0.6, d - 0.6), rng.range(0.9, 1.2));
-      if (rng.next() < 0.25 && detail > 1) aerial(x0 + rng.range(0.8, w - 0.8), top, z0 + rng.range(0.8, d - 0.8));
-      if (rng.next() < 0.3) {
-        // a stair hut
-        const hx = rng.next() < 0.5 ? x0 + 1.3 : x1 - 1.3;
-        const hz = z0 + 1.4;
-        b.box(hx, top + 1.15, hz, 2.2, 2.3, 2.4, col, K.wall);
-        b.box(hx, top + 2.36, hz, 2.4, 0.1, 2.6, lin('#d8d0c0'), K.wall);
-        if (detail > 1) win(hx, top + 0.02, hz + 1.2, 0, 1, 0.8, 1.9, trim, false, true);
+      const rich = detail > 1 && far < 60 && inView(cx, cz, 60);
+      const pr = rich ? 1.8 : 1;
+      if (rng.next() < 0.35 * pr) tank(cx + rng.range(-0.3, 0.3) * w, top, cz + rng.range(-0.3, 0.3) * d, rng.range(0.4, 0.6), rng.range(0.9, 1.4), Math.floor(rng.next() * 3));
+      if (rng.next() < 0.35 * pr) chimney(x0 + rng.range(0.6, w - 0.6), top, z0 + rng.range(0.6, d - 0.6), rng.range(0.9, 1.2));
+      if (rng.next() < 0.25 * pr && detail > 1) aerial(x0 + rng.range(0.8, w - 0.8), top, z0 + rng.range(0.8, d - 0.8));
+      if (rng.next() < (rich ? 0.6 : 0.3)) {
+        // a stair hut or a little roof room, sometimes with a tiled roof and an awning
+        const hw = rich ? rng.range(2.2, 3.4) : 2.2;
+        const hx = rng.next() < 0.5 ? x0 + hw / 2 + 0.3 : x1 - hw / 2 - 0.3;
+        const hz = z0 + 1.5;
+        const hh = 2.3;
+        b.box(hx, top + hh / 2, hz, hw, hh, 2.4, col, K.wall);
+        if (rich && rng.next() < 0.5) {
+          const tc = rng.pick(tileCols);
+          const yr = top + hh;
+          b.quad([hx - hw / 2 - 0.2, yr, hz + 1.4], [hx + hw / 2 + 0.2, yr, hz + 1.4], [hx + hw / 2 + 0.2, yr + 0.7, hz], [hx - hw / 2 - 0.2, yr + 0.7, hz], tc, K.tile);
+          b.quad([hx + hw / 2 + 0.2, yr, hz - 1.4], [hx - hw / 2 - 0.2, yr, hz - 1.4], [hx - hw / 2 - 0.2, yr + 0.7, hz], [hx + hw / 2 + 0.2, yr + 0.7, hz], tc, K.tile);
+          for (const xx of [hx - hw / 2, hx + hw / 2]) b.quad([xx, yr, hz - 1.2], [xx, yr, hz + 1.2], [xx, yr + 0.6, hz], [xx, yr + 0.6, hz], col, K.wall);
+        } else b.box(hx, top + hh + 0.06, hz, hw + 0.2, 0.1, 2.6, lin('#d8d0c0'), K.wall);
+        if (detail > 1) win(hx - hw * 0.2, top + 0.02, hz + 1.2, 0, 1, 0.8, 1.9, trim, false, !rich);
+        if (rich) {
+          win(hx + hw * 0.25, top + 1.0, hz + 1.2, 0, 1, 0.6, 0.8, trim, rng.next() < 0.6, true);
+          pot(hx + hw / 2 + 0.25, top, hz + 1.5, rng.range(0.16, 0.24), true, 0.9);
+          if (rng.next() < 0.45) {
+            const stA = lin(rng.pick(['#f0ece4', '#f4e8d0']));
+            const stB = lin(rng.pick(['#3a78b8', '#d84a3a', '#3a9a7a', '#e8a030', '#7a5ab0']));
+            const n = 8;
+            const ax0 = hx - hw / 2 + 0.1;
+            for (let i = 0; i < n; i++) {
+              const u0 = ax0 + (i / n) * (hw - 0.2);
+              const u1 = ax0 + ((i + 1) / n) * (hw - 0.2);
+              b.quad([u0, top + 2.0, hz + 1.25], [u1, top + 2.0, hz + 1.25], [u1, top + 1.6, hz + 2.6], [u0, top + 1.6, hz + 2.6], i % 2 ? stA : stB, K.leaf);
+            }
+            for (const xx of [ax0, ax0 + hw - 0.2]) b.rod([[xx, top, hz + 2.6], [xx, top + 1.6, hz + 2.6]], 0.025, iron, K.metal, 0, 4);
+            b.box(hx, top + 0.36, hz + 2.0, 0.7, 0.04, 0.6, lin('#e8e4dc'), K.paint);
+            b.box(hx, top + 0.17, hz + 2.0, 0.06, 0.34, 0.06, iron, K.metal);
+          }
+        }
       }
       if (detail > 1) {
-        const nPots = Math.floor(rng.range(0, 4));
-        for (let i = 0; i < nPots; i++) pot(x0 + rng.range(0.5, w - 0.5), top, z1 - 0.5, rng.range(0.13, 0.25), true, -z1 > 40 ? 0.55 : 0.8);
+        const nPots = rich ? Math.floor(rng.range(2, 6)) : Math.floor(rng.range(0, 4));
+        for (let i = 0; i < nPots; i++) {
+          // some on the parapet's cap, some on the floor behind it
+          const onCap = rich && rng.next() < 0.5;
+          pot(x0 + rng.range(0.5, w - 0.5), onCap ? top + ph0 + 0.04 : top, onCap ? z1 - 0.11 : z1 - 0.5, rng.range(0.13, 0.25), true, far > 40 ? 0.55 : 0.8);
+        }
+        if (rich && rng.next() < 0.35) {
+          // a box of herbs along the front
+          const hx = x0 + rng.range(1, w - 2.5);
+          b.box(hx + 0.8, top + 0.2, z1 - 0.55, 1.6, 0.4, 0.4, lin(rng.pick(['#9a6a48', '#b87a50'])), K.paint);
+          for (let i = 0; i < 3; i++) bush(hx + 0.3 + i * 0.5, top + 0.45, z1 - 0.55, 0.24, 26, 0.2, 0.06, 0.7, 0.7);
+        }
+        if (rich && rng.next() < 0.3) {
+          // a vine over a pergola, shading a table
+          const px = x0 + rng.range(1.6, w - 1.6);
+          const pz = z0 + d * rng.range(0.45, 0.7);
+          for (const [dx, dz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) b.rod([[px + dx * 1.2, top, pz + dz * 1.0], [px + dx * 1.2, top + 2.2, pz + dz * 1.0]], 0.035, lin('#6a5040'), K.paint, 0, 4);
+          for (const dz of [-1, -0.33, 0.33, 1]) b.rod([[px - 1.3, top + 2.2, pz + dz], [px + 1.3, top + 2.2, pz + dz]], 0.025, lin('#6a5040'), K.paint, 0, 3);
+          bush(px, top + 2.3, pz, 1.25, 80, 0, 0.12, 0.22, 0.75);
+          b.lathe(px, top, pz, [[0.04, 0], [0.04, 0.72], [0.5, 0.72], [0.5, 0.76], [0.001, 0.76]], 10, lin('#e8e4dc'), K.metal);
+        }
+        if (rich && rng.next() < 0.3) {
+          // a bright rug airing over the front parapet
+          const rw = rng.range(1.0, 1.7);
+          const rx = x0 + rng.range(0.4, Math.max(0.5, w - rw - 0.4));
+          const yt = top + ph0 + 0.08;
+          const rc = rng.pick(brights).map((v) => v * 0.8);
+          b.quad([rx, yt - rng.range(0.9, 1.3), z1 + 0.04], [rx + rw, yt - rng.range(0.9, 1.3), z1 + 0.04], [rx + rw, yt, z1 + 0.04], [rx, yt, z1 + 0.04], rc, K.leaf);
+          b.quad([rx, yt, z1 + 0.04], [rx + rw, yt, z1 + 0.04], [rx + rw, yt, z1 - 0.3], [rx, yt, z1 - 0.3], rc, K.leaf);
+        }
+        if (rich && rng.next() < 0.3) for (let i = 0, n = 1 + Math.floor(rng.next() * 3); i < n; i++) pigeon(x0 + rng.range(0.4, w - 0.4), top + ph0 + 0.07, z1 - 0.11, (rng.next() < 0.5 ? 1 : -1) * rng.range(0.9, 2.2), 1.1);
       }
       roofs.push({ x0, x1, z0, z1, top, detail });
     };
@@ -883,13 +1074,16 @@ export default {
     // --- laundry on the other roofs ------------------------------------------------------------
     for (const r of roofs) {
       const dist = Math.hypot((r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2);
-      if (rng.next() > (dist < 60 ? 0.75 : 0.5)) continue;
+      const seen = inView((r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, 55);
+      if (rng.next() > (dist < 60 ? (seen ? 0.95 : 0.6) : seen ? 0.6 : 0.3)) continue;
       const w = r.x1 - r.x0;
       const d = r.z1 - r.z0;
       const y = r.top + 1.75;
       const fine = dist < 40 ? 1.0 : dist < 90 ? 0.6 : 0.3;
-      const along = w > d * 0.8 ? rng.next() < 0.75 : rng.next() < 0.3;
-      const n = 1 + Math.floor(rng.next() * (along ? Math.min(3, d / 2.2) : Math.min(3, w / 2.2)));
+      // near us, most lines run across our view so the sheets face us
+      const along = seen && dist < 45 ? rng.next() < 0.8 : w > d * 0.8 ? rng.next() < 0.75 : rng.next() < 0.3;
+      const room = along ? d / 2.2 : w / 2.2;
+      const n = seen && dist < 60 ? Math.max(1, Math.min(Math.floor(room), 2 + Math.floor(rng.next() * 2))) : 1 + Math.floor(rng.next() * Math.min(3, room));
       for (let k = 0; k < n; k++) {
         let A;
         let B;
@@ -909,8 +1103,8 @@ export default {
     }
     // and strung across the near streets from window to window
     for (const [z0] of rows.slice(0, 5)) {
-      for (let i = 0; i < 4; i++) {
-        const x = rng.range(-50, 50);
+      for (let i = 0; i < 6; i++) {
+        const x = camX + (rng.range(-0.75, 0.75) - S * 0.16) * (camZ - z0 + 2);
         const zz = z0 - rng.range(0.8, 2.4);
         const y = groundAt(zz) + rng.range(4.5, 9);
         washLine([x, y, z0 + 0.2], [x + rng.range(-1, 1), y, z0 - 3.4], 0.8, 0.9);
@@ -1088,33 +1282,11 @@ export default {
       }
       scene.add(new THREE.Mesh(f.geometry(), material));
     }
+    if (P.rain) scene.add(cloudDeck(atmo, lin('#3c424c', 1), lin('#a6adb6', 1)));
     if (P.rain) scene.add(rainShafts(atmo, [[S * 300, -2200, 260, 700], [S * 900, -2600, 420, 800], [-S * 200, -3000, 300, 700]], lin('#6a7480', 1)));
 
-    scene.add(createBirds(atmo, { rng, count: 16, center: [S * 10, -40], radius: [12, 30], height: [ROOF + 4, ROOF + 18], span: [0.6, 0.75], speed: [6, 9], color: lin(P.sunK < 1 ? '#3a3e46' : '#6a6c74'), beat: 0.65 }));
+    scene.add(createBirds(atmo, { rng, count: 22, center: [camX - S * 8, -34], radius: [8, 24], height: [ROOF + 2, ROOF + 13], span: [0.62, 0.78], speed: [6, 9], color: lin(P.sunK < 1 ? '#3a3e46' : '#6a6c74'), beat: 0.65 }));
     scene.add(createBirds(atmo, { rng, count: 7, center: [-S * 60, -160], radius: [20, 50], height: [30, 50], span: [0.8, 1.2], speed: [7, 10], color: lin('#e8e8ec'), beat: 0.3 }));
-    {
-      // pigeons sitting on our parapet
-      const g = builder();
-      const spots = [];
-      for (let i = 0; i < 3; i++) spots.push([S * rng.range(-2, 9), ROOF + 1.0, -9.85]);
-      for (let i = 0; i < 4; i++) spots.push([S * 10.85, ROOF + 0.84, rng.range(-8, 2)]);
-      for (const [x, y, z] of spots) {
-        const grey = lin(rng.pick(['#9a9ca4', '#a8aab2', '#8a8c96', '#c0c0c8', '#7a7478']));
-        const ry = rng.range(0, 6.28);
-        // body lying along its own z, chest forward
-        g.at(x, y + 0.11, z, ry, Math.PI / 2, 0);
-        g.lathe(0, -0.16, 0, [[0.001, 0], [0.04, 0.03], [0.085, 0.13], [0.09, 0.2], [0.06, 0.27], [0.001, 0.3]], 8, grey, K.wall);
-        g.at(x, y, z, ry);
-        g.box(0, 0.12, -0.2, 0.09, 0.025, 0.14, grey.map((v) => v * 0.7), K.wall);
-        g.lathe(0, 0.16, 0.1, [[0.035, 0], [0.04, 0.04], [0.045, 0.09], [0.03, 0.12], [0.001, 0.13]], 7, lin('#6a7a7a'), K.metal);
-        g.box(0, 0.25, 0.15, 0.015, 0.012, 0.05, lin('#d8b898'), K.wall);
-        for (const s2 of [-1, 1]) g.box(s2 * 0.03, 0.025, 0.02, 0.012, 0.05, 0.012, lin('#c86a6a'), K.wall);
-      }
-      scene.add(new THREE.Mesh(g.geometry(), material));
-    }
-
-    // On a tall screen, stand further back and turn towards the washing.
-    const narrow = 1 - clamp((camera.aspect - 0.6) / 0.9, 0, 1);
     return {
       post: {
         exposure: P.exposure,
@@ -1124,11 +1296,11 @@ export default {
         grade: P.grade,
       },
       cameraAt(t, pos, target) {
-        const sway = Math.sin(t * 0.021) * 1.4;
-        pos.set(S * (1.6 + 0.4 * narrow) + sway * 0.5, EYE + Math.sin(t * 0.37) * 0.012, -4.0 + narrow * 0.6 + Math.sin(t * 0.016) * 0.4);
-        const az = -S * (11 + 22 * narrow) + Math.sin(t * 0.013) * 4;
+        const sway = Math.sin(t * 0.021) * 0.5 + Math.sin(t * 0.0071 + 1.0) * 0.25;
+        pos.set(camX + sway * (1 - 0.6 * narrow), ROOF + 1.62 + Math.sin(t * 0.37) * 0.01, camZ - 0.2 * narrow + Math.sin(t * 0.016) * 0.2);
+        const az = -S * (8 + 4 * narrow) + Math.sin(t * 0.013) * 4;
         const a = (az * Math.PI) / 180;
-        target.set(pos.x + Math.sin(a) * 100, pos.y - 10.5 + narrow * 4 + Math.sin(t * 0.017) * 1.5, pos.z - Math.cos(a) * 100);
+        target.set(pos.x + Math.sin(a) * 100, pos.y - 14.5 + 4.5 * narrow + Math.sin(t * 0.017) * 2, pos.z - Math.cos(a) * 100);
       },
     };
   },
