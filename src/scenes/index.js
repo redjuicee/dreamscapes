@@ -19,6 +19,7 @@ import autumnValley from './autumnValley.js';
 import bambooGrove from './bambooGrove.js';
 import harbourLights from './harbourLights.js';
 import stormFront from './stormFront.js';
+import lanternRiver from './lanternRiver.js';
 
 export const SCENES = [
   goldenSea,
@@ -42,4 +43,5 @@ export const SCENES = [
   bambooGrove,
   harbourLights,
   stormFront,
+  lanternRiver,
 ];
