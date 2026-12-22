@@ -250,6 +250,16 @@ function shoreMesh(atmo, P, shape) {
         float wet = smoothstep(-13.0, -5.0, d + (dsNoise(p * 0.3) - 0.5) * 3.0);
         vec2 sg = vec2(dsNoise(p * 0.8) - dsNoise(p * 0.8 + vec2(0.3, 0.0)), dsNoise(p * 0.8 + 5.0) - dsNoise(p * 0.8 + vec2(5.0, 5.3)));
         sg += fine * (vec2(dsHash12(floor(p * 60.0)), dsHash12(floor(p * 60.0) + 9.0)) - 0.5) * 0.12 * (1.0 - wet);
+        // close to, the ribs that the last tide pressed into the beach, still holding a little water
+        float closeK = (1.0 - smoothstep(0.03, 0.14, px)) * (1.0 - film);
+        float rib = 0.0;
+        float ribK = 0.0;
+        if (closeK > 0.0) {
+          float ph = d * 8.5 + 3.4 * dsNoise(p * 0.55) + 1.6 * dsNoise(p * 1.7 + 6.0);
+          rib = 0.5 + 0.5 * sin(ph);
+          ribK = closeK * smoothstep(0.3, 0.62, dsNoise(p * 0.35 + 21.0)) * (1.0 - smoothstep(-2.2, -0.6, d - s.x + 0.6));
+          sg += seaward * cos(ph) * ribK * mix(0.16, 0.9, wet);
+        }
         vec3 Ns = normalize(vec3(sg.x * mix(1.0, 0.12, wet), 1.0, sg.y * mix(1.0, 0.12, wet)));
 
         vec3 N = normalize(mix(Ns, Nw, film));
@@ -288,7 +298,28 @@ function shoreMesh(atmo, P, shape) {
         light += fire * uFire.w * 2.4 / (1.0 + fd * 0.16) * exp(-fd / 420.0);
         float grain = 0.8 + 0.4 * dsNoise(p * 9.0) * fine;
         vec3 sand = mix(vec3(0.5, 0.43, 0.37), vec3(0.15, 0.14, 0.145), wet) * grain * light;
-        vec3 col = mix(sand, sky, (wet * 0.85 + 0.02) * clamp(fres * 1.1, 0.0, 1.0));
+        // pebbles and shells, thickest along the wrack line
+        float shell = 0.0;
+        if (closeK > 0.0) {
+          sand *= 1.0 + ribK * (0.9 * rib * rib - 0.35);
+          vec2 q = p * 3.4;
+          vec2 qi = floor(q);
+          float qh = dsHash12(qi + 5.0);
+          float line = exp(-pow(abs(d + 7.6 + 1.6 * (dsNoise(vec2(b.x * 0.3, 8.0)) - 0.5)) / 0.9, 2.0));
+          if (qh > 0.955 - 0.5 * line) {
+            float an = qh * 91.0;
+            vec2 qd = mat2(cos(an), sin(an), -sin(an), cos(an)) * (fract(q) - 0.3 - 0.4 * vec2(dsHash12(qi + 2.0), dsHash12(qi + 9.0)));
+            float size = 0.05 + 0.13 * dsHash12(qi + 13.0);
+            float r = length(qd * vec2(1.0, 1.5)) / size;
+            float stone = (1.0 - smoothstep(0.85, 1.0 + px * 3.4 / size, r)) * closeK;
+            float shadeR = 1.0 - smoothstep(0.9, 1.7, r);
+            sand *= 1.0 - 0.45 * shadeR * closeK;
+            vec3 kind = mix(vec3(0.1, 0.1, 0.13), vec3(0.75, 0.62, 0.58), step(0.62, dsHash12(qi + 31.0)));
+            sand = mix(sand, kind * light * (0.55 + 0.75 * sqrt(max(1.0 - r * r, 0.0))), stone);
+            shell = stone;
+          }
+        }
+        vec3 col = mix(sand, sky, (wet * 0.85 + 0.02) * clamp(fres * 1.1, 0.0, 1.0) * (1.0 - 0.7 * shell));
 
         vec3 body = uAmbient * vec3(0.02, 0.05, 0.08) + uGlow * (0.02 + 0.05 * clamp(w.x, 0.0, 1.0));
         vec3 thinSand = sand * 0.7;
@@ -523,7 +554,9 @@ export default {
       h = Math.max(h, cape * (40 + along * 0.1 + fbm2(noise, x / 50, z / 50 + ox, 3) * 14) - 7 * smoothstep(0.95, 1.4, r));
       for (const [sx, sz, sr, sh] of stacks) {
         const q = Math.hypot(x - sx, z - sz) / sr + fbm2(noise, x / 9 + sx, z / 9, 3) * 0.35;
-        h = Math.max(h, sh * (1 - smoothstep(0.5, 1.08, q)) * (0.8 + 0.3 * noise.noise(x / 5, z / 5)) - 7 * smoothstep(0.9, 1.7, q));
+        const crown = 0.88 + 0.2 * noise.noise(x / 12 + sx, z / 12) + (0.12 * (x - sx)) / sr;
+        const beds = 0.55 * (1 - smoothstep(0.52, 0.68, q)) + 0.27 * (1 - smoothstep(0.74, 0.86, q)) + 0.18 * (1 - smoothstep(0.92, 1.08, q));
+        h = Math.max(h, sh * beds * crown - 7 * smoothstep(0.9, 1.7, q));
       }
       return h;
     };
@@ -552,6 +585,7 @@ export default {
       shadowSoftness: 6,
       aoStrength: 0.05,
       aoRadius: 3,
+      erode: { passes: 8, talus: 3.8 },
     });
     addRockDetail(land.mesh.material);
     {

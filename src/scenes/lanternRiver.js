@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, ATMO_GLSL, withAtmosphere } from '../atmosphere.js';
+import { withSurface } from '../flora.js';
 import { broadleafGeometry, paint, scatterInstances } from '../natureKit.js';
 import { buildTerrain } from '../terrain.js';
 import { DEG, fbm2, heading, lerp, lin, mix3, smoothstep, sunDirection } from '../util.js';
@@ -83,10 +84,12 @@ function lanternField(atmo, P, items, { floating }) {
       attribute vec4 aB;  // scale, speed, outward spread x, z
       varying vec3 vViewPos;
       varying vec3 vN;
+      varying vec3 vP;
       varying float vUp;
       varying float vGain;
       varying float vSeed;
       void main() {
+        vP = position;
         float seed = aA.w;
         float t = uTime;
         vec3 base;
@@ -132,6 +135,7 @@ function lanternField(atmo, P, items, { floating }) {
       uniform vec3 uPaper;
       varying vec3 vViewPos;
       varying vec3 vN;
+      varying vec3 vP;
       varying float vUp;
       varying float vGain;
       varying float vSeed;
@@ -141,6 +145,25 @@ function lanternField(atmo, P, items, { floating }) {
         float flame = exp(-up * 2.6);
         vec3 tint = mix(vec3(1.0), vec3(1.0, 0.8, 0.72), fract(vSeed * 7.7));
         vec3 col = mix(uPaper * tint, uHot, flame) * (0.6 + 0.6 * (1.0 - up * 0.6));
+        // close by, the lantern shows how it was made
+        float seen = 1.0 - smoothstep(0.03, 0.12, fwidth(vUp));
+        if (seen > 0.0) {
+          float an = atan(vP.z, vP.x + 1e-4) / 6.28319;
+          float crinkle = dsNoise(vec2(an * 34.0 + vSeed * 50.0, up * 5.0)) * 0.6 + dsNoise(vec2(an * 60.0, up * 26.0 + vSeed * 9.0)) * 0.4;
+          float paper = 0.78 + 0.44 * crinkle;
+#ifdef FLOATING
+          // a wooden tray, corner posts and two thin rails, with paper between
+          float post = smoothstep(0.80, 0.90, abs(fract(an * 6.0) - 0.5) * 2.0);
+          float rail = max(1.0 - smoothstep(0.17, 0.20, up), max(smoothstep(0.93, 0.96, up), 1.0 - smoothstep(0.012, 0.03, abs(up - 0.56))));
+          paper *= 1.0 - 0.8 * max(rail, post * 0.8);
+#else
+          // glued seams from crown to hoop, and the dark bamboo hoop itself
+          float seam = smoothstep(0.90, 0.98, abs(fract(an * 5.0 + vSeed) - 0.5) * 2.0);
+          paper *= 1.0 - 0.3 * seam * smoothstep(0.02, 0.2, up);
+          paper *= 1.0 - 0.75 * (1.0 - smoothstep(0.03, 0.055, up));
+#endif
+          col *= mix(1.0, paper, seen);
+        }
         // looking up into the open mouth you see the light itself
         if (!gl_FrontFacing) col = uHot * 1.25;
         col *= vGain;
@@ -503,6 +526,52 @@ export default {
     // ---------------------------------------------------------------- the town
     const kit = townKit(P, rng);
     const townMaterial = withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo);
+    // Walls, roofs and masonry get their grain per pixel: ribbed tiles that run down each slope, stained
+    // plaster, coursed stone, and lantern light thrown up off the water. Lit windows are left alone.
+    const masonry = (stone) => withSurface(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, {
+      key: `lantern-${stone ? 'stone' : 'house'}`,
+      uniforms: { uBounce: { value: new THREE.Color(...lin(P.hot[0], 0.55)) } },
+      pars: 'uniform vec3 uBounce;',
+      code: /* glsl */ `
+      diffuseColor.rgb = max(diffuseColor.rgb, 0.0);
+      if (max(diffuseColor.r, diffuseColor.g) < 0.75) {
+        vec3 gn = cross(dFdx(vWPos), dFdy(vWPos));
+        gn /= max(length(gn), 1e-9);
+        gn.y = abs(gn.y);
+        vec2 lie = gn.xz / max(length(gn.xz), 1e-4);
+        float along = dot(vWPos.xz, vec2(-lie.y, lie.x));
+        float px = max(length(fwidth(vWPos)), 1e-4);
+        float near = 1.0 - smoothstep(0.08, 0.4, px);
+        ${stone ? `
+        float row = vWPos.y * 1.7;
+        float brick = along * 0.85 + 0.5 * mod(floor(row), 2.0);
+        vec2 cell = vec2(floor(brick), floor(row));
+        vec2 gap = min(fract(vec2(brick, row)), 1.0 - fract(vec2(brick, row)));
+        float joint = 1.0 - smoothstep(0.02, 0.07 + px, min(gap.x, gap.y));
+        float side_ = 1.0 - smoothstep(0.5, 0.8, gn.y);
+        diffuseColor.rgb *= mix(1.0, (0.72 + 0.6 * dsHash12(cell + 3.0)) * (1.0 - 0.55 * joint), near * side_);
+        diffuseColor.rgb *= 0.75 + 0.5 * dsNoise3(vWPos * 1.9);
+        diffuseColor.rgb *= mix(1.0, 0.5, (1.0 - smoothstep(0.1, 0.9, vWPos.y)) * side_); // wet at the foot
+        // the river plays on it: a slow net of warm light
+        vec2 w = vec2(along * 0.45, vWPos.y * 1.6 - uTime * 0.14);
+        w += 0.7 * vec2(dsNoise(w * 0.9 + uTime * 0.2), dsNoise(w * 0.9 + 9.0 - uTime * 0.17));
+        float net = dsNoise(w * 1.3) * 0.6 + dsNoise(w * vec2(2.1, 3.4) + uTime * 0.1) * 0.4;
+        diffuseColor.rgb += uBounce * smoothstep(0.4, 0.8, net) * exp(-max(vWPos.y, 0.0) * 0.32) * 0.09 * (1.0 - smoothstep(0.2, 0.9, px));` : `
+        if (gn.y > 0.3 && diffuseColor.b > diffuseColor.r * 0.9) {
+          float rib = abs(fract(along * 2.4) - 0.5) * 2.0;
+          float lap = fract(vWPos.y * 3.2);
+          float fine = 1.0 - smoothstep(0.1, 0.32, px);
+          diffuseColor.rgb *= mix(1.0, 0.45 + 1.0 * sqrt(rib) - 0.25 * smoothstep(0.75, 1.0, lap), fine);
+          diffuseColor.rgb *= 0.8 + 0.4 * dsNoise(vec2(along * 0.5, vWPos.y * 0.9));
+        } else {
+          float stain = dsNoise(vec2(along * 0.9, vWPos.y * 0.35));
+          float grain = dsNoise(vec2(along * 7.0, vWPos.y * 2.0));
+          diffuseColor.rgb *= mix(1.0, 0.68 + 0.42 * stain + 0.26 * grain, near);
+        }`}
+      }`,
+    });
+    const houseMaterial = masonry(false);
+    const stoneMaterial = masonry(true);
     const kinds = Array.from({ length: 9 }, (_, i) => houseGeometry(kit, rng, i >= 5));
     const spots = kinds.map(() => []);
     const eaves = []; // where to hang silk lanterns
@@ -542,7 +611,7 @@ export default {
     kinds.forEach((kind, k) => {
       const list = spots[k];
       if (!list.length) return kind.geometry.dispose();
-      const mesh = new THREE.InstancedMesh(kind.geometry, townMaterial, list.length);
+      const mesh = new THREE.InstancedMesh(kind.geometry, houseMaterial, list.length);
       list.forEach((h, i) => {
         Q.setFromAxisAngle(UP, h.rot);
         M.compose(new THREE.Vector3(h.x, h.y, h.z), Q, new THREE.Vector3(h.s, h.s, h.s));
@@ -568,20 +637,20 @@ export default {
           }
         }
       }
-      const mesh = new THREE.Mesh(mergeGeometries(parts), townMaterial);
+      const mesh = new THREE.Mesh(mergeGeometries(parts), stoneMaterial);
       parts.forEach((p) => p.dispose());
       scene.add(mesh);
     }
 
     // the bridge, and a pagoda on the hill behind the town
     {
-      const bridge = new THREE.Mesh(bridgeGeometry(kit, HALF + 3), townMaterial);
+      const bridge = new THREE.Mesh(bridgeGeometry(kit, HALF + 3), stoneMaterial);
       const [x, z] = W(mid(150), 150);
       bridge.position.set(x, 0, z);
       bridge.rotation.y = yaw + Math.PI - Math.atan(slope(150));
       scene.add(bridge);
 
-      const pagoda = new THREE.Mesh(pagodaGeometry(kit), townMaterial);
+      const pagoda = new THREE.Mesh(pagodaGeometry(kit), houseMaterial);
       const pv = rng.range(270, 330);
       const pu = mid(pv) - bendDir * rng.range(80, 105);
       const [px, pz] = W(pu, pv);

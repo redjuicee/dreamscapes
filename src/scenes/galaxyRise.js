@@ -4,7 +4,7 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ATMO_GLSL, NOISE_GLSL, withAtmosphere } from '../atmosphere.js';
 import { createParticles } from '../particles.js';
-import { addRockDetail } from '../rock.js';
+import { withSurface } from '../flora.js';
 import { buildTerrain } from '../terrain.js';
 import { clamp, DEG, fbm2, heading, lin, mix3, smoothstep, sunDirection } from '../util.js';
 
@@ -235,6 +235,7 @@ function litRock(geometry, { noise, P, keyDir, keyColor, sky, seed }) {
   const n = geometry.attributes.normal;
   const col = new Float32Array(p.count * 3);
   const rock = lin(P.rock);
+  const edge = keyColor;
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
     const nx = n.getX(i), ny = n.getY(i), nz = n.getZ(i);
@@ -242,8 +243,12 @@ function litRock(geometry, { noise, P, keyDir, keyColor, sky, seed }) {
     const up = ny * 0.5 + 0.5;
     const key = Math.max(0, nx * keyDir.x + ny * keyDir.y + nz * keyDir.z);
     const wrap = Math.pow(clamp(0.5 + 0.5 * (nx * keyDir.x + ny * keyDir.y + nz * keyDir.z), 0, 1), 2);
+    // edges that turn away from us towards the galaxy catch a thin rim of its light
+    const d = Math.max(Math.hypot(x, y - 2, z), 1e-3);
+    const side = 1 - Math.abs((nx * x + ny * (y - 2) + nz * z) / d);
+    const rim = Math.pow(side, 3) * smoothstep(-0.25, 0.6, nx * keyDir.x + ny * keyDir.y + nz * keyDir.z);
     for (let k = 0; k < 3; k++) {
-      col[i * 3 + k] = rock[k] * band * (sky[k] * (0.35 + 0.65 * up) + keyColor[k] * (key * 0.8 + wrap * 0.35));
+      col[i * 3 + k] = (rock[k] + 0.1) * edge[k] * rim * 0.9 + rock[k] * band * (sky[k] * (0.35 + 0.65 * up) + keyColor[k] * (key * 0.8 + wrap * 0.35));
     }
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -255,33 +260,58 @@ function litRock(geometry, { noise, P, keyDir, keyColor, sky, seed }) {
 // Moves a surface point out or in: big lumps, then ledges.
 function weather(noise, x, y, z, s, size) {
   const big = noise.noise3d(x / size + s, y / size, z / size) * 0.32 + noise.noise3d(x / size * 2.7, y / size * 2.7 + s, z / size * 2.7) * 0.14;
-  const ledge = noise.noise(y / (size * 0.16) + s, s * 3.1) * 0.09 + noise.noise3d(x / size * 7, y / size * 7, z / size * 7 + s) * 0.045;
+  const ledge = noise.noise(y / (size * 0.16) + s, s * 3.1) * 0.06 + noise.noise3d(x / size * 7, y / size * 7, z / size * 7 + s) * 0.045;
   return 1 + big + ledge;
 }
 
-// Small glowing life clings to the waterline, in patches that breathe slowly.
-function tideGlow(material, color, depth) {
-  const base = material.onBeforeCompile;
-  material.onBeforeCompile = (shader) => {
-    base(shader);
-    shader.uniforms.uTide = { value: new THREE.Color(color) };
-    shader.uniforms.uDepth = { value: depth };
-    shader.fragmentShader = shader.fragmentShader
-      .replace('varying vec3 vRock;', 'varying vec3 vRock;\nuniform vec3 uTide;\nuniform float uDepth;')
-      .replace(
-        'gl_FragColor.rgb = atmoFog(',
-        /* glsl */ `{
-          float grow = dsNoise3(vRock * vec3(0.16, 0.1, 0.16) + 3.0);
-          float fine = 0.55 * dsNoise3(vRock * 1.3) + 0.45 * dsNoise3(vRock.zxy * vec3(3.1, 2.7, 3.7) + 5.0);
-          float reach = (0.35 + 2.2 * grow * grow) * uDepth;
-          float glow = exp(-max(vRock.y, 0.0) / reach) * smoothstep(0.3, 0.7, grow) * (0.1 + 1.7 * fine * fine);
-          gl_FragColor.rgb += uTide * glow * (0.8 + 0.2 * sin(uTime * 0.5 + grow * 20.0)) * 0.9;
-        }
-        gl_FragColor.rgb = atmoFog(`,
-      );
-  };
-  material.customProgramCacheKey = () => 'dreamscapes-galaxy-rock';
-  return material;
+// Bedding, joints and undercuts per pixel, lit by the galaxy, with small glowing life clinging to
+// the waterline in patches that breathe slowly.
+function stone(atmo, color, depth, keyDir, keyColor) {
+  return withSurface(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), atmo, {
+    key: 'galaxy-rock',
+    uniforms: { uTide: { value: new THREE.Color(color) }, uDepth: { value: depth }, uKeyDir: { value: keyDir }, uKeyColor: { value: new THREE.Color(...keyColor) } },
+    pars: /* glsl */ `
+      uniform vec3 uTide;
+      uniform float uDepth;
+      uniform vec3 uKeyDir;
+      uniform vec3 uKeyColor;
+      // how far the rock stands out: hard beds over soft ones, split by upright joints, then grain
+      float stoneAt(vec3 q, float near) {
+        float warp = dsNoise3(q * 0.11) * 3.2;
+        float y = q.y + warp;
+        float beds = dsNoise(vec2(y * 0.62, dot(q.xz, vec2(0.03, 0.02)))) * 0.6 + dsNoise(vec2(y * 2.3, 4.0 + dot(q.xz, vec2(0.05, 0.07)))) * 0.4;
+        float joint = abs(dsNoise3(q * vec3(0.34, 0.07, 0.34) + 9.0) - 0.5);
+        float h = smoothstep(0.28, 0.72, beds) * 0.8 - 0.3 * (1.0 - smoothstep(0.0, 0.03, joint));
+        return h + (dsFbm3(q * vec3(1.3, 1.9, 1.3) + 3.0) - 0.5) * (0.5 + 0.7 * near);
+      }`,
+    code: /* glsl */ `
+      {
+        vec3 q = vWPos;
+        vec3 base = max(diffuseColor.rgb, 0.0);
+        float px = max(length(fwidth(q)), 1e-5);
+        float near = 1.0 - smoothstep(0.08, 0.5, px);
+        float fade = 1.0 - 0.75 * smoothstep(0.6, 2.6, px);
+        float h = stoneAt(q, near);
+        float e = 0.28 + px;
+        float up = stoneAt(q + vec3(0.0, e, 0.0), near);
+        float key = stoneAt(q + uKeyDir * e, near);
+        float ledge = clamp((h - up) * 1.1, -0.6, 0.9);   // tops of beds catch the sky, undersides lose it
+        float lit = clamp((h - key) * 1.0, -0.6, 0.9);
+        float tone = (0.52 + 0.62 * smoothstep(-0.5, 0.9, h)) * (1.0 + ledge * 0.55 + lit * 0.45);
+        // dark streaks where water has run, and a pale mineral crust here and there
+        float streak = smoothstep(0.56, 0.8, dsNoise3(q * vec3(0.42, 0.035, 0.42) + 21.0)) * smoothstep(0.25, 0.6, dsNoise3(q * vec3(1.6, 0.12, 1.6)));
+        tone *= 1.0 - 0.45 * streak;
+        diffuseColor.rgb = base * mix(1.0, max(tone, 0.08), fade);
+        diffuseColor.rgb += uKeyColor * base * 1.4 * max(ledge, 0.0) * fade;
+        // wet and dark just above the water
+        diffuseColor.rgb *= 0.55 + 0.45 * smoothstep(0.1, 1.6, q.y + h * 0.5);
+        float grow = dsNoise3(q * vec3(0.16, 0.1, 0.16) + 3.0);
+        float fine = 0.55 * dsNoise3(q * 1.3) + 0.45 * dsNoise3(q.zxy * vec3(3.1, 2.7, 3.7) + 5.0);
+        float reach = (0.35 + 2.2 * grow * grow) * uDepth;
+        float glow = exp(-max(q.y, 0.0) / reach) * smoothstep(0.3, 0.7, grow) * (0.1 + 1.7 * fine * fine) * (0.75 + 0.5 * clamp(h, 0.0, 1.0));
+        diffuseColor.rgb += uTide * glow * (0.8 + 0.2 * sin(uTime * 0.5 + grow * 20.0)) * 0.9;
+      }`,
+  });
 }
 
 function archGeometry(noise, { span, height, thick, seed }) {
@@ -375,7 +405,16 @@ function traveller() {
     g.deleteAttribute('normal');
     return g;
   };
-  const cloak = new THREE.LatheGeometry([[0.44, 0.02], [0.4, 0.3], [0.33, 0.8], [0.27, 1.2], [0.19, 1.42], [0.08, 1.5]].map(([x, y]) => new THREE.Vector2(x, y)), 14);
+  const cloak = new THREE.LatheGeometry([[0.44, 0.02], [0.4, 0.3], [0.33, 0.8], [0.27, 1.2], [0.19, 1.42], [0.08, 1.5]].map(([x, y]) => new THREE.Vector2(x, y)), 48);
+  // heavy cloth: folds that deepen towards the hem, blown a little to one side
+  const cp = cloak.attributes.position;
+  for (let i = 0; i < cp.count; i++) {
+    const x = cp.getX(i), y = cp.getY(i), z = cp.getZ(i);
+    const a = Math.atan2(z, x);
+    const low = Math.pow(clamp(1 - y / 1.45, 0, 1), 1.3);
+    const fold = 1 + low * (0.13 * Math.sin(a * 7 + 0.6 * Math.sin(a * 3) + y * 1.2) + 0.06 * Math.sin(a * 16 + 1));
+    cp.setXYZ(i, x * fold - low * 0.1, y + low * 0.03 * Math.sin(a * 5), z * fold + low * 0.16);
+  }
   const parts = [
     paint(cloak, [0.42, 0.3, 0.34]),
     paint(new THREE.SphereGeometry(0.17, 10, 8).scale(1, 1.12, 1.05).translate(0, 1.6, 0.02), [0.4, 0.28, 0.32]), // hood
@@ -542,14 +581,12 @@ export default {
     scene.add(land.mesh);
 
     // --- arches and pillars
-    const rockMaterial = (depth) =>
-      tideGlow(addRockDetail(withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), atmo), { scale: 0.9, strength: 0.8 }), P.tide, depth);
-    const tallRock = rockMaterial(1);
-    const lowRock = rockMaterial(0.1);
-    const put = (g, at, turn, seed, stone = tallRock) => {
+    const tallRock = stone(atmo, P.tide, 1, centre, keyColor);
+    const lowRock = stone(atmo, P.tide, 0.1, centre, keyColor);
+    const put = (g, at, turn, seed, material = tallRock) => {
       g.rotateY(turn);
       g.translate(at.x, 0, at.z);
-      scene.add(new THREE.Mesh(litRock(g, { noise, P, keyDir: centre, keyColor, sky: skyC, seed }), stone));
+      scene.add(new THREE.Mesh(litRock(g, { noise, P, keyDir: centre, keyColor, sky: skyC, seed }), material));
     };
     const facing = Math.atan2(r.x, r.z) - Math.PI / 2; // an arch lies along local x; this lays it across the view
     // the great arch, half out of the picture, with the traveller walking towards it

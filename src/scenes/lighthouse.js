@@ -292,7 +292,10 @@ export default {
       h += foot * 4.8 * (0.5 + 0.5 * noise.noise(u / 7 + ox, v / 7)) - 6 * (1 - foot) - 1;
       for (const [su, sv, sr, sh] of stacks) {
         const q = Math.hypot(u - su, (v - sv) * 1.1) / sr + fbm2(noise, u / 9 + su, v / 9, 3) * 0.3;
-        h = Math.max(h, sh * (1 - smoothstep(0.55, 1.05, q)) * (0.8 + 0.3 * noise.noise(u / 5, v / 5)) - 7 * smoothstep(0.9, 1.4, q));
+        // a stump of the old headland: a tilted, broken top and two ledges on the way down
+        const crown = 0.86 + 0.16 * noise.noise(u / 11 + su, v / 11) + (0.08 * (u - su)) / sr;
+        const beds = 0.6 * (1 - smoothstep(0.66, 0.78, q)) + 0.24 * (1 - smoothstep(0.82, 0.92, q)) + 0.16 * (1 - smoothstep(0.96, 1.08, q));
+        h = Math.max(h, sh * beds * crown - 7 * smoothstep(0.9, 1.4, q));
       }
       return h;
     };
@@ -325,6 +328,7 @@ export default {
       shadowSoftness: 5,
       aoStrength: 0.05,
       aoRadius: 3,
+      erode: { passes: 9, talus: 3.8 }, // crumbles the needles that the grid leaves along the rim
     });
     addRockDetail(terrain.mesh.material);
     scene.add(terrain.mesh);
@@ -422,9 +426,11 @@ export default {
         float surge = sin(uTime * 0.55 + dsNoise(vWorld.xz * 0.05) * 6.0);
         float zone = smoothstep(-6.7 + surge * 0.8, -2.2, bed) * inside;
         float lace = dsNoise(vWorld.xz * 0.35 + vec2(uTime * 0.12, -uTime * 0.09)) * 0.6 + dsNoise(vWorld.xz * 1.1 - uTime * 0.2) * 0.4;
-        float foam = smoothstep(0.72 - zone * 0.62, 0.95 - zone * 0.5, lace) * smoothstep(0.02, 0.3, zone);
+        vec2 wq = vWorld.xz + 1.8 * vec2(dsNoise(vWorld.xz * 0.8), dsNoise(vWorld.xz * 0.8 + 17.0));
+        float web = 0.62 * (1.0 - abs(2.0 * dsNoise(wq * 0.5 + uTime * 0.05) - 1.0)) + 0.38 * (1.0 - abs(2.0 * dsNoise(wq * 1.6 - uTime * 0.12) - 1.0));
+        float foam = smoothstep(0.72 - zone * 0.62, 0.95 - zone * 0.5, lace) * smoothstep(0.02, 0.3, zone) * mix(1.0, smoothstep(0.35, 0.85, web), 0.55 * exp(-dist / 300.0));
         // a scatter of whitecaps on the steepest swells
-        foam = max(foam, smoothstep(0.55, 0.9, vCrest) * smoothstep(0.62, 0.8, lace) * 0.5 * exp(-dist / 260.0));
+        foam = max(foam, smoothstep(0.45, 0.9, vCrest) * smoothstep(0.5, 0.74, lace) * (0.12 + 0.88 * smoothstep(0.62, 0.95, web)) * 0.75 * exp(-dist / 260.0));
         col = mix(col, uFoam, clamp(foam, 0.0, 1.0) * 0.85);
         // the beams touch the sea far out and glint on the waves closer in
         vec2 fromLamp = vWorld.xz - uLamp.xz;

@@ -172,12 +172,13 @@ const FRAGMENT = /* glsl */ `
       float through = 1.0;  // how much light from further along still gets past the gas
       float near = 1e3;     // closest approach
       bool caught = false;
+      int laps = 0;         // how often the ray has gone through the plane of the disc
       for (int i = 0; i < 120; i++) {
         float r = length(p);
         near = min(near, r);
         if (r < 1.02) { caught = true; break; }
         if (r > FAR && dot(p, v) > 0.0) break;
-        float dt = r > FAR ? max(-dot(p, v) * 0.5, 1.0) : clamp(0.13 * (r - 0.55), 0.04, 2.6);
+        float dt = r > FAR ? max(-dot(p, v) * 0.5, 1.0) : clamp(0.15 * (r - 0.55), 0.045, 2.8);
         // velocity Verlet with the light-bending pull -3/2 h^2 / r^4
         vec3 a0 = p * (-1.5 * h2 / (r * r * r * r * r));
         vec3 pn = p + v * dt + a0 * (0.5 * dt * dt);
@@ -185,6 +186,9 @@ const FRAGMENT = /* glsl */ `
         vec3 a1 = pn * (-1.5 * h2 / (rn * rn * rn * rn * rn));
         vec3 vn = v + (a0 + a1) * (0.5 * dt);
         if (p.y * pn.y <= 0.0 && p.y != pn.y) {
+          // later laps crowd into a ring thinner than a pixel, which would only flicker: it is drawn below
+          laps++;
+          if (laps > 2) { p = pn; v = vn; continue; }
           float s = p.y / (p.y - pn.y);
           vec4 gas = disc(mix(p, pn, s), normalize(mix(v, vn, s)));
           col += gas.rgb * through;
@@ -195,10 +199,14 @@ const FRAGMENT = /* glsl */ `
         v = vn;
       }
       if (!caught && through >= 0.02) col += background(normalize(v)) * through;
-      // light that just grazes the hole piles up in a thin ring
-      col += mix(uMid, uHot, 0.6) * exp(-abs(near - 1.52) * 26.0) * 0.5 * through * (caught ? 0.4 : 1.0);
+      // light that just grazes the hole piles up in a thin ring, drawn from how far off centre the
+      // ray set out so that it is always a clean line at least a pixel wide
+      float ringW = max(uPix * length(ro) * 1.1, 0.012);
+      float ringD = (sqrt(h2) - 2.598) / ringW;
+      col += mix(uMid, uHot, 0.6) * (exp(-ringD * ringD) * 1.1 + (ringD > 0.0 ? 0.16 * exp(-ringD * 0.3) : 0.0)) * through;
       // hot, thin gas above and below the disc
-      col += uMid * exp(-max(near - 1.3, 0.0) * 0.55) * 0.022;
+      // (none of it stands between us and the shadow, which stays black)
+      col += uMid * exp(-max(near - 1.3, 0.0) * 0.55) * (caught ? 0.003 : 0.022);
     }
     col = mix(col, vec3(0.0), cover) + planet;
     gl_FragColor = vec4(min(col, vec3(24.0)), 1.0);
@@ -305,7 +313,7 @@ export default {
     });
 
     return {
-      post: { exposure: 0.95, bloom: [0.32, 0.55, 1.0], vignette: 0.38, grade: P.grade },
+      post: { exposure: 0.95, bloom: [0.24, 0.5, 1.0], vignette: 0.38, grade: P.grade },
       cameraAt(t, p, target) {
         const a = az(t);
         const e = (elev + Math.sin(t * 0.017) * 2.2) * DEG;
