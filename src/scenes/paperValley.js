@@ -230,7 +230,7 @@ const BACK = -46; // nothing stands behind this
 
 const MOVE_GLSL = /* glsl */ `
   uniform float uTime;
-  uniform vec4 uFlap; // wing angle at the shoulder and further out, sway, unused
+  uniform vec4 uFlap; // wing angle at the shoulder, and how it grows towards the tip
   attribute vec4 aMove;
   vec3 moved(vec3 p, inout vec3 n) {
     p.x += aMove.x * sin(uTime * aMove.y + aMove.z);
@@ -287,7 +287,6 @@ function createLamp(renderer, halfWidth, size) {
       c.matrixAutoUpdate = false;
       c.matrixWorldAutoUpdate = false;
       c.matrixWorld = mesh.matrixWorld;
-      c.visible = true;
       casters.add(c);
       return c;
     },
@@ -418,7 +417,7 @@ const PAPER_FS = UNTONE_GLSL + /* glsl */ `
   varying vec4 vTex;
   const vec2 LAMP = vec2(${LAMP.map((k) => k.toFixed(3)).join(', ')});
 
-  // five places spread over a disc; the middle three of them make a triangle round its centre
+  // five places spread over a disc; the last four ring its centre
   const vec2 SPOT[5] = vec2[5](vec2(0.05, 0.02), vec2(-0.55, 0.42), vec2(-0.12, -0.72), vec2(0.62, 0.24), vec2(0.18, 0.8));
   // how far forward the nearest sheet stands, averaged over a patch: lodOf(patch size) picks the level
   float standing(vec2 at, float lod) { return textureLod(uMap, at, lod).r; }
@@ -442,17 +441,16 @@ const PAPER_FS = UNTONE_GLSL + /* glsl */ `
     float hits = 0.0;
     // nothing but this same flat sheet for some way round: no shadow to look for
     bool open = abs(standing(q, lodOf(1.7)) + 0.1 - z) < 0.025;
-    float lod = lodOf(0.75);
-    for (int i = 0; i < 3 && !open; i++) {
+    float lod = lodOf(0.45);
+    for (int i = 0; i < 4 && !open; i++) {
       float s = standing(q + SPOT[i + 1] * 1.05 * units, lod) - z;
-      float w = step(0.06, s);
-      gap += s * w;
-      hits += w;
+      gap = max(gap, s);
+      hits += step(0.06, s);
     }
     float shade = 0.0;
     if (hits > 0.0) {
-      gap = max(gap / hits, 0.12);
-      float r = clamp(gap * 0.17, uTexel * 1.2, 0.85);
+      gap = max(gap, 0.12);
+      float r = clamp(gap * 0.17, uTexel * 1.2, 0.7);
       lod = lodOf(r * 0.8);
       for (int i = 0; i < 5; i++) shade += clamp((standing(q + SPOT[i] * r * units, lod) - z) / gap, 0.0, 1.0);
       shade = smoothstep(0.02, 0.98, shade / 5.0);

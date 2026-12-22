@@ -1070,7 +1070,7 @@ const UNTONE_GLSL = /* glsl */ `
     return max(inInv * v, 0.0) * 0.6;
   }`;
 
-function createSheet(renderer, inkScene, paper, M, uniforms) {
+function createSheet(renderer, inkScene, paper, M) {
   const target = new THREE.WebGLRenderTarget(4, 4, {
     type: THREE.HalfFloatType,
     generateMipmaps: true,
@@ -1089,7 +1089,6 @@ function createSheet(renderer, inkScene, paper, M, uniforms) {
     uAccentCol: show(M.accent),
     uWashAmount: { value: M.washAmount },
     uNight: { value: M.night ?? 0 },
-    ...uniforms,
   };
   const material = new THREE.ShaderMaterial({
     name: 'InkPaper',
@@ -1319,7 +1318,7 @@ export default {
       return update;
     });
 
-    const sheet = createSheet(renderer, ink, createPaper(rng), M, {});
+    const sheet = createSheet(renderer, ink, createPaper(rng), M);
     scene.add(sheet.mesh);
     // the scene is thrown away object by object: hand it the things it cannot see
     const keeper = new THREE.Object3D();
