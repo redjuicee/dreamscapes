@@ -247,7 +247,7 @@ function kelpClump(rng, { fronds, spacing, segs, colors }) {
     // bladders and blades
     let az = rng.range(0, Math.PI * 2);
     const tint = rng.range(0.85, 1.15);
-    for (let y = rng.range(0.8, 1.6); y < H - 0.3; y += spacing * rng.range(0.7, 1.3) * (y > SURF - 3 && y < SURF + 8 ? 0.55 : 1)) {
+    for (let y = rng.range(0.8, 1.6); y < H - 0.3; y += spacing * rng.range(0.7, 1.3) * (y > SURF - 3 && y < SURF + 8 ? 0.7 : 1)) {
       az += Math.PI * rng.range(0.55, 1.45); // roughly alternate sides, slowly spiralling
       const c = centre(y);
       const out = [Math.cos(az), 0, Math.sin(az)];
@@ -270,8 +270,8 @@ function kelpClump(rng, { fronds, spacing, segs, colors }) {
           const [p0, n0] = ring[k];
           const [p1, n1] = ring[(k + 1) % 3];
           tri(p0, p1, top, n0, n1, up, col, col, col, 0.1, 0.1, 0.1);
-          tri(p1, p0, bot, n1, n0, down, col, col, col, 0.1, 0.1, 0.1);
         }
+        tri(ring[1][0], ring[0][0], bot, down, down, down, col, col, col, 0.1, 0.1, 0.1);
       }
       // blade: a wrinkled, wavy ribbon that rises up and out from the bladder, then curls over;
       // widest a third of the way along, ruffled along both edges
@@ -814,7 +814,7 @@ export default {
       kelpClump(rng, { fronds: 2, spacing: 1.2, segs: 2, colors: M.kelp }), // for the far ones
     ];
     const spots = [];
-    for (let tries = 0; tries < 4000 && spots.length < 105; tries++) {
+    for (let tries = 0; tries < 4000 && spots.length < 104; tries++) {
       const x = rng.range(-80, 80);
       const z = rng.range(-72, 72);
       const d = pathDist(x, z);
@@ -871,7 +871,7 @@ export default {
       add({
         geometry: tuftGeometry(rng, light, { blades: 7, width: 0.1, height: [0.4, 0.9], lean: [-0.3, 0.4], colors: cols, segments: 3 }),
         material: swaying(0.18, 0.7, `kelp-tuft${i}`),
-        count: 320,
+        count: 260,
         accept: (x, z) => pathDist(x, z) < 24 && noise.noise(x / 6 + i * 20, z / 6 + ox) > -0.1,
         minScale: 0.7,
         maxScale: 1.8,
