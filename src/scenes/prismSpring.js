@@ -24,12 +24,12 @@ const PALETTES = [
   },
   {
     // cold morning: the sun low behind the steam, everything breathing gold
-    zenith: '#3a6cb0', horizon: '#f4d8b8', ground: '#6c6058', sun: '#ffcf98', sunI: 1.95, az: [-26, 26], el: [15, 19],
-    sky: ['#86aee8', 0.6], bounce: ['#6a5a50', 0.3], glow: [0.5, 9, 40, 0.7], horizonGlow: 0.5, skyCurve: 0.42,
+    zenith: '#3a6cb0', horizon: '#f4d8b8', ground: '#6c6058', sun: '#ffce86', sunI: 2.5, az: [-26, 26], el: [15, 19],
+    sky: ['#86b4ea', 0.6], bounce: ['#6a5a50', 0.3], glow: [0.5, 9, 40, 0.7], horizonGlow: 0.5, skyCurve: 0.42,
     clouds: { cover: 0.34, lit: ['#ffe6c4', 1.1], shade: '#9a94a8', scale: 0.7 }, cloudShade: 0, glitter: 0.9, shine: 1.0,
-    fog: 0.0011, fogFall: 0.026, fogTint: ['#bcc6e8', 0.62], rim: 0.22, forest: '#1c3038',
-    crust: '#cfd2da', crust2: '#8e909c', turf: '#8a9ca2', steam: 1.35, steamLit: 1.0, steamSky: 0.5, deep: '#0c4a9c', wind: 0.7, snow: 0, wet: 0, exposure: 0.92,
-    grade: { contrast: 1.08, saturation: 1.12, lift: '#04040e', gain: '#fff6ea' },
+    fog: 0.0011, fogFall: 0.026, fogTint: ['#d2d8e8', 0.6], rim: 0.3, forest: '#1c3038',
+    crust: '#e2e2dc', crust2: '#a6a69e', turf: '#a4b0a0', steam: 1.35, steamLit: 1.0, steamSky: 0.5, deep: '#0c4a9c', wind: 0.7, snow: 0, wet: 0, exposure: 0.94,
+    grade: { contrast: 1.12, saturation: 1.18, lift: '#00060e', gain: '#fff8e6' },
   },
   {
     // after snowfall: a white basin with the colours burning in it
@@ -445,6 +445,17 @@ function createGround(terrain, uniforms, P) {
         return mix(col, mix(uCloudShade, uCloudLit, 0.35 + 0.65 * c), c * 0.8);
       }
 
+      // points of light, one to a cell at most, each a soft dot about a pixel across
+      float glints(vec2 p, float cell, float px, float near) {
+        vec2 g = p / cell;
+        vec2 id = floor(g);
+        float h1 = dsHash12(id + 3.0);
+        float h2 = dsHash12(id + 91.0);
+        vec2 o = (g - id - 0.25 - 0.5 * vec2(h1, fract(h1 * 37.0))) * cell / px;
+        float tw = 0.5 + 0.5 * sin(uTime * (0.9 + 2.4 * h1) + h1 * 61.0);
+        return step(0.6, h2) * (0.12 + 1.3 * pow(h2, 9.0)) * smoothstep(0.995 - 0.35 * near, 1.0, tw) * exp(-dot(o, o) * 2.4);
+      }
+
       void main() {
         vec2 p = vWorld.xz;
         vec3 V = cameraPosition - vWorld;
@@ -511,17 +522,22 @@ function createGround(terrain, uniforms, P) {
           vec3 sky = mirrorSky(refl);
           float k = skin * fres * mix(uShine.y, 2.0, water);
           col = mix(col, sky, clamp(k, 0.0, 1.0));
-          // glitter: near the mirror image of the sun, single facets of the film keep catching it
+          // glitter: near the mirror image of the sun, the film shines along its streamers and
+          // small glints keep catching the light
           vec3 Hh = normalize(uSunDir + V);
           vec2 miss = Hh.xz / max(Hh.y, 0.1) - rip;
           float near = exp(-dot(miss, miss) * mix(22.0, 44.0, water));
-          float cell = 1.0 / max(0.16, px);
-          vec2 id = floor(p * cell);
-          float h1 = dsHash12(id + 3.0);
-          float tw = 0.5 + 0.5 * sin(uTime * (1.2 + 3.0 * h1) + h1 * 61.0);
-          float flash = step(0.72, dsHash12(id + 91.0)) * smoothstep(0.999 - 0.16 * near, 1.0, tw);
+          float flash = 0.0;
+          if (near * skin > 0.02) {
+            // the glints lie still on the ground, in two sizes that hand over as the view draws back
+            float size = log2(max(px, 0.08) * 1.9);
+            float step0 = floor(size);
+            float over = smoothstep(0.2, 0.8, size - step0);
+            flash = glints(p, exp2(step0), px, near) * (1.0 - over) + glints(p, exp2(step0 + 1.0), px, near) * over;
+          }
           float sheen = exp(-dot(miss, miss) * mix(22.0, 90.0, water));
-          col += uSunCol * sun * skin * uShine.x * (flash * near * 2.7 + sheen * mix(0.05, 0.16, water));
+          float grain = mix(smoothstep(0.42, 0.62, hair) * 1.8 + 0.08, 1.0, water);
+          col += uSunCol * sun * skin * uShine.x * (flash * near * mix(grain, 1.0, 0.2) * 1.35 + sheen * mix(0.052 * grain, 0.16, water));
           col = mix(far, col, inside);
         }
         gl_FragColor = vec4(atmoFog(col, vViewPos), 1.0);
@@ -571,8 +587,9 @@ function createSteam(uniforms, P) {
         float phase = 0.35 + 1.5 * uLitUp.x * pow(max(mu * 0.5 + 0.5, 0.0), 5.0);
         float T = 1.0;
         vec3 acc = vec3(0.0);
+        vec4 heart = vec4(0.0); // where along the ray most of the steam is
         for (int i = 0; i < N; i++) {
-          vec3 q = vWorld + rd * (float(i) + jit) * dt;
+          vec3 q = vWorld + rd * (float(i) + 0.25 + 0.5 * jit) * dt;
           float s = steamAt(q);
           if (s <= 0.001) continue;
           float self = exp(-steamSoft(q + toSun) * 1.6);
@@ -581,11 +598,21 @@ function createSteam(uniforms, P) {
           vec3 lit = uSunCol * phase * (0.25 + 0.75 * self) * 0.78 + uSkyCol * uLitUp.y + under * (uSunCol * 0.4 + uSkyCol * 0.4) * exp(-q.y * 0.16);
           float a = 1.0 - exp(-s * dt * 0.15);
           acc += T * a * lit;
+          heart += T * a * vec4(q, 1.0);
           T *= 1.0 - a;
         }
         float alpha = 1.0 - T;
         if (alpha < 0.002) discard;
-        vec3 col = atmoFog(acc / alpha, vViewPos);
+        // fine wisps, too small for the march, teased out of the thin parts
+        vec3 w = heart.xyz / max(heart.w, 1e-3);
+        w.xz -= uSteam.zw * uTime * 1.9;
+        vec2 bend = texture2D(uTile, w.xz * 0.013 + 0.6).rg - 0.5;
+        float wisp = textureLod(uTile, vec2(w.x + 0.5 * w.z, (w.y - uTime * 1.1) * 0.8 - 0.35 * w.z) * 0.031 + bend * 0.16, 1.0).b * 0.6
+          + textureLod(uTile, vec2(w.z - 0.4 * w.x, w.y - uTime * 1.3 + 0.4 * w.x) * 0.052 + bend * 0.22, 1.5).a * 0.4;
+        wisp = smoothstep(0.34, 0.62, wisp);
+        vec3 col = atmoFog(acc / alpha * (0.88 + 0.2 * wisp), vViewPos);
+        alpha *= mix(0.35 + 0.85 * wisp, 1.0, alpha * alpha);
+        alpha = min(alpha, 1.0);
         gl_FragColor = vec4(col * alpha, alpha);
       }`,
     transparent: true,
