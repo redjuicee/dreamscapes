@@ -3,7 +3,8 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, ATMO_GLSL, SKY_GLSL, withAtmosphere } from '../atmosphere.js';
 import { buildTerrain } from '../terrain.js';
 import { bakeLight, paint, puff, scatterInstances, withSway } from '../natureKit.js';
-import { DEG, clamp, fbm2, lin, mix3, ridged2, smoothstep, sunDirection } from '../util.js';
+import { ROCK_DETAIL, boulder, foliageMaterial, leafyShrub, plant, withSurface } from '../flora.js';
+import { DEG, clamp, fbm2, lin, makeRng, mix3, ridged2, smoothstep, sunDirection } from '../util.js';
 
 // The collection's one bright midday: a sheltered atoll lagoon. The water is drawn by its own
 // shader, which knows how deep the lagoon is everywhere (from a small baked depth map), so it can
@@ -339,32 +340,6 @@ function palmGeometry(rng, light, { lean, trunk, trunkLight, frond, frondLight, 
   return bakeLight(g, light, { translucency: 0.35 });
 }
 
-// A low clump of beach scrub: a few soft puffs, about one unit across.
-function bushGeometry(rng, light, dark, bright, detail = 1) {
-  const parts = [];
-  const n = detail ? 7 + Math.floor(rng.next() * 3) : 10;
-  for (let i = 0; i < n; i++) {
-    const a = rng.range(0, Math.PI * 2);
-    const rr = Math.sqrt(rng.next()) * 0.45;
-    const c = new THREE.Vector3(Math.cos(a) * rr, rng.range(0.1, 0.32) * (1.2 - rr), Math.sin(a) * rr);
-    const r = rng.range(0.16, 0.27);
-    const g = puff(c, r, rng.range(0.6, 0.8), detail, 0.3);
-    g.deleteAttribute('uv');
-    const tone = rng.range(0.75, 1.1);
-    paint(g, (x, y, z, nx, ny) => {
-      // leafy speckle, so a clump reads as foliage rather than a smooth ball
-      const h = Math.sin(x * 91.7 + y * 47.3 + z * 63.1) * 43758.5453;
-      const j = 0.75 + 0.5 * (h - Math.floor(h));
-      const c = mix3(lin(dark), lin(bright), (smoothstep(-0.4, 0.9, ny) * 0.6 + smoothstep(0.1, 0.6, y) * 0.3) * j);
-      return c.map((k) => k * tone * j);
-    });
-    parts.push(g);
-  }
-  const g = mergeGeometries(parts);
-  parts.forEach((p) => p.dispose());
-  return bakeLight(g, light, { translucency: 0.2 });
-}
-
 // A seabird, about one unit across, wings at rest; the flap happens in the vertex shader.
 function birdGeometry() {
   const v = [
@@ -500,6 +475,105 @@ function createPalmShadows(atmo, spots, { sunDir, groundAt, tint }) {
   return [crowns, trunks];
 }
 
+const plankPart = (parts, w, h, d, x, y, z, col, turn = null) => {
+  const g = new THREE.BoxGeometry(w, h, d);
+  if (turn) g.applyMatrix4(turn);
+  g.translate(x, y, z);
+  const out = g.toNonIndexed();
+  g.dispose();
+  out.deleteAttribute('uv');
+  parts.push(paint(out, typeof col === 'function' ? col : () => col));
+};
+
+// A thatched bungalow on stilts, in metres: about 7 across, its deck 1.9 above the water, facing +Z.
+function bungalowGeometry(light) {
+  const parts = [];
+  const post = lin('#6a5644');
+  const deck = lin('#a08462');
+  const wall = lin('#b88c5c');
+  for (const x of [-3, 0, 3]) for (const z of [-3, 0, 3, 5.4]) plankPart(parts, 0.2, 4.6, 0.2, x, -0.4, z, post);
+  plankPart(parts, 7.4, 0.18, 9.4, 0, 1.9, 1.2, deck);
+  plankPart(parts, 5.6, 2.5, 5.2, 0, 3.2, -0.4, (x) => mix3(wall, post, 0.35 * (0.5 + 0.5 * Math.sin(x * 21))));
+  plankPart(parts, 2.1, 1.95, 0.08, 0, 2.95, 2.22, lin('#1c2a30'));
+  for (const s of [-1, 1]) {
+    plankPart(parts, 1.1, 1.0, 0.08, s * 1.95, 3.3, 2.22, lin('#22343a'));
+    plankPart(parts, 0.07, 0.07, 3, s * 3.55, 2.85, 4.3, post);
+    for (const z of [2.9, 4.3, 5.7]) plankPart(parts, 0.08, 0.95, 0.08, s * 3.55, 2.4, z, post);
+  }
+  // a steep hipped roof of palm thatch, with a shaggy lower edge
+  const roof = new THREE.ConeGeometry(5.9, 3.6, 4, 7, true);
+  roof.rotateY(Math.PI / 4);
+  roof.scale(1.0, 1, 0.98);
+  roof.translate(0, 5.95, -0.2);
+  const pos = roof.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const t = (7.75 - pos.getY(i)) / 3.6;
+    pos.setY(i, pos.getY(i) - 0.5 * Math.sin(t * Math.PI)); // sags a little between ridge and eaves
+  }
+  const thatch = roof.toNonIndexed();
+  roof.dispose();
+  thatch.computeVertexNormals();
+  thatch.deleteAttribute('uv');
+  parts.push(paint(thatch, (x, y, z) => mix3(lin('#7a6440'), lin('#c4a468'), 0.5 + 0.35 * Math.sin(y * 9) + 0.15 * Math.sin(x * 13 + z * 11))));
+  const g = mergeGeometries(parts);
+  parts.forEach((p) => p.dispose());
+  return bakeLight(g, light, { translucency: 0.08 });
+}
+
+// A plank walkway from a to b (both [x, z]), on posts, its deck 1.9 above the water.
+function walkway(parts, a, b, width = 1.7) {
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const yaw = Math.atan2(b[0] - a[0], b[1] - a[1]);
+  const turn = new THREE.Matrix4().makeRotationY(yaw);
+  const wood = [lin('#a48a68'), lin('#8c7456'), lin('#b49a78')];
+  const n = Math.round(len / 0.45);
+  const across = [Math.cos(yaw), -Math.sin(yaw)];
+  for (let i = 0; i <= n; i++) {
+    const t = i / n;
+    plankPart(parts, width, 0.08, 0.38, a[0] + (b[0] - a[0]) * t, 1.92, a[1] + (b[1] - a[1]) * t, wood[(i * 7) % 3], turn);
+  }
+  for (let d = 0; d <= len; d += 4) {
+    const t = d / len;
+    for (const s of [-1, 1]) plankPart(parts, 0.18, 4.8, 0.18, a[0] + (b[0] - a[0]) * t + across[0] * s * width * 0.45, -0.35, a[1] + (b[1] - a[1]) * t + across[1] * s * width * 0.45, lin('#6a5644'));
+  }
+}
+
+// An outrigger canoe, 6 metres long, pointing along +Z.
+function canoeGeometry(light, paintCol) {
+  const parts = [];
+  const hull = new THREE.SphereGeometry(1, 14, 9, 0, Math.PI * 2, Math.PI * 0.42, Math.PI * 0.58);
+  hull.scale(0.42, 0.62, 3);
+  const pos = hull.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setY(i, pos.getY(i) + 0.05 * pos.getZ(i) ** 2 + 0.42); // the ends sweep up
+  const h = hull.toNonIndexed();
+  hull.dispose();
+  h.computeVertexNormals();
+  h.deleteAttribute('uv');
+  parts.push(paint(h, (x, y) => (y > 0.36 + 0.05 ? lin('#f4ecd8') : lin(paintCol))));
+  const inside = new THREE.CircleGeometry(1, 18);
+  inside.rotateX(-Math.PI / 2);
+  inside.scale(0.36, 1, 2.6);
+  inside.translate(0, 0.42, 0);
+  const ins = inside.toNonIndexed();
+  inside.dispose();
+  ins.deleteAttribute('uv');
+  parts.push(paint(ins, () => lin('#5a4430')));
+  for (const z of [-1.1, 1.1]) {
+    plankPart(parts, 2.2, 0.06, 0.07, 1.0, 0.66, z, lin('#8c7050'));
+    plankPart(parts, 0.7, 0.05, 0.3, 0, 0.55, z * 0.8, lin('#a88a60'));
+  }
+  const float = new THREE.CapsuleGeometry(0.11, 3.4, 3, 7);
+  float.rotateX(Math.PI / 2);
+  float.translate(2.0, 0.22, 0);
+  const f = float.toNonIndexed();
+  float.dispose();
+  f.deleteAttribute('uv');
+  parts.push(paint(f, () => lin('#c8ae84')));
+  const g = mergeGeometries(parts);
+  parts.forEach((p) => p.dispose());
+  return bakeLight(g, light, { translucency: 0.05 });
+}
+
 // Distance from p to the segment a-b, and how far along it the closest point is.
 function segDist(px, pz, ax, az, bx, bz) {
   const dx = bx - ax;
@@ -576,6 +650,21 @@ export default {
         [s * rng.range(40, 60), rng.range(160, 190), 4],
       ],
     };
+    // Its own dice, so new touches don't reshuffle everything else. Three kinds of shore: a sand spit
+    // curling out on one side, a cove with a beach on both sides, and a bare sandbar running out ahead.
+    const dice = makeRng(Math.floor(ox * 4096));
+    const shore = (Math.floor(ox * 7.0) + 2) % 3;
+    if (shore === 1) {
+      near.pts = [
+        [-s * 66, dice.range(118, 140), 4], [-s * 60, 78, 10], [-s * 46, 30, 17], [-s * 10, -10, 19],
+        [s * 40, 8, 19], [s * 66, 52, 17], [s * 88, 104, 12], [s * 84, dice.range(140, 160), 4],
+      ];
+    } else if (shore === 2) {
+      near.pts = [
+        [-s * 90, -46, 26], [-s * 10, -14, 17], [s * dice.range(6, 12), 26, 9.5], [s * 2, 62, 8],
+        [-s * dice.range(8, 16), 100, 6.5], [-s * dice.range(20, 34), dice.range(138, 165), 3],
+      ];
+    }
     // A palm motu in the middle of the lagoon, and sometimes a bare sand cay out by the reef.
     const mu = -s * rng.range(20, 110);
     const mv = rng.range(250, 330);
@@ -716,6 +805,30 @@ export default {
     };
     const terrainOpts = { atmo, height: groundAt, albedo, sunDir, sun, sky, ground: bounce, shadowSoftness: 8, shadowReach: 0.15, aoStrength: 0.1, aoRadius: 3 };
     const nearT = buildTerrain({ ...terrainOpts, size: 300, segments: 230, center: [s * 30, -60] });
+    // Close by, the sand shows wind ripples, grit and bits of shell.
+    nearT.mesh.material.dispose();
+    nearT.mesh.material = withSurface(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, {
+      key: 'lagoon-sand',
+      code: /* glsl */ `
+      {
+        vec2 p = vWPos.xz;
+        float fw = max(max(fwidth(p.x), fwidth(p.y)), 1e-4);
+        float dry = smoothstep(0.15, 0.7, vWPos.y);
+        float green = clamp((diffuseColor.g - diffuseColor.r) * 12.0 + 0.2, 0.0, 1.0);
+        float wob = dsNoise(p * 0.5) * 3.0 + dsNoise(p * 1.7);
+        float marks = 0.5 + 0.5 * sin((p.x * 0.55 + p.y * 0.85) * 7.0 + wob * 2.2);
+        float keep = 1.0 - smoothstep(0.05, 0.22, fw);
+        float grit = dsNoise(p * 22.0) * 0.5 + dsNoise(p * 9.0) * 0.5;
+        float tread = dsNoise(p * 0.22) * 0.6 + dsNoise(p * 0.9) * 0.4;
+        diffuseColor.rgb *= (0.88 + 0.2 * tread) * mix(1.0, (0.93 + 0.1 * marks) * (0.93 + 0.13 * grit), keep * dry);
+        diffuseColor.rgb *= mix(1.0, 0.7 + 0.6 * dsNoise(p * 2.6), green);
+        vec2 id = floor(p * 1.6);
+        float h = dsHash12(id);
+        vec2 o = vec2(dsHash12(id + 4.0), dsHash12(id + 8.0)) * 0.6 + 0.2;
+        float shell = (1.0 - smoothstep(0.03, 0.06 + fw, length((fract(p * 1.6) - o) * vec2(1.0, 1.5)))) * step(h, 0.09) * keep * (1.0 - green);
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * mix(vec3(0.55, 0.42, 0.36), vec3(1.25, 1.15, 1.08), step(0.045, h)), shell);
+      }`,
+    });
     scene.add(nearT.mesh);
     const motuC = [mu, -mv];
     const motuT = buildTerrain({ ...terrainOpts, size: ml * 2 + 70, segments: 110, center: motuC });
@@ -737,7 +850,7 @@ export default {
       const hiX = Math.sin(hiAz * DEG) * hiDist;
       const hiZ = -Math.cos(hiAz * DEG) * hiDist;
       const hiR = rng.range(700, 1000);
-      const hiH = rng.range(380, 620);
+      const hiH = rng.range(380, 620) * 0.62; // low enough to stand whole in the picture
       const hi = buildTerrain({
         atmo,
         size: hiR * 2.6,
@@ -791,7 +904,7 @@ export default {
       return true;
     };
     // The camera's corridor stays open: no palms right in front of it.
-    const corridor = (x, z) => Math.abs(x) < 24 && z > -60 && z < 12;
+    const corridor = (x, z) => Math.abs(x) < (shore === 2 ? 30 : 24) && z > (shore === 2 ? -90 : -60) && z < 12;
     let tries = 0;
     for (let placed = 0; placed < 55 && tries < 2000; tries++) {
       const roll = rng.next();
@@ -810,7 +923,7 @@ export default {
     // One hero palm leaning in over the water at the side of the view.
     const heroX = -s * rng.range(16, 22);
     const heroZ = -rng.range(16, 24);
-    if (groundAt(heroX, heroZ) > 0.3) palmSpots[2].push({ x: heroX, z: heroZ, y: groundAt(heroX, heroZ), rot: Math.atan2(-(-1), s * 0.6), k: rng.range(11, 13) });
+    if (shore !== 2 && groundAt(heroX, heroZ) > 0.3) palmSpots[2].push({ x: heroX, z: heroZ, y: groundAt(heroX, heroZ), rot: Math.atan2(-(-1), s * 0.6), k: rng.range(11, 13) });
 
     const m4 = new THREE.Matrix4();
     const qq = new THREE.Quaternion();
@@ -843,15 +956,16 @@ export default {
       for (const m of createPalmShadows(atmo, allPalms, { sunDir, groundAt, tint })) scene.add(m);
     }
 
-    const bushMat = withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo);
+    const bushMat = foliageMaterial(atmo, { shape: 'leaf', cells: 4 });
     for (const [t, count, area, detail] of [
       [nearT, 260, [s * 30 - 150, s * 30 + 150, -210, 90]],
       [motuT, 160, [mu - ml - 35, mu + ml + 35, -mv - 50, -mv + 50], 0],
       ...(motu2 ? [[motu2T, 60, [motu2.c[0] - motu2.l - 20, motu2.c[0] + motu2.l + 20, -motu2.c[1] - 30, -motu2.c[1] + 30], 0]] : []),
     ]) {
       const mesh = scatterInstances({
-        geometry: bushGeometry(rng, light, P.veg, P.vegLight, detail ?? 1),
+        geometry: leafyShrub({ rng: dice, light: { ...light, sky: lin(P.skyLight, 0.8) }, dark: lin(P.veg), leaf: lin(P.vegLight), tip: lin('#a8b45a'), puffs: 8, spread: 0.42, size: [0.18, 0.28], cards: detail === 0 ? 60 : 190, cardSize: detail === 0 ? 0.34 : 0.21, tall: 0.22, density: 4 }),
         material: bushMat,
+        spin: false,
         count,
         rng,
         area,
@@ -864,6 +978,65 @@ export default {
         shade: (x, z) => 0.7 + 0.3 * t.shadowAt(x, z),
       });
       scene.add(mesh);
+    }
+
+    // --- Signs of life: bungalows on stilts, an outrigger canoe, a few rocks -------------------------
+    const plain = () => withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo);
+    const boardLight = { ...light, sky: lin(P.skyLight, 0.65) };
+    if (dice.next() < 0.75) {
+      // a jetty runs out over the shallows, away from the spit, with huts along its far end
+      const side0 = shore === 1 ? s : -s;
+      const start = [side0 * (shore === 2 ? 30 : 38), -4];
+      const bend = [side0 * dice.range(38, 46), -dice.range(84, 100)];
+      const parts = [];
+      walkway(parts, start, bend);
+      const n = 3 + Math.floor(dice.next() * 3);
+      const outward = [side0 * 0.42, -0.91];
+      const last = [bend[0] + outward[0] * n * 17, bend[1] + outward[1] * n * 17];
+      walkway(parts, bend, last);
+      const spots = [];
+      for (let i = 0; i < n; i++) {
+        const c = [bend[0] + outward[0] * (i * 17 + 11), bend[1] + outward[1] * (i * 17 + 11)];
+        const sgn = i % 2 ? 1 : -1;
+        const perp = [-outward[1] * sgn, outward[0] * sgn];
+        const at = [c[0] + perp[0] * 11.5, c[1] + perp[1] * 11.5];
+        walkway(parts, c, [c[0] + perp[0] * 7, c[1] + perp[1] * 7], 1.4);
+        spots.push({ x: at[0], z: at[1], y: 0, k: 1, yaw: Math.atan2(-perp[0], -perp[1]) + Math.PI, tx: 0, tz: 0 });
+      }
+      // each hut faces its own way, so each gets its light baked for the way it faces
+      for (const o of spots) {
+        const turned = { ...boardLight, sunDir: sunDir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), -o.yaw) };
+        scene.add(plant(bungalowGeometry(turned), plain(), [o], groundAt, { sink: 0 }));
+      }
+      const jetty = bakeLight(mergeGeometries(parts), boardLight, { translucency: 0 });
+      parts.forEach((q) => q.dispose());
+      scene.add(new THREE.Mesh(jetty, plain()));
+    }
+    {
+      // the canoe lies in the shallows just off the beach, rocking a little
+      const find = (u0) => {
+        for (let v = 4; v < 90; v += 0.5) if (seabed(u0, v) < -0.45) return v;
+        return 30;
+      };
+      const cu = s * dice.range(3, 9) * (shore === 2 ? 2.4 : 1);
+      const yaw = dice.range(-1.2, 1.2);
+      const turned = { ...boardLight, sunDir: sunDir.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), -yaw) };
+      const canoe = new THREE.Mesh(canoeGeometry(turned, dice.pick(['#c8402c', '#1c7a8c', '#e0a028'])), plain());
+      canoe.material.side = THREE.DoubleSide;
+      canoe.position.set(cu, 0, -find(cu) - 5);
+      scene.add(canoe);
+      addUpdater((t) => {
+        canoe.position.y = 0.02 + 0.05 * Math.sin(t * 0.8);
+        canoe.rotation.set(0.02 * Math.sin(t * 0.7 + 1), yaw + 0.05 * Math.sin(t * 0.16), 0.035 * Math.sin(t * 0.95));
+      });
+      const rocks = [];
+      const wu = -s * dice.range(20, 26);
+      for (let i = 0; i < 7; i++) {
+        const u = wu + dice.range(-7, 7);
+        const v = find(clamp(u, -60, 60)) + dice.range(-3, 5);
+        rocks.push({ x: u, z: -v, y: Math.max(seabed(u, v), -0.25) + 0.15, k: dice.range(1.4, 3.6) * (i ? 0.7 : 1.3), yaw: dice.range(-0.6, 0.6), w: dice.range(1, 1.4) });
+      }
+      scene.add(plant(boulder({ rng: dice, noise, light, stone: lin('#7a7068'), stoneDark: lin('#3c3632'), detail: 9, squash: 0.62 }), withSurface(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, { key: 'lagoon-rock', code: ROCK_DETAIL }), rocks, groundAt, { rng: dice, tilt: 0.15, sink: 0.05 }));
     }
 
     // --- A few seabirds wheeling slowly over the lagoon ---------------------------------------------
