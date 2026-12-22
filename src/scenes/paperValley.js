@@ -438,22 +438,24 @@ const PAPER_FS = UNTONE_GLSL + /* glsl */ `
     vec2 q = (vWorld.xy - LAMP * vWorld.z - uBox.xy) * units + 0.5;
     float z = vWorld.z + 0.1;
     float gap = 0.0;
-    float hits = 0.0;
+    float least = 99.0;
     // nothing but this same flat sheet for some way round: no shadow to look for
-    bool open = abs(standing(q, lodOf(1.7)) + 0.1 - z) < 0.025;
+    bool open = abs(standing(q, lodOf(1.4)) + 0.1 - z) < 0.025;
     float lod = lodOf(0.45);
     for (int i = 0; i < 4 && !open; i++) {
       float s = standing(q + SPOT[i + 1] * 1.05 * units, lod) - z;
       gap = max(gap, s);
-      hits += step(0.06, s);
+      least = min(least, s);
     }
     float shade = 0.0;
-    if (hits > 0.0) {
+    if (gap > 0.06) {
       gap = max(gap, 0.12);
+      bool deep = least > 0.93 * gap; // the same sheet all round: full shadow, nothing to blur
+      if (deep) shade = 1.0;
       float r = clamp(gap * 0.17, uTexel * 1.2, 0.7);
       lod = lodOf(r * 0.8);
-      for (int i = 0; i < 5; i++) shade += clamp((standing(q + SPOT[i] * r * units, lod) - z) / gap, 0.0, 1.0);
-      shade = smoothstep(0.02, 0.98, shade / 5.0);
+      for (int i = 0; i < 5 && !deep; i++) shade += 0.2 * clamp((standing(q + SPOT[i] * r * units, lod) - z) / gap, 0.0, 1.0);
+      shade = smoothstep(0.02, 0.98, shade);
       shade *= 0.9 - 0.42 * smoothstep(1.5, 11.0, gap); // the lamp is wide: far shadows thin out
     }
     // --- a sheet close in front also shuts out the light of the room
