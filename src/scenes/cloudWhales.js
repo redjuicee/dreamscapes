@@ -437,7 +437,7 @@ function createPod(atmo, rng, count, P) {
           s = ${FIN.s.toFixed(3)};
         } else if (aPart.x > 1.5) {
           // flukes: hinge on the tail stock and flex at the tips, always a little behind the stroke
-          float a = -0.85 * aSwim.y * cos(aSwim.x - 4.35) - 0.4 * u * aSwim.y * cos(aSwim.x - 4.9);
+          float a = -0.74 * aSwim.y * cos(aSwim.x - 4.35) - 0.22 * u * aSwim.y * cos(aSwim.x - 4.9);
           p.xy = mat2(cos(a), sin(a), -sin(a), cos(a)) * (p.xy - vec2(0.02, 0.0)) + vec2(0.02, 0.0);
           n.xy = mat2(cos(a), sin(a), -sin(a), cos(a)) * n.xy;
           s = 0.985;
@@ -625,8 +625,9 @@ function createPod(atmo, rng, count, P) {
               float n = 42.0 - float(i) * 9.0;
               float cs = s * n + float(i) * 0.33;
               float row = 1.0 + float(i) * 0.36 + 0.14 * sin(s * 9.0 + float(i) * 2.0);
-              vec2 k = vec2((fract(cs) - 0.5) / n, (ang - row) * 0.085);
-              float size = 0.0026 + 0.0030 * dsHash12(vec2(floor(cs), float(i) * 3.0 + vLook.x));
+              vec2 k = vec2((fract(cs) - 0.5) / n, (ang - row - 0.2 * (dsHash12(vec2(floor(cs), float(i) + vLook.x)) - 0.5)) * 0.085);
+              float luck = dsHash12(vec2(floor(cs), float(i) * 3.0 + vLook.x));
+              float size = (0.0013 + 0.0034 * luck * luck) * step(0.22, luck) + 1e-4;
               bead += (exp(-dot(k, k) / (size * size)) * 1.5 + exp(-length(k) / (size * 2.6)) * 0.25) * smoothstep(0.05, 0.12, s) * (1.0 - smoothstep(0.88, 0.97, s));
             }
           } else {
@@ -1075,52 +1076,52 @@ const MOODS = {
     sun: [1.55, 1.2, 0.98],
     skyFill: [0.34, 0.52, 0.56],
     bounce: [0.62, 0.46, 0.42],
-    lit: lin('#ffd2b4', 0.92),
-    shade: lin('#7fbdc0', 0.5),
-    under: lin('#ffb8a0', 0.14),
-    haze: lin('#ffd9c2', 0.86),
+    lit: lin('#ffcfae', 1.12),
+    shade: lin('#6cc4c4', 0.58),
+    under: lin('#ff9f92', 0.2),
+    haze: lin('#ffd6c4', 0.98),
     hazeFar: 11000,
     back: lin('#5a7488', 0.85),
     glow: [0, 0, 0, 0],
-    atmo: { zenith: ['#4fb0ac', 0.82], horizon: ['#ffd8bc', 0.96], ground: '#d9c0b0', skyCurve: 1.25, sunColor: ['#ffd2a8', 1], glow: [0.6, 8, 26, 0.9], horizonGlow: 0.25 },
-    land: ['#6f9c70', '#b9bf86', '#e0b894', '#5fa7a6'],
-    cirrus: 0.8,
-    post: { exposure: 0.95, bloom: [0.12, 0.7, 1.05], vignette: 0.2, grade: { contrast: 1.05, saturation: 1.12, gain: [1, 0.99, 0.98] } },
+    atmo: { zenith: ['#2fb4ac', 0.8], horizon: ['#ffc9b0', 1.0], ground: '#d9c0b0', skyCurve: 0.72, sunColor: ['#ffd2a8', 1], glow: [0.6, 8, 26, 0.9], horizonGlow: 0.25 },
+    land: ['#4f9c74', '#9cc486', '#e8b48c', '#3fa7a6'],
+    cirrus: 0.7,
+    post: { exposure: 1.02, bloom: [0.12, 0.7, 1.05], vignette: 0.2, grade: { contrast: 1.06, saturation: 1.24, gain: [1, 0.995, 0.99] } },
   },
   rain: {
-    sunAt: [-0.5, 0.42, 0.72],
+    sunAt: [-0.74, 0.42, 0.52],
     sun: [1.35, 1.3, 1.2],
     skyFill: [0.36, 0.44, 0.54],
     bounce: [0.42, 0.44, 0.46],
-    lit: lin('#f8f0e4', 0.72),
-    shade: lin('#7f98b6', 0.46),
+    lit: lin('#fff0dc', 0.95),
+    shade: lin('#7290b8', 0.44),
     under: lin('#c8ccd4', 0.08),
     haze: lin('#bccdd8', 0.72),
     hazeFar: 9500,
     back: lin('#44586a', 0.62),
     glow: [0, 0, 0, 0],
-    atmo: { zenith: ['#4f7da8', 0.72], horizon: ['#c4d6de', 0.88], ground: '#93a8ac', skyCurve: 1.3, sunColor: ['#fff4e0', 1], glow: [0.3, 10, 20, 0.8], horizonGlow: 0.1 },
+    atmo: { zenith: ['#2c6aa8', 0.62], horizon: ['#aac8d8', 0.78], ground: '#93a8ac', skyCurve: 1.3, sunColor: ['#fff4e0', 1], glow: [0.3, 10, 20, 0.8], horizonGlow: 0.1 },
     land: ['#4c8048', '#8da765', '#b0a878', '#4a7d8c'],
-    cirrus: 0.4,
-    rainbow: 0.3,
-    post: { exposure: 0.95, bloom: [0.1, 0.7, 1.05], vignette: 0.24, grade: { contrast: 1.07, saturation: 1.14 } },
+    cirrus: 0.55,
+    rainbow: 0.42,
+    post: { exposure: 0.95, bloom: [0.1, 0.7, 1.05], vignette: 0.24, grade: { contrast: 1.09, saturation: 1.2 } },
   },
   night: {
     sunAt: [0.5, 0.6, 0.35],
     sun: [0.3, 0.38, 0.52],
     skyFill: [0.03, 0.06, 0.13],
     bounce: [0.05, 0.08, 0.13],
-    lit: lin('#a8c8f0', 0.42),
-    shade: lin('#2f4f8c', 0.36),
+    lit: lin('#b4cdf0', 0.36),
+    shade: lin('#1c3a78', 0.26),
     under: lin('#4060a0', 0.06),
     haze: lin('#22406e', 0.62),
     hazeFar: 11000,
     back: lin('#466a90', 0.62),
-    glow: [0.18, 0.95, 1.0, 1.5],
-    atmo: { zenith: ['#071434', 0.6], horizon: ['#28497c', 0.62], ground: '#0c1a30', skyCurve: 1.6, sunColor: ['#a8c4f0', 0.3], glow: [0.2, 10, 0, 0.5], horizonGlow: 0.05, stars: 1.1, milkyWay: 0.9 },
+    glow: [0.16, 0.85, 1.0, 1.25],
+    atmo: { zenith: ['#071434', 0.6], horizon: ['#28497c', 0.62], ground: '#0c1a30', skyCurve: 1.6, sunColor: ['#a8c4f0', 0.3], glow: [0.2, 10, 0, 0.5], horizonGlow: 0.05, stars: 0.7, milkyWay: 1.0 },
     land: ['#24405a', '#34506a', '#40586c', '#0c2a48'],
     cirrus: 0.15,
-    post: { exposure: 1.25, bloom: [0.55, 0.7, 0.75], vignette: 0.32, grade: { contrast: 1.08, saturation: 1.12 } },
+    post: { exposure: 1.25, bloom: [0.34, 0.7, 0.8], vignette: 0.32, grade: { contrast: 1.08, saturation: 1.12 } },
   },
 };
 
@@ -1129,7 +1130,7 @@ export default {
   title: 'Cloud Whales',
   subtitle: 'A pod on its long way south, three kilometres up',
   swatch: ['#2f7fd0', '#f4ead8'],
-  seed: 1,
+  seed: 2,
   build({ scene, atmo, rng, renderer, camera, addUpdater }) {
     const P = MOODS[rng.pick(['noon', 'pastel', 'rain', 'night'])];
     const dir = rng.sign(); // swimming to the right or to the left
@@ -1202,7 +1203,7 @@ export default {
     const heads = [];
     const whale = (o) => heads.push({ phase: rng.range(0, 6.3), rate: 0.62, sway: rng.range(0, 6.3), yaw: 0.42, gain: 1, wander: 5, ...o });
     const far = lerp(1, 1.75, narrow);
-    whale({ size: 112, at: [-12 * dir * (1 - narrow), 9 + 26 * narrow, -152 * far], yaw: lerp(0.42, 0.75, narrow), rate: 0.6, phase: 1.2, lean: 0.14 });
+    whale({ size: 112, at: [-12 * dir * (1 - narrow), 9 + 26 * narrow, -152 * far], yaw: lerp(0.42, 0.75, narrow), rate: 0.6, phase: 0.2, lean: 0.14 });
     whale({ size: 45, at: [-30 * dir * (1 - 0.4 * narrow), -22 - 14 * narrow, -128 * far], yaw: lerp(0.42, 0.7, narrow), rate: 0.95, phase: 3.0, wander: 4 });
     whale({ size: 104, at: [150 * dir * (1 - 0.5 * narrow), 92, -380 * far], yaw: 0.3, rate: 0.55, wander: 10 });
     whale({ size: 98, at: [-250 * dir * (1 - 0.6 * narrow), 150, -640 * far], yaw: 0.5, rate: 0.55, wander: 14 });
