@@ -25,25 +25,25 @@ const MOODS = [
   {
     // cream noon
     dial: lin('#fff0d2', 1.45), beam: lin('#ffe3b0', 3.4), haze: lin('#cdb48c', 0.42), amb: lin('#8ea4c8', 0.3), fill: lin('#c3d2ee', 1.0), lamp: 0.9,
-    sun: [0.4, 0.74], glow: [0.35, 0.3, 0.55], frost: 0, rain: 0, patina: 0.22, copper: 0.25, air: 0.13, time: 10.17,
+    sun: [0.4, 0.74], glow: [0.35, 0.3, 0.32], frost: 0, rain: 0, patina: 0.22, copper: 0.25, air: 0.3, time: 10.17,
     post: { exposure: 1.0, bloom: [0.35, 0.6, 0.95], vignette: 0.5, grade: { contrast: 1.06, saturation: 1.06, lift: '#04070d', gain: '#fffdf8' } },
   },
   {
     // snow light
     dial: lin('#d3e6ff', 1.3), beam: lin('#cfe4ff', 2.7), haze: lin('#8fa9cc', 0.42), amb: lin('#86a3d6', 0.33), fill: lin('#b9ccf0', 0.85), lamp: 1.7,
-    sun: [-0.4, 0.7], glow: [-0.3, 0.2, 0.4], frost: 1, rain: 0, patina: 0.16, copper: 0.3, air: 0.12, time: 8.1,
+    sun: [-0.4, 0.7], glow: [-0.3, 0.2, 0.4], frost: 1, rain: 0, patina: 0.16, copper: 0.3, air: 0.3, time: 8.1,
     post: { exposure: 1.02, bloom: [0.35, 0.6, 0.95], vignette: 0.5, grade: { contrast: 1.06, saturation: 1.08, lift: '#050912', gain: '#fbfdff' } },
   },
   {
     // storm light, green copper
     dial: lin('#c4e6cd', 1.15), beam: lin('#cdeecb', 2.5), haze: lin('#6f9a86', 0.36), amb: lin('#6fa39a', 0.28), fill: lin('#a8d6c8', 0.8), lamp: 1.8,
-    sun: [0.36, 0.72], glow: [0.3, 0.45, 0.5], frost: 0, rain: 1, patina: 0.72, copper: 0.7, air: 0.13, time: 4.55,
+    sun: [0.36, 0.72], glow: [0.3, 0.45, 0.5], frost: 0, rain: 1, patina: 0.72, copper: 0.7, air: 0.32, time: 4.55,
     post: { exposure: 1.02, bloom: [0.38, 0.6, 0.92], vignette: 0.52, grade: { contrast: 1.08, saturation: 1.05, lift: '#030b0a', gain: '#fdfff8' } },
   },
   {
     // moonlight and a lamp
     dial: lin('#7fa2ea', 0.8), beam: lin('#8fb0ff', 1.9), haze: lin('#38528e', 0.34), amb: lin('#4a66b0', 0.3), fill: lin('#6d8cd8', 0.65), lamp: 3.4,
-    sun: [-0.38, 0.74], glow: [-0.42, 0.42, 1.9], frost: 0, rain: 0, patina: 0.25, copper: 0.35, air: 0.14, time: 1.83,
+    sun: [-0.38, 0.74], glow: [-0.42, 0.42, 1.9], frost: 0, rain: 0, patina: 0.25, copper: 0.35, air: 0.34, time: 1.83,
     post: { exposure: 1.12, bloom: [0.5, 0.65, 0.85], vignette: 0.5, grade: { contrast: 1.06, saturation: 1.1, lift: '#04050f', gain: '#ffffff' } },
   },
 ];
@@ -587,7 +587,7 @@ void main() {
       vec3 T = normalize(vT + vec3(0.0, 0.0, 1e-4));
       vec3 h1 = normalize(F + v);
       vec3 h2 = normalize(ln + v);
-      float ring = 0.35 + 1.1 * dsNoise(vec2(length(vT) * 70.0, wear * 9.0));
+      float ring = 0.6 + 0.7 * dsNoise(vec2(length(vT) * 48.0, wear * 9.0)) * (1.0 - smoothstep(0.01, 0.03, fwidth(length(vT))));
       float s1 = pow(max(1.0 - sq(dot(T, h1)), 0.0), 130.0) * smoothstep(0.35, 0.95, dot(n, h1));
       float s2 = pow(max(1.0 - sq(dot(T, h2)), 0.0), 50.0) * smoothstep(0.2, 0.95, dot(n, h2));
       seen += (uFill * 3.4 * s1 * dimFront + lamp * 1.3 * s2) * ring * occ;
@@ -603,11 +603,11 @@ void main() {
     float nh2 = max(dot(n, hl), 0.0);
     seen += lamp * ndl2 * min(a2 / (3.14159 * sq(nh2 * nh2 * (a2 - 1.0) + 1.0)), 14.0) * 0.25;
     col += spec * seen;
-    if (kind == ${FUR}) col += uDial * 0.55 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.5) * clamp(dot(n, dn) + 0.55, 0.0, 1.0);
+    if (kind == ${FUR}) col += uDial * 0.6 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 2.2) * clamp(dot(n, dn) * 0.8 + 0.6, 0.0, 1.0);
   }
 
   // wheels right by the eye stay a dark frame for the rest
-  col *= 1.0 - 0.62 * smoothstep(7.8, 9.0, vP.z);
+  col *= 1.0 - 0.62 * smoothstep(7.8, 9.0, vP.z) * (1.0 - smoothstep(11.0, 11.6, vP.z));
 
   // Haze: paler with distance and towards the dial, so the layers of wheels stand apart.
   vec3 rd = -v;
@@ -630,15 +630,17 @@ void main() {
     float t1 = min((-B + s) / A, dist);
     if (rd.z < 0.0) t1 = min(t1, cameraPosition.z / -rd.z);
     if (t1 > t0) {
-      const int STEPS = 13;
+      const int STEPS = 16;
       float dt = (t1 - t0) / float(STEPS);
-      float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      float j = 0.15 + 0.7 * dsHash12(gl_FragCoord.xy);
       float sum = 0.0;
+      // read the map as blurred as the steps are long, so the steps don't show
+      float lod = clamp(log2(dt * sqrt(A) * 62.0) - 0.3, 1.0, 4.0);
       for (int i = 0; i < STEPS; i++) {
         float t = t0 + dt * (float(i) + j);
         vec3 p = cameraPosition + rd * t;
         vec2 q = a + b * t;
-        sum += lit(q, p.z, 2.2) * exp(-p.z * 0.1) * (0.8 + 0.35 * sin(q.x * 1.7 + uTime * 0.13) * sin(q.y * 1.3 + p.z * 0.4 - uTime * 0.1));
+        sum += lit(q, p.z, lod) * exp(-p.z * 0.1) * (0.8 + 0.35 * sin(q.x * 1.7 + uTime * 0.13) * sin(q.y * 1.3 + p.z * 0.4 - uTime * 0.1));
       }
       float veil = 1.0 - exp(-sum * dt * 0.2);
       col += uBeam * uAir * veil * (0.35 + veil) * (1.0 - 0.78 * face);
@@ -951,7 +953,8 @@ export default {
     k.pen({ kind: STONE, color: [0.62, 0.58, 0.52], cast: NONE }).at(...DIAL, 0.1);
     for (let i = 0; i < 28; i++) {
       const gap = 0.012;
-      k.pen({ color: [0.62, 0.58, 0.52].map((c) => c * rng.range(0.82, 1.08)) });
+      const tone = rng.range(0.84, 1.06);
+      k.pen({ color: [0.62 * tone, 0.58 * tone, 0.52 * tone] });
       const sweep = TAU / 28 - gap;
       k.turn([[R + 0.02, -0.1, 0.1], [R + 0.02, 0.34, 0.5], [R + 0.08, 0.4, 1], [R + 0.52, 0.4, 0.9], [R + 0.58, 0.34, 1], [R + 0.58, 0, 0.2]].reverse(), 4, { a0: (i / 28) * TAU, sweep });
     }
@@ -1021,8 +1024,8 @@ export default {
     stand(3.4, 2.2, 1.1, 1.1);
 
     // the rail in front of us, and the cat
-    const cx = 1.35 - 0.7 * narrow, ry = 3.32, rz = 12;
-    k.pen({ kind: WOOD, color: [0.34, 0.24, 0.16], cast: NONE }).at(0, 0, 0);
+    const cx = 1.35 - 0.7 * narrow, ry = 3.34, rz = 12;
+    k.pen({ kind: WOOD, color: [0.55, 0.42, 0.31], cast: NONE }).at(0, 0, 0);
     k.box(0, ry - 0.09, rz, HALF * 2, 0.18, 0.26, 0.6);
     k.box(0, ry - 1.0, rz, HALF * 2, 0.12, 0.1, 0.63);
     for (let i = -5; i <= 5; i++) k.box(i * 1.7 + 0.5, ry - 1.5, rz, 0.13, 2.9, 0.13, 0.3);
@@ -1083,7 +1086,8 @@ export default {
           vL = position;
           vP = p;
           vN = spin(normal, uAxis[i], uPart[i].w);
-          vT = cross(uAxis[i], p - uPart[i].xyz);
+          // things that stand still were turned about an upright axis: bells, lamp, bolts
+          vT = i == 0 ? cross(vec3(0.0, 1.0, 0.0), normal) * 0.4 : cross(uAxis[i], p - uPart[i].xyz);
           vC = color;
           vKind = aInfo.x;
           gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
@@ -1208,8 +1212,8 @@ export default {
     return {
       post: P.post,
       cameraAt(t, pos, target) {
-        pos.set(Math.sin(t * 0.031) * 1.25, 5.55 + Math.sin(t * 0.023 + 0.6) * 0.38, back + Math.sin(t * 0.019) * 0.55);
-        target.set(Math.sin(t * 0.017 + 0.4) * 0.5, 4.72 + Math.sin(t * 0.021) * 0.18, 0);
+        pos.set(Math.sin(t * 0.031) * 1.25, 5.95 + Math.sin(t * 0.023 + 0.6) * 0.26, back + Math.sin(t * 0.019) * 0.55);
+        target.set(Math.sin(t * 0.017 + 0.4) * 0.5, 4.35 + 0.35 * narrow + Math.sin(t * 0.021) * 0.12, 0);
       },
     };
   },
@@ -1233,14 +1237,16 @@ function cat(k, part, [x, y, z]) {
     k.quad([d, b, c, c], [e * 0.6, 0.2, 0.75]);
     k.quad([a, b, c, c], [0, 0.2, -1]);
   }
-  // the tail hangs over the edge and curls
-  k.pen({ part: part([x + 0.12, y + 0.02, z + 0.16], [0, 0, 1], (t) => 0.2 * Math.sin(t * 0.9) + 0.12 * Math.sin(t * 0.37)) });
+  // the tail lies along the rail, its tip flicking
   const pts = [], rad = [];
   for (let i = 0; i <= 14; i++) {
     const u = i / 14;
-    pts.push([0.08 + 0.1 * u + 0.14 * Math.sin(u * 3.6) * u, 0.06 - 0.62 * u + 0.2 * u ** 5, 0.13 + 0.07 * Math.sin(Math.min(u * 3, 1.57))]);
-    rad.push(0.044 - 0.018 * u);
+    pts.push([0.1 + 0.52 * u - 0.08 * u * u, 0.045 + 0.13 * Math.max(u - 0.55, 0) ** 1.4 * 4, 0.1 + 0.05 * Math.sin(u * 5)]);
+    rad.push(0.046 - 0.016 * u);
   }
-  k.path(pts, rad, 8);
+  k.path(pts.slice(0, 9), rad, 8);
+  const tip = pts[8];
+  k.pen({ part: part([x + tip[0], y + tip[1], z + tip[2]], [0, 0, 1], (t) => 0.3 * Math.max(Math.sin(t * 0.9) + 0.5 * Math.sin(t * 2.3), 0) * (0.5 + 0.5 * Math.sin(t * 0.21))) });
+  k.path(pts.slice(8), rad.slice(8), 8);
   k.ball(...pts[14], 0.026, 0.026, 0.026, 8);
 }
