@@ -163,7 +163,7 @@ function landMaterials(atmo, uniforms) {
           float broad = dsNoise(g * vec2(0.035, 0.09));
           c *= 0.72 + 0.34 * tuft * mix(0.7, 1.0, fade) + 0.3 * broad;
           c *= 1.0 + vInfo.y * 0.13 * sin((g.x * 0.35 + g.y) * 0.9) * (1.0 - smoothstep(120.0, 420.0, d));
-          float bloom = smoothstep(0.83, 0.9, dsNoise(g * vec2(1.7, 4.0) + 30.0)) * smoothstep(0.5, 0.7, dsNoise(g * 0.06 + 9.0));
+          float bloom = smoothstep(0.8, 0.9, dsNoise(g * vec2(2.6, 6.0) + 30.0)) * smoothstep(0.5, 0.7, dsNoise(g * 0.06 + 9.0));
           c = mix(c, mix(vec3(0.75, 0.68, 0.2), vec3(0.8), step(0.5, dsNoise(g * 0.11))), bloom * 0.55 * (1.0 - uSnow) * (1.0 - smoothstep(60.0, 150.0, d)));
         } else if (kind < 1.5) {
           c *= 0.75 + 0.5 * dsNoise(vec2(g.x * 3.1 + vWorld.y * 5.0, vWorld.y * 7.0 + g.y * 3.0));
@@ -322,15 +322,15 @@ function createCountry({ atmo, rng, noise, P, uniforms }) {
   const mats = landMaterials(atmo, uniforms);
   const C = P.land;
   const light = { sunDir: atmo.uniforms.uSunDir.value, sun: P.sunLight.map((v) => v * 0.8), sky: P.skyLight.map((v) => v * 0.8), ground: P.skyLight.map((v, i) => v * [0.42, 0.46, 0.3][i]) };
-  const wood = { rng, light, bark: C.bark, dark: C.leafDark, leaf: C.leaf, tip: C.leafTip };
+  const wood = { rng, light, bark: C.bark, dark: C.leafDark, leaf: C.leaf, tip: C.leafTip, translucency: 0.68 };
   const trees = [
-    leafyTree({ ...wood, cards: 700, cardSize: 0.14, limbs: 6, puffs: 15, crown: { y: 0.58, r: 0.4, h: 0.38 }, fork: 0.2, puffSize: [0.12, 0.19] }),
-    leafyTree({ ...wood, cards: 620, cardSize: 0.12, limbs: 5, puffs: 15, crown: { y: 0.55, r: 0.25, h: 0.43 }, fork: 0.16, puffSize: [0.1, 0.16] }),
-    leafyTree({ ...wood, cards: 660, cardSize: 0.15, limbs: 6, puffs: 14, crown: { y: 0.55, r: 0.5, h: 0.34 }, fork: 0.19, puffSize: [0.13, 0.2], leaf: C.leaf2, tip: C.leafTip }),
+    leafyTree({ ...wood, trunk: 0.026, cards: 800, cardSize: 0.15, limbs: 7, puffs: 15, crown: { y: 0.52, r: 0.4, h: 0.44 }, fork: 0.24, puffSize: [0.13, 0.2], droop: 0.75, up: 0 }),
+    leafyTree({ ...wood, trunk: 0.022, cards: 720, cardSize: 0.13, limbs: 7, puffs: 15, crown: { y: 0.48, r: 0.24, h: 0.5 }, fork: 0.16, puffSize: [0.11, 0.17], droop: 1.0, up: 0 }),
+    leafyTree({ ...wood, trunk: 0.026, cards: 780, cardSize: 0.16, limbs: 8, puffs: 14, crown: { y: 0.5, r: 0.5, h: 0.42 }, fork: 0.22, puffSize: [0.14, 0.21], droop: 0.8, up: 0, leaf: C.leaf2, tip: C.leafTip }),
   ];
   const bush = leafyShrub({ rng, light, dark: C.leafDark, leaf: C.leaf, tip: C.leafTip, puffs: 4, cards: 30, cardSize: 0.36, spread: 0.36 });
   const near = leafyShrub({ rng, light, dark: C.leafDark, leaf: C.leaf2, tip: C.leafTip, puffs: 6, cards: 150, cardSize: 0.19, spread: 0.34 });
-  const speck = leafyShrub({ rng, light, dark: C.leafDark, leaf: C.leaf, tip: C.leafTip, puffs: 3, cards: 13, cardSize: 0.6, spread: 0.2, size: [0.22, 0.3], tall: 0.5 });
+  const speck = leafyShrub({ rng, light, dark: C.leafDark, leaf: mix3(C.leaf, C.leafDark, 0.45), puffs: 3, cards: 13, cardSize: 0.6, spread: 0.2, size: [0.22, 0.3], tall: 0.5 });
 
   const M = new THREE.Matrix4();
   const Q = new THREE.Quaternion();
@@ -428,7 +428,7 @@ function createCountry({ atmo, rng, noise, P, uniforms }) {
       for (const a of [0.45, 0.75, 1.05]) b.box(L / 2, canon(-9.8) + a, -9.8, L, 0.035, 0.03, C.post, 1);
     }
     if (kind === 'wall') {
-      for (let x = 0; x < L; x += 2) b.box(x + 1, h(x + 1, -13) + 0.25, -14 + 0.2 * Math.sin(x * 0.12), 2.02, 1.0 + 0.16 * hash(x), 0.55, mix3(C.stone, mix3(C.verge, [0.12, 0.12, 0.1], 0.5), 0.25 + 0.6 * hash(x + 3)), 1);
+      for (let x = 0; x < L; x += 2) b.box(x + 1, h(x + 1, -13) + 0.0, -14 + 0.2 * Math.sin(x * 0.12), 2.02, 1.0 + 0.16 * hash(x), 0.55, mix3(C.stone, mix3(C.verge, [0.12, 0.12, 0.1], 0.3), 0.3 + 0.6 * hash(x + 3)), 1);
     }
     parts.push(b.geometry());
     const bushes = [];
@@ -474,14 +474,14 @@ function createCountry({ atmo, rng, noise, P, uniforms }) {
     const rows = [-44, -92, -168, -270, -430];
     const river = kind === 'river';
     // the river swings in from the far side, comes close, and turns away again
-    const riverZ = (x) => -118 - 330 * Math.pow(Math.abs(x - L / 2) / (L / 2), 1.7) + 22 * Math.sin(x * 0.021);
+    const riverZ = (x) => -98 - 345 * Math.pow(Math.abs(x - L / 2) / (L / 2), 1.7) + 22 * Math.sin(x * 0.021);
     const h = (x, z) => {
       const e = smoothstep(0, 70, x) * smoothstep(0, 70, L - x) * smoothstep(-44, -75, z) * smoothstep(-430, -370, z);
       let y = canon(z) + e * 5.5 * fbm2(noise, x * 0.0085 + v * 13, z * 0.011, 3);
       if (river) {
         const off = Math.abs(z - riverZ(x));
         const bed = Math.min(-13.2, canon(z) - 2.5);
-        y = lerp(bed, y, smoothstep(9, 46, off) * 1);
+        y = lerp(bed, y, smoothstep(14, 50, off) * 1);
       }
       return y;
     };
@@ -494,7 +494,7 @@ function createCountry({ atmo, rng, noise, P, uniforms }) {
         let f = kind === 'arable' && j > 0 && q < 0.75 ? mix3(C.fields[2], C.fields[3], q) : q < 0.7 ? mix3(C.fields[0], C.fields[1], q / 0.7) : C.fields[2];
         const edge = Math.min(smoothstep(0, 24, x), smoothstep(0, 24, L - x), smoothstep(-44, -56, z));
         f = mix3(C.fields[0], f, edge);
-        if (river) f = mix3(C.shore, f, smoothstep(12, 24, Math.abs(z - riverZ(x))));
+        if (river) f = mix3(C.shore, f, smoothstep(15, 27, Math.abs(z - riverZ(x))));
         return [...f, 0, q > 0.45 ? 1 : 0];
       }),
     ];
@@ -565,7 +565,7 @@ function createCountry({ atmo, rng, noise, P, uniforms }) {
       const n = 60;
       for (let i = 0; i < n; i++) {
         const [x0, x1] = [(i * L) / n, ((i + 1) * L) / n];
-        const e = (x, s) => [x, Math.min(-11.4, canon(riverZ(x)) - 1.1), riverZ(x) + s * 19];
+        const e = (x, s) => [x, Math.min(-11.4, canon(riverZ(x)) - 1.1), riverZ(x) + s * 24];
         b.home();
         b.quad(e(x0, 1), e(x1, 1), e(x1, -1), e(x0, -1), [0, 0, 0], 2);
       }
@@ -626,10 +626,10 @@ function createCountry({ atmo, rng, noise, P, uniforms }) {
   const RANGE = 26000;
   const peak = (x, z) => {
     const a = (x / RANGE) * Math.PI * 2;
-    const u = Math.cos(a) * 2.4;
-    const w = Math.sin(a) * 2.4;
+    const u = Math.cos(a) * 1.7;
+    const w = Math.sin(a) * 1.7;
     const body = smoothstep(-4200, -6800, z) * (1 - 0.55 * smoothstep(-7600, -9600, z));
-    return 120 + body * P.peaks * (0.42 + 0.3 * fbm2(noise, u * 1.6 + 5, w * 1.6 + z * 0.0001, 2) + 0.5 * ridged2(noise, u * 1.5 + z * 0.00013, w * 1.5 + z * 0.0002, 4));
+    return 120 + body * P.peaks * (0.34 + 0.42 * fbm2(noise, u * 1.5 + 5, w * 1.5 + z * 0.0001, 2) + 0.62 * ridged2(noise, u * 1.35 + z * 0.00016, w * 1.35 + z * 0.00022, 6));
   };
   const range = groundGrid(steps(0, RANGE, 260), steps(-4200, -9600, 20), peak, (x, z) => {
     const y = peak(x, z);
@@ -814,14 +814,14 @@ function createPane(uniforms, W, bottom, top) {
         vec4 mid = texture2D(uView, uv);
         vec3 sum = vec3(0.0);
         float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-        const int N = 14;
+        const int N = 18;
         float reach = uBlur * 0.62;
         for (int i = 0; i < N; i++) {
           float o = ((float(i) + jitter) / float(N) - 0.5) * 2.0;
           o *= abs(o); // more samples close by
           vec4 s = texture2D(uView, vec2(clamp(uv.x + o * reach, 0.001, 0.999), uv.y));
           // a sample counts when it moves fast enough to have crossed this pixel
-          float w = 1.0 - smoothstep(0.42, 0.58, abs(o) * reach / max(s.a * uBlur, 1e-5));
+          float w = 1.0 - smoothstep(0.3, 0.7, abs(o) * reach / max(s.a * uBlur, 1e-5));
           sum += mix(mid.rgb, s.rgb, w);
         }
         return sum / float(N);
@@ -975,7 +975,7 @@ function createRoom(uniforms, P, narrow, W, bottom, top) {
     const [a, c] = s < 0 ? [-X, -W - out] : [W + out, X];
     b.quad([a, bottom - out, 0], [c, bottom - out, 0], [c, top + out, 0], [a, top + out, 0], wood, 1, 1);
   }
-  const moulding = (w, y0, y1, r, profile, color, kind, n = 120) =>
+  const moulding = (w, y0, y1, r, profile, color, kind, n = 300) =>
     skin(n, profile.length - 1, (u, v) => {
       const [x, y, nx, ny] = roundRect(u, w, y0, y1, r);
       const [o, z] = profile[Math.round(v * (profile.length - 1))];
@@ -985,12 +985,15 @@ function createRoom(uniforms, P, narrow, W, bottom, top) {
   parts.push(moulding(W - 0.012, bottom + 0.012, top - 0.012, 0.066, [[-0.012, -0.012], [-0.009, -0.004], [0.002, -0.002]], brass, 2));
   // the opening light at the top, with its catches
   const bar = top - 0.21 * (top - bottom);
-  b.box(0, bar, 0.004, W * 2, 0.034, 0.036, dark, 1, 0);
-  b.box(0, bar + 0.017, 0.012, W * 2, 0.005, 0.03, brass, 2);
+  b.box(0, bar, -0.01, W * 2, 0.034, 0.036, mix3(wood, dark, 0.4), 1, 0);
+  b.box(0, bar + 0.017, -0.004, W * 2, 0.005, 0.03, brass, 2);
   b.box(0, (bar + top) / 2, 0.0, 0.026, top - bar, 0.03, dark, 1, 1);
   for (const x of [-W * 0.5, W * 0.5]) {
-    b.box(x, bar + 0.001, 0.026, 0.07, 0.022, 0.012, brass, 2);
-    b.rod([[x - 0.018, bar + 0.002, 0.032], [x - 0.018, bar + 0.002, 0.05], [x + 0.03, bar - 0.006, 0.054]], 0.006, brass, 2, 0, 8);
+    // a turned knob on a round plate, with a short lever
+    b.at(x, bar, 0.008, 0, Math.PI / 2);
+    b.lathe(0, 0, 0, [[0.021, 0], [0.021, 0.003], [0.017, 0.006], [0.008, 0.007], [0.007, 0.016], [0.011, 0.02], [0.012, 0.025], [0.008, 0.03], [0, 0.031]], 22, brass, 2);
+    b.home();
+    b.rod([[x, bar, 0.022], [x + 0.022, bar + 0.004, 0.024], [x + 0.044, bar + 0.002, 0.024]], 0.0045, brass, 2, 0, 8);
   }
   // sill, and the panel under it
   parts.push(skin(2, 8, (u, v) => {
@@ -1014,10 +1017,12 @@ function createRoom(uniforms, P, narrow, W, bottom, top) {
     if ((s -= run[2]) < run[3]) return [half - r + r * Math.sin(s / r), deep - r + r * Math.cos(s / r), Math.sin(s / r), Math.cos(s / r)];
     return [half, deep - r - (s - run[3]), 1, 0];
   };
-  parts.push(skin(60, 1, (u, v) => {
+  const slab = skin(60, 1, (u, v) => {
     const [x, z] = edge(u);
-    return v > 0.5 ? [x, TABLE, z] : [x * 0.0, TABLE, 0.02];
-  }, C.table, 1, 0));
+    return v > 0.5 ? [x, TABLE, z] : [0, TABLE, 0.02];
+  }, C.table, 1, 0);
+  for (let i = 0; i < slab.attributes.normal.count; i++) slab.attributes.normal.setXYZ(i, 0, 1, 0);
+  parts.push(slab);
   parts.push(skin(60, 5, (u, v) => {
     const [x, z, nx, nz] = edge(u);
     const a = v * Math.PI;
@@ -1061,7 +1066,7 @@ function createRoom(uniforms, P, narrow, W, bottom, top) {
   const st = Math.sin(book.turn);
   const lay = (x, y, z) => [book.x + x * ct + z * st, TABLE + y, book.z - x * st + z * ct];
   for (const s of [-1, 1]) {
-    const lift = (u) => 0.004 + 0.017 * Math.pow(Math.sin(Math.min(u * 1.25, 1) * Math.PI), 0.8) * (1 - 0.55 * u) + 0.005 * (1 - u);
+    const lift = (u) => 0.004 + 0.010 * Math.pow(Math.sin(Math.min(u * 1.25, 1) * Math.PI), 0.8) * (1 - 0.55 * u) + 0.005 * (1 - u);
     parts.push(skin(16, 2, (u, v) => {
       const q = s > 0 ? u : 1 - u;
       return lay(s * q * 0.135, lift(q), lerp(0.1, -0.1, v));
@@ -1373,7 +1378,7 @@ function createRoom(uniforms, P, narrow, W, bottom, top) {
         } else if (kind < 6.5) {
           // a page: lines of print as grey dashes too small to read, and an engraving of hills
           vec2 u = vC.xy;
-          c = vec3(0.80, 0.74, 0.60) * (0.93 + 0.1 * dsNoise(u * vec2(60.0, 80.0)));
+          c = vec3(0.60, 0.55, 0.44) * (0.93 + 0.1 * dsNoise(u * vec2(60.0, 80.0)));
           float side = vC.z;
           float x = side > 0.5 ? u.x : 1.0 - u.x;
           float inPage = step(0.13, u.x) * step(u.x, 0.88);
@@ -1395,7 +1400,7 @@ function createRoom(uniforms, P, narrow, W, bottom, top) {
               text = max(text, 1.0 - smoothstep(0.0, 0.012, min(min(e.x, 1.0 - e.x), min(e.y, 1.0 - e.y))));
             }
           }
-          c = mix(c, vec3(0.13, 0.10, 0.08), text * mix(0.75, 0.5, smoothstep(0.0004, 0.0012, px)));
+          c = mix(c, vec3(0.13, 0.10, 0.08), text * mix(0.7, 0.34, smoothstep(0.0004, 0.0012, px)));
           c *= 1.0 - 0.45 * (1.0 - smoothstep(0.0, 0.12, u.x));
         } else if (kind < 7.5) {
           // heavy cloth: a fine twill, a woven border, daylight through the thin parts
@@ -1470,7 +1475,7 @@ function createRoom(uniforms, P, narrow, W, bottom, top) {
         uniform float uGate;
         varying vec2 vUv;
         void main() {
-          float y = vUv.y;
+          float y = clamp(vUv.y, 0.0, 1.0); // multisampling can step past the edge
           float t = uTime * 0.22;
           float x = (vUv.x - 0.5) * 2.0 + 0.55 * y * (dsNoise(vec2(y * 2.6 - t * 2.2, 3.0)) - 0.5) * 2.0;
           float wide = 0.24 + 0.4 * y;
@@ -1489,7 +1494,7 @@ function createRoom(uniforms, P, narrow, W, bottom, top) {
 
 const ROOM = {
   wood: lin('#7a3b1c', 0.85),
-  table: lin('#8a4a24', 0.9),
+  table: lin('#a4602e', 1.05),
   shade: lin('#f2d9a4'),
   jar: lin('#a8c8c0', 0.7),
   cord: lin('#c89a48', 0.8),
@@ -1512,7 +1517,7 @@ const MOODS = {
     patches: [0.62, 0.0052, 0.1, 0.5],
     rain: 0,
     showers: 1,
-    peaks: 1150,
+    peaks: 1000,
     snowline: 900,
     atmo: {
       zenith: ['#2a6cc0', 0.8], horizon: ['#b4d6ea', 0.95], ground: '#8fa88c', skyCurve: 0.7, sunColor: ['#fff2d8', 1], glow: [0.5, 9, 10, 0.8], horizonGlow: 0.15,
@@ -1520,15 +1525,15 @@ const MOODS = {
       clouds: { cover: 0.56, scale: 0.85, lit: ['#fffaf0', 1.05], shade: ['#8fa8c4', 0.75], opacity: 0.95, height: 0.3, wind: [-0.006, 0.002] },
     },
     land: {
-      fields: [lin('#456f2c'), lin('#64883a'), lin('#8c9c4c'), lin('#749446'), lin('#66683c')],
-      verge: lin('#527830'), straw: lin('#a8a060'), ballast: lin('#6a645c'), shore: lin('#a09868'), rock: lin('#6c7278'),
-      leaf: lin('#4c7828'), leaf2: lin('#64883a'), leafDark: lin('#16300f'), leafTip: lin('#8aa444'), bark: lin('#4a3c2e'),
+      fields: [lin('#4a6a30'), lin('#6a8440'), lin('#969c58'), lin('#7c8e4a'), lin('#6c6844')],
+      verge: lin('#587434'), straw: lin('#a8a060'), ballast: lin('#6a645c'), shore: lin('#a09868'), rock: lin('#6c7278'),
+      leaf: lin('#5a822e'), leaf2: lin('#729040'), leafDark: lin('#26441a'), leafTip: lin('#9cb04c'), bark: lin('#7a6650'),
       stone: lin('#a8a290'), pole: lin('#4a3a2c'), post: lin('#7a6a54'), wool: lin('#e8e2d0'),
       walls: [lin('#d8cdb4'), lin('#f0ebdc'), lin('#b8a488')], roofs: [lin('#6c5a58'), lin('#5a6068'), lin('#94543c')], door: lin('#2c5a4c'),
       water: [0.03, 0.09, 0.09],
     },
     room: ROOM,
-    post: { exposure: 1.02, bloom: [0.16, 0.6, 1.1], vignette: 0.3, grade: { contrast: 1.05, saturation: 1.12 } },
+    post: { exposure: 1.02, bloom: [0.16, 0.6, 1.1], vignette: 0.3, grade: { contrast: 1.05, saturation: 1.04 } },
   },
   rain: {
     sunAt: [0.4, 0.75, -0.5],
@@ -1567,48 +1572,48 @@ const MOODS = {
     peaks: 900,
     snowline: 4000,
     atmo: {
-      zenith: ['#3c7cb8', 0.78], horizon: ['#f0dcb4', 0.95], ground: '#c0a878', skyCurve: 0.75, sunColor: ['#ffdca0', 1], glow: [0.8, 7, 12, 0.9], horizonGlow: 0.35,
-      fog: { density: 0.0002, falloff: 0.0007, base: 0 },
-      clouds: { cover: 0.42, scale: 0.9, lit: ['#fff2d8', 1.05], shade: ['#b0a8ac', 0.8], opacity: 0.9, height: 0.3, wind: [-0.004, 0.002] },
+      zenith: ['#2468b4', 0.82], horizon: ['#f4dca8', 0.95], ground: '#c0a878', skyCurve: 0.75, sunColor: ['#ffdca0', 1], glow: [0.8, 7, 12, 0.9], horizonGlow: 0.35,
+      fog: { density: 0.00012, falloff: 0.0006, base: 0 },
+      clouds: { cover: 0.47, scale: 0.9, lit: ['#fff4dc', 1.12], shade: ['#c4b4a8', 0.85], opacity: 0.9, height: 0.3, wind: [-0.004, 0.002] },
     },
     land: {
       fields: [lin('#74803a'), lin('#b89444'), lin('#d4b05c'), lin('#c89c48'), lin('#80703e')],
       verge: lin('#a89c48'), straw: lin('#e8cc80'), ballast: lin('#7c7060'), shore: lin('#b4a070'), rock: lin('#80766c'),
-      leaf: lin('#58702a'), leaf2: lin('#747c30'), leafDark: lin('#1e2c14'), leafTip: lin('#a09440'), bark: lin('#4c3c2c'),
+      leaf: lin('#58702a'), leaf2: lin('#747c30'), leafDark: lin('#2c3a1a'), leafTip: lin('#a09440'), bark: lin('#806848'),
       stone: lin('#b8a888'), pole: lin('#54422e'), post: lin('#8c7452'), wool: lin('#ece0c4'),
       walls: [lin('#dcc8a0'), lin('#f0e4c8'), lin('#b8946c')], roofs: [lin('#a45c3c'), lin('#7c6058'), lin('#b47048')], door: lin('#34545c'),
       water: [0.04, 0.08, 0.08],
     },
     room: { ...ROOM, curtain: lin('#a8602c', 0.85), plush: lin('#2c4c6c', 0.9), plushB: lin('#d0a860', 0.7), plushC: lin('#c05c34', 0.8), cover: lin('#6c2c1c'), flowers: [lin('#e85c34'), lin('#f0c040'), lin('#5c7cc8')] },
-    post: { exposure: 1.0, bloom: [0.2, 0.65, 1.05], vignette: 0.3, grade: { contrast: 1.05, saturation: 1.1 } },
+    post: { exposure: 1.0, bloom: [0.2, 0.65, 1.05], vignette: 0.3, grade: { contrast: 1.07, saturation: 1.16 } },
   },
   snow: {
     sunAt: [0.55, 0.36, -0.65],
-    sunLight: [0.95, 0.85, 0.72],
-    skyLight: [0.5, 0.62, 0.82],
+    sunLight: [1.35, 1.12, 0.86],
+    skyLight: [0.34, 0.47, 0.72],
     lamp: [1.0, 0.58, 0.23],
     roomLight: [0.22, 0.15, 0.1],
-    patches: [0.35, 0.004, 0.15, 0.5],
+    patches: [0.6, 0.004, 0.13, 0.5],
     rain: 0,
     frost: 0.75,
     snow: 1,
     peaks: 1300,
     snowline: 200,
     atmo: {
-      zenith: ['#6ca0d0', 0.8], horizon: ['#dce8f0', 0.92], ground: '#c0d0dc', skyCurve: 0.9, sunColor: ['#ffecd0', 0.9], glow: [0.5, 7, 10, 0.9], horizonGlow: 0.2,
-      fog: { density: 0.0003, falloff: 0.0008, base: 0, noise: [0.5, 0.0016, 0.03, 0.01] },
+      zenith: ['#3f86cc', 0.8], horizon: ['#d4e4f0', 0.9], ground: '#c0d0dc', skyCurve: 0.9, sunColor: ['#ffecd0', 0.9], glow: [0.5, 7, 10, 0.9], horizonGlow: 0.2,
+      fog: { density: 0.00017, falloff: 0.0008, base: 0, noise: [0.5, 0.0016, 0.03, 0.01] },
       clouds: { cover: 0.5, scale: 0.8, lit: ['#ffffff', 0.98], shade: ['#a4b8cc', 0.8], opacity: 0.8, height: 0.3, wind: [-0.004, 0.002] },
     },
     land: {
       fields: [lin('#c8d6e2', 0.85), lin('#e4ecf2', 0.85), lin('#eef2f4', 0.85), lin('#dce6ee', 0.85), lin('#c4d0da', 0.85)],
       verge: lin('#d8e2ea', 0.8), straw: lin('#a89c7c', 0.8), ballast: lin('#a8b0b8', 0.7), shore: lin('#b8c4cc', 0.8), rock: lin('#76828e'),
-      leaf: lin('#8c9cA8', 0.8), leaf2: lin('#a8b6c0', 0.8), leafDark: lin('#2c3a40'), leafTip: lin('#f2f6f8', 0.95), bark: lin('#3c342e'),
+      leaf: lin('#8c9cA8', 0.8), leaf2: lin('#a8b6c0', 0.8), leafDark: lin('#2c3a40'), leafTip: lin('#f2f6f8', 1.0), bark: lin('#3c342e'),
       stone: lin('#a4a8ac', 0.8), pole: lin('#443830'), post: lin('#5c5048'), wool: lin('#d8ccb0'),
       walls: [lin('#c8b89c'), lin('#dcd4c8'), lin('#a88c70')], roofs: [lin('#e8eef2')], door: lin('#8c3428'),
       water: [0.05, 0.1, 0.13],
     },
     room: { ...ROOM, curtain: lin('#84262c', 0.9), plush: lin('#7a2a2c', 0.9), plushB: lin('#d0a45c', 0.7), plushC: lin('#e0d0b0', 0.7), cover: lin('#24485c'), accent: lin('#a03428'), flowers: [lin('#c83828'), lin('#c83828'), lin('#e8e4d8')] },
-    post: { exposure: 1.0, bloom: [0.24, 0.7, 1.0], vignette: 0.32, grade: { contrast: 1.05, saturation: 1.12 } },
+    post: { exposure: 1.0, bloom: [0.24, 0.7, 1.0], vignette: 0.32, grade: { contrast: 1.08, saturation: 1.14 } },
   },
 };
 
@@ -1617,13 +1622,13 @@ export default {
   title: 'Window Seat',
   subtitle: 'Tea by the window, and all that country still to come',
   swatch: ['#6fa83a', '#7a3b1c'],
-  seed: 1,
+  seed: 2,
   build({ scene, atmo, rng, noise, renderer, camera, addUpdater }) {
     const P = MOODS[rng.pick(['spring', 'rain', 'harvest', 'snow'])];
     P.deal = rng.range(0, 100);
     const sunDir = new THREE.Vector3(...P.sunAt).normalize();
     atmo.set({ ...P.atmo, sunDir });
-    scene.children[0].visible = false; // the sky belongs to the country outside
+    for (const o of scene.children) o.visible = false; // the sky belongs to the country outside
 
     const narrow = 1 - clamp((camera.aspect - 0.5) / 0.9, 0, 1);
     const W = lerp(0.84, 0.44, narrow);
@@ -1796,7 +1801,7 @@ export default {
     return {
       post: P.post,
       cameraAt(t, pos, look) {
-        const back = lerp(1.4, 2.12, narrow);
+        const back = lerp(1.47, 2.12, narrow);
         const y = lerp(1.2, 1.34, narrow);
         pos.set(0.05 * Math.sin(t * 0.043 + 1) * (1 - 0.6 * narrow) + 0.0016 * rock(t * 0.9), y + 0.025 * Math.sin(t * 0.031) + 0.0012 * jolt(t), back + 0.05 * Math.sin(t * 0.027));
         look.set(0.04 * Math.sin(t * 0.037), y - lerp(0.03, 0.045, narrow) + 0.018 * Math.sin(t * 0.029 + 2), 0);
