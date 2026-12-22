@@ -1104,7 +1104,9 @@ float sq(float x) { return x * x; }
 vec3 lamps(vec3 p, vec3 n, float wrap) {
   vec3 e = vec3(0.0);
 #ifdef NIGHT
-  for (int i = 0; i < uN.y; i++) {
+  // the lamps stand in pairs every ${f(2 * RIB)} along the hall: only the three pairs nearest count
+  int j0 = int(clamp(floor(((${f(Z1)} - p.z) / ${f(RIB)} - 1.0) * 0.5 + 0.5) - 1.0, 0.0, float(uN.y / 2 - 3)));
+  for (int i = j0 * 2; i < j0 * 2 + 6; i++) {
     vec3 d = uLampPos[i] - p;
     float d2 = dot(d, d);
     vec3 l = d * inversesqrt(d2 + 1e-4);
@@ -1161,7 +1163,8 @@ void main() {
   vec3 col = vec3(0.0);
   vec3 L = uL;
 
-  if (kind == ${GLASS}) {
+#if defined(G_GLASS)
+  {
     // ---- the glass itself: sky beyond, glazing bars, misted and old panes, beads of water
     bool end = vU.y > 3.5;
     vec2 g = end ? vP.xy : vec2(vP.z, vU.x);
@@ -1216,13 +1219,9 @@ void main() {
     c = mix(c, ironCol, bar);
     c = mix(c, c * 0.7 + milk * 0.15, lap);
     col = c;
-  } else if (kind == ${LAMP}) {
-#ifdef NIGHT
-    col = uLamp * 1.6 * (0.8 + 0.4 * max(dot(n, v), 0.0));
-#else
-    col = base * (uAmb * 0.9 + uSun * 0.2);
-#endif
-  } else if (kind == ${WATER}) {
+  }
+#elif defined(G_WATER)
+  {
     // ---- the pool: ripples from the drips, the roof and the palms mirrored in it
     vec2 g = vP.xz;
     vec2 slope = vec2(dsNoise(g * 1.3 + uTime * 0.05) - 0.5, dsNoise(g * 1.3 + 9.0 - uTime * 0.04) - 0.5) * 0.04;
@@ -1247,8 +1246,17 @@ void main() {
 #ifdef NIGHT
     for (int i = 0; i < uN.y; i++) col += uLamp * 0.25 * pow(max(dot(r, normalize(uLampPos[i] - vP)), 0.0), 2500.0);
 #endif
+  }
+#else
+  if (kind == ${LAMP}) {
+#ifdef NIGHT
+    col = uLamp * 1.6 * (0.8 + 0.4 * max(dot(n, v), 0.0));
+#else
+    col = base * (uAmb * 0.9 + uSun * 0.2);
+#endif
   } else {
     vec2 uv = vU;
+#if defined(G_BUILT)
     if (kind == ${IRON}) {
       base = uIron * uIron * (0.94 + 0.06 * dsNoise(vP.xz * 3.0 + vP.y * 2.0));
       // paint has flaked where the drips run
@@ -1308,7 +1316,9 @@ void main() {
       base = mix(base, vec3(0.08, 0.16, 0.04), smoothstep(0.5, 0.75, dsNoise(vP.xz * 1.1)) * 0.8); // moss
       base *= 0.7 + 0.5 * dsNoise(vP.xz * 25.0);
       rough = 0.9;
-    } else if (kind == ${TRUNK}) {
+    }
+#else
+    if (kind == ${TRUNK}) {
       // ringed palm trunks: the scars of old leaves
       float y = vP.y * 4.5 + dsNoise(vP.xz * 9.0) * 0.4;
       float ringed = smoothstep(0.75, 0.95, fract(y));
@@ -1342,6 +1352,7 @@ void main() {
       trans = 0.8;
       rough = 0.6;
     }
+#endif
 
     vec3 sv = sunVis(vP + n * 0.02, 0.0);
     float ndl = dot(n, L);
@@ -1356,24 +1367,29 @@ void main() {
     E *= 1.0 - 0.3 * gal;
     E += lamps(vP, n, trans > 0.0 ? 0.4 : 0.1) * occ;
     col = base * E;
+#ifndef G_BUILT
     // light coming through a leaf from behind
     if (trans > 0.0) {
       float back = max(-ndl, 0.0);
       float look = pow(max(dot(rd, L), 0.0), 2.0);
       col += base * vec3(1.15, 1.25, 0.55) * uSun * sv * back * trans * (0.35 + 1.4 * look);
     }
+#endif
     vec3 hv = normalize(L + v);
     float a2 = sq(max(rough * rough, 0.02));
     float ndh = max(dot(n, hv), 0.0);
     float ggx = a2 / (3.14159 * sq(ndh * ndh * (a2 - 1.0) + 1.0));
     float fres = spec + (1.0 - spec) * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
     col += uSun * sv * max(ndl, 0.0) * min(ggx, 30.0) * fres * 0.25;
+#if defined(G_BUILT) && defined(WET)
     if (kind == ${TILE} && rough < 0.25) {
       // polished, wet tiles mirror the roof
       vec3 r = reflect(rd, normalize(n + vec3(dsNoise(vP.xz * 8.0) - 0.5, 0.0, dsNoise(vP.xz * 8.0 + 5.0) - 0.5) * 0.03));
       col = mix(col, skyThrough(vP, r), fres * (1.0 - rough * 3.0));
     }
+#endif
   }
+#endif
 
   // ---- the humid air: haze with distance, and shafts where the sun crosses it
   float hz = 1.0 - exp(-max(dist - 1.0, 0.0) * uHaze.a);
@@ -1601,12 +1617,33 @@ export default {
       shadeRT = rt;
     }
     if (P.night) defines.NIGHT = 1;
+    if (P.wet > 0.5) defines.WET = 1;
+    // One shader per family of surfaces, each holding only its own code: the plants first (they stand
+    // nearest and hide the most), then the iron, stone and floor, the pool, and the glass last.
     const frag = NOISE_GLSL + ATMO_GLSL + SKY_GLSL + LIGHT_GLSL + FRAG(P);
-    const material = new THREE.ShaderMaterial({ name: 'PalmHouse', uniforms, defines, vertexShader: VERT, fragmentShader: frag, side: THREE.DoubleSide });
-    const house = new THREE.Mesh(geometry, material);
-    house.frustumCulled = false;
-    house.renderOrder = -4;
-    scene.add(house);
+    const families = [
+      ['G_FOLIAGE', [LEAF, PAD, PETAL, FERN, TRUNK]],
+      ['G_BUILT', [IRON, GRATE, TILE, STONE, BRICK, SOIL, LAMP]],
+      ['G_WATER', [WATER]],
+      ['G_GLASS', [GLASS]],
+    ];
+    const kindOf = geometry.attributes.aInfo.array;
+    const all = geometry.index.array;
+    const parts = families.map(([def, kinds], i) => {
+      const want = new Set(kinds);
+      const idx = [];
+      for (let t = 0; t < all.length; t += 3) if (want.has(kindOf[all[t] * 4])) idx.push(all[t], all[t + 1], all[t + 2]);
+      const g = new THREE.BufferGeometry();
+      for (const k of ['position', 'normal', 'aCol', 'aInfo', 'aUv']) g.setAttribute(k, geometry.attributes[k]);
+      g.setIndex(new THREE.BufferAttribute(Uint32Array.from(idx), 1));
+      const m = new THREE.ShaderMaterial({ name: 'PalmHouse' + def.slice(1).toLowerCase(), uniforms, defines: { ...defines, [def]: 1 }, vertexShader: VERT, fragmentShader: frag, side: THREE.DoubleSide });
+      const mesh = new THREE.Mesh(g, m);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = -4 + i * 0.01;
+      scene.add(mesh);
+      return mesh;
+    });
+    const house = parts[0];
     // the air, a quarter the size each way, drawn just before the hall
     const air = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
     uniforms.uAirTex = { value: air.texture };
@@ -1634,7 +1671,7 @@ export default {
       r.autoClear = autoClear;
     };
     house.dispose = () => {
-      for (const x of [air, airMat, hull, shadeRT]) x.dispose();
+      for (const x of [air, airMat, hull, shadeRT, geometry]) x.dispose();
     };
 
     // drops falling from the roof into the pool
