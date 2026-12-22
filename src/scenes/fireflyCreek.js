@@ -310,6 +310,7 @@ export default {
     const groundAt = terrain.heightAt;
     const sideOf = (x, z) => Math.abs(x - mid(z)) - half(z);
 
+    const unseen = []; // left out of the water's mirror: too small to matter there, and costly
     // -------------------------------------------------------------- trees leaning over the water
     const swayMat = (amount, h, key) => withSway(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, { amount, speed: 0.5, height: h, key });
     const leafLook = { rng: small, light, bark: lin('#3a3228'), dark: lin('#0c1a0e'), leaf: lin('#2e4a1e'), tip: lin('#4a6a2a') };
@@ -344,8 +345,9 @@ export default {
         spotsF.push({ x: mid(z) + small.range(-14, 14), z, k: small.range(13, 18), yaw: small.range(-0.5, 0.5) });
       }
       const leaves = (k) => foliageMaterial(atmo, { shape: 'leaf', cells: 3, base: swayMat(0.012, 1, `creek-tree-${k}`) });
-      scene.add(plant(near, leaves('a'), spotsA, groundAt, { rng: small, sink: 0.01 }));
-      scene.add(plant(near2, leaves('b'), spotsB, groundAt, { rng: small, sink: 0.01 }));
+      const leafMat = leaves('near');
+      scene.add(plant(near, leafMat, spotsA, groundAt, { rng: small, sink: 0.01 }));
+      scene.add(plant(near2, leafMat, spotsB, groundAt, { rng: small, sink: 0.01 }));
       scene.add(plant(far, foliageMaterial(atmo, { shape: 'leaf', cells: 3 }), spotsF, groundAt, { rng: small, sink: 0.01 }));
     }
 
@@ -361,7 +363,9 @@ export default {
         if (groundAt(x, z) < 0.02) continue;
         spots.push({ x, z, k: small.range(0.6, 1.25), yaw: small.range(0, 6.28) });
       }
-      scene.add(plant(fern, foliageMaterial(atmo, { shape: 'spray', cells: 1, teeth: 15, base: swayMat(0.03, 0.8, 'creek-fern') }), spots, groundAt, { rng: small, tilt: 0.15, sink: 0.04 }));
+      const ferns = plant(fern, foliageMaterial(atmo, { shape: 'spray', cells: 1, teeth: 15, base: swayMat(0.03, 0.8, 'creek-fern') }), spots, groundAt, { rng: small, tilt: 0.15, sink: 0.04 });
+      scene.add(ferns);
+      unseen.push(ferns);
 
       const blades = [];
       const green = lin('#3a5a22');
@@ -380,6 +384,7 @@ export default {
       const grass = createStalks({ atmo, spots: blades, kind: 'grass', foot: lin('#1a2010', 0.6), sun: light.sun.map((v) => v * 1.4), sky: light.sky.map((v) => v * 1.6), segments: 2, gust: [1, 0.2, 0.06, 0.5], glow: 0.6, facing: 0.6 });
       scene.add(grass.object);
       addUpdater(grass.update);
+      unseen.push(grass.object);
 
       const mossy = { rng: small, noise, light, stone: lin('#5a5a54'), stoneDark: lin('#24241f'), moss: lin('#36522a'), detail: 2, squash: 0.62 };
       const rockA = boulder({ ...mossy, mossFrom: 0.3 });
@@ -441,11 +446,17 @@ export default {
       renderer.getDrawingBufferSize(size);
       const water = new Reflector(new THREE.PlaneGeometry(span, span), {
         shader: CreekShader,
-        textureWidth: Math.max(256, Math.floor(size.x * 0.5)),
-        textureHeight: Math.max(256, Math.floor(size.y * 0.5)),
+        textureWidth: Math.max(256, Math.floor(size.x * 0.42)),
+        textureHeight: Math.max(256, Math.floor(size.y * 0.42)),
         color: 0x000000,
         clipBias: 0.002,
       });
+      const mirror = water.onBeforeRender;
+      water.onBeforeRender = function (...args) {
+        for (const o of unseen) o.visible = false;
+        mirror.apply(this, args);
+        for (const o of unseen) o.visible = true;
+      };
       for (const key in atmo.uniforms) water.material.uniforms[key] = atmo.uniforms[key];
       water.material.uniforms.color.value = new THREE.Color(...lin(P.water, 0.6));
       water.rotation.x = -Math.PI / 2;
