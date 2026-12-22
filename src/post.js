@@ -21,9 +21,9 @@ function setColor(target, value, fallback) {
 // the whole frame, so both read the picture through this: anything that isn't a sane number is black.
 export const CLEAN_GLSL = /* glsl */ `
   vec3 cleanTexel(vec3 c) {
-    // compare bits: drivers are allowed to optimise isnan() away
-    bool bad = any(greaterThan(floatBitsToUint(c) & uvec3(0x7fffffffu), uvec3(0x7f800000u)));
-    return bad ? vec3(0.0) : clamp(c, 0.0, 6.0e4);
+    // compare bits: drivers are allowed to optimise isnan() and isinf() away
+    bool bad = any(greaterThanEqual(floatBitsToUint(c) & uvec3(0x7fffffffu), uvec3(0x7f800000u)));
+    return bad ? vec3(0.0) : clamp(c, 0.0, 200.0); // the brightest sun disc is about 70
   }`;
 
 const HASH = /* glsl */ `

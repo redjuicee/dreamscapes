@@ -358,7 +358,7 @@ function lightShafts({ atmo, rng, sunDir, count, area, heightAt, color }) {
       varying float vDist;
       varying float vSeed;
       void main() {
-        float core = pow(vEdge, 3.0);
+        float core = pow(clamp(vEdge, 0.0, 1.0), 3.0);
         float ends = smoothstep(0.0, 0.25, vAlong) * (1.0 - smoothstep(0.55, 1.0, vAlong));
         float flicker = 0.65 + 0.35 * dsNoise(vec2(vAlong * 4.0 + vSeed, uTime * 0.15 + vSeed));
         float near = smoothstep(2.0, 12.0, vDist) * (1.0 - smoothstep(90.0, 220.0, vDist));

@@ -325,7 +325,7 @@ export function withAtmosphere(material, atmo) {
       .replace('#include <fog_vertex>', '#include <fog_vertex>\nvAtmoView = mvPosition.xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <fog_pars_fragment>', 'varying vec3 vAtmoView;\n' + NOISE_GLSL + ATMO_GLSL)
-      .replace('#include <fog_fragment>', 'gl_FragColor.rgb = atmoFog(gl_FragColor.rgb, vAtmoView);');
+      .replace('#include <fog_fragment>', 'gl_FragColor.rgb = atmoFog(max(gl_FragColor.rgb, 0.0), vAtmoView);');
   };
   material.customProgramCacheKey = () => 'dreamscapes-atmosphere';
   return material;
