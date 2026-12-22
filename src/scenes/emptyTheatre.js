@@ -956,38 +956,54 @@ export default {
       const warm = lin('#ffc27a');
       const L = [...lamps, ...Array.from({ length: 6 }, (_, i) => [CHAND[0] + Math.cos((i / 6) * TAU) * 1.2, CHAND[1] + 0.2, CHAND[2] + Math.sin((i / 6) * TAU) * 1.2, 2.2])];
       // how far in from the wall a point of the plan is (large where no balcony runs)
+      const B = BACK - 11;
       const inFrom = (x, z) => {
         if (z < 4.6) return 99;
         if (z <= 11) return halfWidth(z) - Math.abs(x);
-        return (1 - Math.hypot(x / 10.5, (z - 11) / (BACK - 11))) * 10.25;
+        const qx = x / 10.5, qz = (z - 11) / B;
+        return (1 - Math.sqrt(qx * qx + qz * qz)) * 10.25;
+      };
+      const ss = (e0, e1, x) => {
+        const t = Math.min(Math.max((x - e0) / (e1 - e0), 0), 1);
+        return t * t * (3 - 2 * t);
       };
       const soffits = TIERS.map((t) => [t.y - 0.42, t.d]);
       const top = soffits[soffits.length - 1][0];
+      // how much of a lamp's light gets past the balconies above a point
       const lit = (x, y, z, lx, ly, lz) => {
         let vis = 1;
-        for (const [ys, d] of soffits) {
+        for (let s = 0; s < soffits.length; s++) {
+          const ys = soffits[s][0];
           if (y > ys - 0.02 || ly < ys) continue;
           const k = (ys - y) / (ly - y);
           const w = inFrom(x + (lx - x) * k, z + (lz - z) * k);
-          vis *= 1 - 0.85 * smoothstep(d + 0.3, d - 0.4, w) * smoothstep(-0.6, -0.1, w);
+          const d = soffits[s][1];
+          if (w > d + 0.3 || w < -0.6) continue;
+          vis *= 1 - 0.85 * ss(d + 0.3, d - 0.4, w) * ss(-0.6, -0.1, w);
         }
         return vis;
       };
+      const NL = L.length;
+      const LA = new Float32Array(L.flat());
+      const reach = TIERS[0].d + 0.6;
       for (let v = 0, i = 0; v < pos.length; v += 3, i += 4) {
         const x = pos[v], y = pos[v + 1], z = pos[v + 2];
-        const under = y < top && inFrom(x, z) < TIERS[0].d + 0.6;
+        const nx = nor[v], ny = nor[v + 1], nz = nor[v + 2];
+        const under = y < top && inFrom(x, z) < reach;
         let e = 0;
-        for (const [lx, ly, lz, k] of L) {
+        for (let l = 0; l < NL * 4; l += 4) {
+          const lx = LA[l], ly = LA[l + 1], lz = LA[l + 2];
           const dx = lx - x, dy = ly - y, dz = lz - z;
           const d2 = dx * dx + dy * dy + dz * dz;
-          const dn = Math.abs(dx * nor[v] + dy * nor[v + 1] + dz * nor[v + 2]) / Math.sqrt(d2 + 1e-4);
-          e += ((k * (0.25 + 0.75 * dn)) / (0.25 + d2)) * (under ? lit(x, y, z, lx, ly, lz) : 1);
+          const dn = Math.abs(dx * nx + dy * ny + dz * nz) / Math.sqrt(d2 + 1e-4);
+          const c = (LA[l + 3] * (0.25 + 0.75 * dn)) / (0.25 + d2);
+          e += under ? c * lit(x, y, z, lx, ly, lz) : c;
         }
         e *= 0.55;
         out[v] = e * warm[0];
         out[v + 1] = e * warm[1];
         out[v + 2] = e * warm[2];
-        info[i + 2] = under ? lit(x, y, z, ...CHAND) : 1;
+        info[i + 2] = under ? lit(x, y, z, CHAND[0], CHAND[1], CHAND[2]) : 1;
       }
       geometry.setAttribute('aHouse', new THREE.BufferAttribute(out, 3));
     }
