@@ -11,8 +11,8 @@ import { clamp, fbm2, lerp, lin, smoothstep, sunDirection } from '../util.js';
 const PALETTES = [
   {
     name: 'golden hour',
-    zenith: '#2a5aa8', horizon: '#ffb070', ground: '#28304a', skyCurve: 0.55, sunEl: 9, sunAz: [24, 31],
-    sun: '#ffb472', sunK: 2.5, sky: ['#7e9ed8', 0.62], bounce: ['#ffc08a', 0.2], glow: [0.5, 14, 60, 0.8], horizonGlow: 0.4,
+    zenith: '#2a5aa8', horizon: '#ffb070', ground: '#28304a', skyCurve: 0.55, sunEl: 12, sunAz: [62, 76],
+    sun: '#ffb472', sunK: 2.9, sky: ['#7290d8', 0.46], bounce: ['#ffc08a', 0.16], glow: [0.5, 14, 60, 0.8], horizonGlow: 0.4,
     clouds: { cover: 0.34, lit: ['#ffc090', 1.05], shade: '#7a6a90', opacity: 0.75 }, haze: ['#ffb888', 0.12],
     deep: '#06263e', scatter: '#1c6a80', glitter: 0.6, lamps: 0.25, exposure: 0.74,
     grade: { contrast: 1.1, saturation: 1.12, lift: '#0a1030', gain: '#fff8ee' },
@@ -20,15 +20,15 @@ const PALETTES = [
   {
     name: 'rose dusk',
     zenith: '#27357e', horizon: '#ff8e86', ground: '#1e2240', skyCurve: 0.5, sunEl: 2.6, sunAz: [22, 28],
-    sun: '#ff8a62', sunK: 1.35, sky: ['#7f88d8', 0.6], bounce: ['#ff9a90', 0.16], glow: [0.5, 12, 55, 0.85], horizonGlow: 0.55,
-    clouds: { cover: 0.42, lit: ['#ff92a0', 1.0], shade: '#4a3f7a', opacity: 0.8 }, haze: ['#e08aa8', 0.18],
+    sun: '#ff8a62', sunK: 1.7, sky: ['#6a82e0', 0.52], bounce: ['#ffb0a0', 0.11], glow: [0.5, 12, 55, 0.85], horizonGlow: 0.55,
+    clouds: { cover: 0.42, lit: ['#ff92a0', 1.0], shade: '#4a3f7a', opacity: 0.8 }, haze: ['#c090c0', 0.25],
     deep: '#071a38', scatter: '#24507a', glitter: 0.55, lamps: 1, exposure: 0.92,
     grade: { contrast: 1.1, saturation: 1.1, lift: '#0c0c30', gain: '#fff4f0' },
   },
   {
     name: 'bright afternoon',
-    zenith: '#1450b0', horizon: '#a8d0ee', ground: '#30506a', skyCurve: 0.7, sunEl: 34, sunAz: [52, 66],
-    sun: '#fff0d8', sunK: 2.5, sky: ['#86b4ee', 0.62], bounce: ['#ffe8d0', 0.24], glow: [0.35, 18, 60, 0.6], horizonGlow: 0.08,
+    zenith: '#1450b0', horizon: '#a8d0ee', ground: '#30506a', skyCurve: 0.7, sunEl: 34, sunAz: [78, 96],
+    sun: '#fff0d8', sunK: 2.25, sky: ['#7aa8ee', 0.44], bounce: ['#ffe8d0', 0.24], glow: [0.35, 18, 60, 0.6], horizonGlow: 0.08,
     clouds: { cover: 0.24, lit: ['#ffffff', 1.0], shade: '#a8b8d4', opacity: 0.7 }, haze: ['#b8d8f0', 0.2],
     deep: '#023a68', scatter: '#1a86a0', glitter: 0.35, lamps: 0, exposure: 0.66,
     grade: { contrast: 1.08, saturation: 1.14, lift: '#04122a', gain: '#fffdf6' },
@@ -223,7 +223,7 @@ export default {
   title: 'Caldera Town',
   subtitle: 'White houses and blue domes stepping down to the sea',
   swatch: ['#f7efe4', '#1f63c0'],
-  seed: 4,
+  seed: 8,
 
   build({ scene, atmo, rng, noise, renderer, addUpdater }) {
     const P = rng.pick(PALETTES);
@@ -239,8 +239,7 @@ export default {
       sunColor: [P.sun, 1],
       glow: P.glow,
       horizonGlow: P.horizonGlow,
-      stars: P.lamps === 1 ? 0.12 : 0,
-      fog: { density: 0.00042, falloff: 0.004, base: 0, tint: P.haze },
+      fog: { density: 0.0003, falloff: 0.004, base: 0, tint: P.haze },
       clouds: { ...P.clouds, scale: rng.range(1.0, 1.5), height: 0.14, wind: [0.003, 0.001] },
     });
 
@@ -271,7 +270,10 @@ export default {
       const k = slopeOf(v);
       const d = (coast(v) - u) / Math.sqrt(1 + k * k * 0.6);
       const rough = smoothstep(-10, 10, d) * (1 - smoothstep(26, 60, d));
-      return profile(d + fbm2(noise, x / 34 + ox, z / 34, 4) * 13 * rough) - 1.3 * smoothstep(20, 50, d);
+      const h = profile(d + fbm2(noise, x / 34 + ox, z / 34, 4) * 13 * rough) - 1.3 * smoothstep(20, 50, d);
+      // the hill keeps back from the terrace, so it never leans into the view
+      const shelf = EYE - 15.5 + Math.max(0, -u - 13 - Math.max(v, 0) * 0.35) * 1.05 + smoothstep(45, 110, v) * 90;
+      return Math.min(h, shelf);
     };
 
     const b = builder();
@@ -468,7 +470,7 @@ export default {
     // --- the hero church, just below the terrace we stand on -----------------------------------
     const heroV = rng.range(27, 31);
     const heroU = rng.range(-2.5, 1.5);
-    const heroY = 73.5;
+    const heroY = 76.6;
     const world = (u, v) => [M * u, -v];
     const face = (v) => {
       // outward direction of the slope at v: (1, -slope) in (u, v)
@@ -503,37 +505,81 @@ export default {
       b.lathe(0, 3, 0, [[2.75, 0], [2.75, 1.0], [2.95, 1.05], [2.95, 1.2], [2.6, 1.25]], 20, white, K.white);
       dome(0, 4.2, 0, 2.62, rng.pick(blues), 32, 12);
       for (const i of [-1, 1]) opening(3.72, 0.2, i * 1.8, 0.8, 1.7, i === 1, blue, true);
-      if (P.lamps) lampAt(b.home() && [M * (heroU + 5), heroY + 3, -heroV + 4], 0.7);
+      if (P.lamps) lampAt([M * (heroU + 5), heroY + 3, -heroV + 4], 0.7);
+    }
+
+    b.home();
+    // a stepped path zigzags from the harbour to the rim
+    const pathV = rng.range(300, 330);
+    const legs = 7;
+    const pathAt = (q) => {
+      // q runs from 0 at the water to 1 at the rim
+      const k = q * legs;
+      const i = Math.floor(k);
+      const f = k - i;
+      return [pathV + (i % 2 ? 1 - f : f) * 74 - 37 + q * 26, lerp(22, 131, q)];
+    };
+    const onPath = (v, level) => {
+      for (let q = 0; q < 1; q += 0.008) {
+        const [pv, pl] = pathAt(q);
+        if (Math.abs(pv - v) < 5.5 && level > pl - 6.5 && level < pl + 3) return true;
+      }
+      return false;
+    };
+    {
+      const spot = (q) => {
+        const [v, level] = pathAt(q);
+        const k = slopeOf(v);
+        const [x, z] = world(coast(v) - depthAt(level) * Math.sqrt(1 + k * k * 0.6), v);
+        const l = Math.hypot(1, k);
+        return [x, level + 0.9, z, M / l, k / l]; // the last two point out over the sea
+      };
+      const n = 150;
+      for (let i = 0; i < n; i++) {
+        const [a, c] = [spot(i / n), spot((i + 1) / n)];
+        const at = (p, o, h) => [p[0] + p[3] * o, p[1] + h, p[2] + p[4] * o];
+        b.quad(at(a, -1.5, 0), at(a, 1.5, 0), at(c, 1.5, 0), at(c, -1.5, 0), lin('#e2d8ca'), K.white);
+        for (const o of [1.5, -1.5]) {
+          b.quad(at(a, o, -3), at(c, o, -3), at(c, o, 0.6), at(a, o, 0.6), white, K.white);
+          b.quad(at(a, o + 0.3, 0.6), at(c, o + 0.3, 0.6), at(c, o, 0.6), at(a, o, 0.6), white, K.white);
+          b.quad(at(a, o + 0.3, -3), at(c, o + 0.3, -3), at(c, o + 0.3, 0.6), at(a, o + 0.3, 0.6), white, K.white);
+        }
+      }
     }
 
     // --- the rest of the town ------------------------------------------------------------------
     let count = 0;
-    for (let level = 47; level <= 137; level += 4.7) {
+    for (let level = 47; level <= 137; level += 5.4) {
       let v = -34 + rng.range(0, 6);
       while (v < 640) {
-        const w = rng.range(5.2, 9.2);
+        const w = rng.range(5.6, 11);
         const k = slopeOf(v);
         const stretch = Math.sqrt(1 + k * k);
         const mid = v + (w / 2 + 0.4) / stretch;
-        const y = level + rng.range(-0.8, 0.8);
+        const y = level + rng.range(-1.6, 1.6);
         const u = coast(mid) - depthAt(level) * Math.sqrt(1 + slopeOf(mid) ** 2 * 0.6);
         // the town thins out towards the bare cliff below and the far end of the headland
         const patch = fbm2(noise, mid / 70 + ox, level / 26, 3);
-        const low = smoothstep(46, 66, level + patch * 22);
+        const low = smoothstep(50, 78, level + patch * 34) * (1 - 0.92 * smoothstep(0.18, 0.4, fbm2(noise, mid / 42 + ox + 50, level / 17, 3)));
         const far = 1 - smoothstep(470, 610, mid + patch * 80);
         const h = rng.next() < 0.36 ? rng.range(5.7, 6.4) : rng.range(3.1, 3.9);
         let ok = rng.next() < 0.93 * low * far;
         // keep the view open: nothing near the church, on the terrace, or between us and the bay
         const near = Math.hypot(u - heroU, mid - heroV) < 13 || Math.hypot(u - heroU - 7, mid - heroV - 17) < 8.5 || Math.hypot(u - heroU + 8.5, mid - heroV - 5.5) < 6;
-        if (near || (mid < 14 && u > -26) || mid < -5) ok = false;
+        if (near || (mid < 14 && u > -20 - mid * 0.4) || mid < -5) ok = false;
+        if (mid < 40 && u > -13 && u < 26) ok = false;
+        if (mid > 240 && onPath(mid, y)) ok = false;
         if (mid < 90 && y + h + 1 > EYE - 1.2 - mid * 0.05 && u > -mid * 0.42 - 5) ok = false;
         if (ok) {
           placeAt(u, y, mid, rng.range(-0.09, 0.09));
           house(w, rng.range(6, 8), h, mid < 330);
           count++;
-        } else if (mid > 14 && rng.next() < 0.5 && level > 50) {
-          placeAt(u, y - 1, mid);
-          for (let i = 0; i < 3; i++) bush(rng.range(-2, 2), 0.3, rng.range(-3, 3), rng.range(0.8, 1.8), mid < 200 ? 90 : 40, rng.next() < 0.25 ? 0.7 : 0, mid < 200 ? 0.2 : 0.34);
+        } else if (mid > 70 && rng.next() < 0.7 && level > 44) {
+          {
+            const [gx, gz] = world(u, mid);
+            b.at(gx, ground(gx, gz) + 0.4, gz, face(mid));
+          }
+          for (let i = 0; i < 3; i++) bush(rng.range(-2, 2), 0.3, rng.range(-3, 3), rng.range(0.8, 1.8), mid < 200 ? 110 : 26, rng.next() < 0.15 ? 0.7 : 0, mid < 200 ? 0.2 : 0.42);
         }
         v += (w + rng.range(0.1, 1.2)) / stretch;
       }
@@ -581,29 +627,40 @@ export default {
     // --- where we stand: a terrace with a low wall, flowers and a few pots ---------------------
     {
       b.home();
-      const y = EYE - 1.62;
-      const wall = (x0, z0, x1, z1, h = 0.72, t = 0.36) => {
+      const y = EYE - 1.92;
+      const wall = (x0, z0, x1, z1, h = 0.52, t = 0.4) => {
         const L = Math.hypot(x1 - x0, z1 - z0);
-        b.at((x0 + x1) / 2, y, (z0 + z1) / 2, Math.atan2(-(z1 - z0), x1 - x0));
+        const turn = Math.atan2(-(z1 - z0), x1 - x0);
+        b.at((x0 + x1) / 2, y, (z0 + z1) / 2, turn);
         b.box(0, h / 2 - 2, 0, L + t, h + 4, t, white, K.white);
         // a rounded cap
-        b.at((x0 + x1) / 2, y + h, (z0 + z1) / 2, Math.atan2(-(z1 - z0), x1 - x0));
-        b.rod([[-L / 2, 0, 0], [L / 2, 0, 0]], t * 0.53, white, K.white, 0, 14);
+        b.at((x0 + x1) / 2, y + h, (z0 + z1) / 2, turn);
+        b.rod([[-L / 2, 0, 0], [L / 2, 0, 0]], t * 0.52, white, K.white, 0, 14);
         b.home();
       };
-      b.box(0, y - 0.1, -1, 16, 0.2, 9, lin('#d8cfc2'), K.white);
-      wall(-9, -3.3, 9, -3.9);
-      const pot = (x, z, s, plant) => {
-        b.lathe(x, y + 0.74, z, [[0.13 * s, 0], [0.2 * s, 0.3 * s], [0.23 * s, 0.34 * s], [0.2 * s, 0.36 * s], [0.001, 0.33 * s]], 18, rng.pick([lin('#b8603a'), white, lin('#1c62c8')]), K.white);
-        bush(x, y + 0.74 + 0.56 * s, z, 0.3 * s, 420, plant, 0.032, 0.95);
+      b.box(0, y - 0.1, 0.4, 16, 0.2, 6, lin('#d8cfc2'), K.white);
+      wall(-8, -2.35, 8, -2.6);
+      const top = y + 0.52 + 0.2;
+      // a pot of geraniums on the seaward side
+      const pot = (x, z, k, flower) => {
+        b.lathe(x, top, z, [[0.1 * k, 0], [0.16 * k, 0.24 * k], [0.19 * k, 0.26 * k], [0.19 * k, 0.32 * k], [0.16 * k, 0.33 * k], [0.001, 0.3 * k]], 22, rng.pick([lin('#a8583a'), lin('#1c5cb8')]), K.paint);
+        for (let i = 0; i < 5; i++) bush(x + rng.range(-0.1, 0.1) * k, top + rng.range(0.4, 0.62) * k, z + rng.range(-0.1, 0.1) * k, rng.range(0.13, 0.22) * k, 520, flower * rng.range(0.4, 1.2), 0.0125, 0.9);
       };
-      pot(M * 1.5, -3.66, 0.95, 0.75);
-      pot(M * 2.15, -3.68, 0.7, 0.1);
-      pot(-M * 0.9, -3.52, 0.62, 0.6);
-      // bougainvillea pouring over the wall on the hill side
+      pot(M * rng.range(1.75, 1.95), -2.5, 1.15, 0.75);
+      pot(M * 2.45, -2.5, 0.9, 0.4);
+      // bougainvillea climbing past us on the hill side
       const side = -M;
-      for (let i = 0; i < 9; i++) bush(side * (2.7 + i * 0.36), y + 0.7 + i * 0.17 + rng.range(-0.1, 0.15), -3.45 + rng.range(-0.35, 0.2), rng.range(0.45, 0.72), 900, 0.86, 0.045);
-      for (let i = 0; i < 4; i++) bush(side * (2.2 + i * 0.5), y + 0.1 + rng.range(-0.1, 0.15), -3.95, 0.42, 500, 0.8, 0.04);
+      const vine = [[2.7, -0.9], [2.0, -0.2], [1.55, 0.35], [1.75, 0.85], [2.2, 1.45], [2.7, 1.9], [1.35, 0.12], [2.5, 0.6], [1.95, 0.55]];
+      for (const [x, h] of vine) for (let i = 0; i < 4; i++) bush(side * (x + rng.range(-0.22, 0.22)), top + h + rng.range(-0.2, 0.2), -2.55 + rng.range(-0.3, 0.2), rng.range(0.16, 0.36), 900, 0.9, 0.0165, 0.85);
+      for (let i = 0; i < 7; i++) {
+        // long loose sprays reaching into the view
+        const [x, h] = rng.pick(vine.slice(1, 6));
+        const L = rng.range(0.5, 0.9);
+        const droop = rng.range(0.1, 0.5);
+        const pts = Array.from({ length: 7 }, (_, q) => [side * (x - (q / 6) * L * 0.8), top + h + 0.2 + (q / 6) * L * 0.6 - (q / 6) ** 2 * droop * 1.4, -2.5 - (q / 6) * 0.2]);
+        b.rod(pts, 0.006, lin('#5a4a30'), K.paint, 0, 4);
+        pts.forEach((p, q) => q && bush(p[0], p[1], p[2], 0.075, 90, 0.85, 0.0155));
+      }
     }
 
     const townGeometry = b.geometry();
@@ -819,7 +876,7 @@ export default {
     return {
       post: {
         exposure: P.exposure,
-        bloom: [0.32, 0.45, P.lamps === 1 ? 1.1 : 1.9],
+        bloom: [0.32, 0.45, P.lamps === 1 ? 1.1 : 2.6],
         ...(P.sunEl < 20 ? { godRays: { strength: 0.12, threshold: 5, tint: '#ffd8b0' } } : {}),
         vignette: 0.34,
         grade: P.grade,
