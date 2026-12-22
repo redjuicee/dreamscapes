@@ -1079,6 +1079,7 @@ export default {
         attribute vec4 color;
         varying vec3 vP; varying vec3 vL; varying vec3 vN; varying vec3 vT; varying vec4 vC;
         flat varying float vKind;
+        invariant gl_Position;
         void main() {
           int i = int(aInfo.y + 0.5);
           vec3 l = position - uPart[i].xyz;
@@ -1097,6 +1098,28 @@ export default {
     const hall = new THREE.Mesh(geometry, material);
     hall.frustumCulled = false;
     scene.add(hall);
+    // Depth first: the wheels overlap many times over, and this way only what shows is shaded.
+    const depth = new THREE.Mesh(
+      geometry,
+      new THREE.ShaderMaterial({
+        name: 'ClockworkDepth',
+        defines,
+        uniforms,
+        vertexShader: VERT + /* glsl */ `
+          invariant gl_Position;
+          void main() {
+            int i = int(aInfo.y + 0.5);
+            vec3 l = position - uPart[i].xyz;
+            vec3 p = uPart[i].xyz + spin(l, uAxis[i], uPart[i].w);
+            gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+          }`,
+        fragmentShader: 'void main() { gl_FragColor = vec4(0.0); }',
+        colorWrite: false,
+      }),
+    );
+    depth.frustumCulled = false;
+    depth.renderOrder = -1;
+    scene.add(depth);
 
     // The light map: everything that hangs in the light, flattened along the sunbeams onto the dial.
     const flat = new THREE.ShaderMaterial({
