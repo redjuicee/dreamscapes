@@ -25,9 +25,9 @@ Pick a scenery and watch it come alive. Every scene is drawn live in your browse
 | | **Bamboo Grove** | A path through tall bamboo on a hazy morning, with shafts of sunlight in the mist |
 | | **Lantern River** | Hundreds of paper lanterns rising over an old river town, with more afloat on the water |
 | | **Lighthouse Point** | A lighthouse on a sea cliff, its twin beams wheeling through the mist over a restless swell |
-| | **Event Horizon** | A black hole bending the light of its own burning disc |
-| | **Orbit Dawn** | Sunrise on the edge of a sleeping world, with city lights and aurora, seen from low orbit |
-| | **World Tree** | A tree as tall as a mountain, glowing over a still lake |
+| | **Event Horizon** | A black hole wrapped in a burning disc of gas, bending its light and the stars behind it |
+| | **Orbit Dawn** | Sunrise on the edge of a sleeping planet, with city lights, storms and an aurora below |
+| | **World Tree** | A tree as tall as a mountain, glowing over a still lake with water lilies and lantern boats |
 | | **Harbour Lights** | A city across the water after dark, its lit windows, bridge and boats stretched into long shimmering streaks |
 | | **Storm Front** | A shelf cloud rolling over golden grassland, with low sun under the storm, rain curtains and lightning |
 
