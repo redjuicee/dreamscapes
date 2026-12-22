@@ -191,19 +191,19 @@ function groundMaterial(atmo, shared) {
           // the joints, sealed all the way: one wandering beside the centre line and one down each
           // lane's outer wheel track, and a crack sealed straight across every few car lengths
           float j1 = abs(p.x - 0.28 - 0.1 * sin(p.y * 0.05) - 0.05 * (dsNoise(vec2(1.0, p.y * 0.4)) - 0.5));
-          float j2 = abs(ax - 2.85 - 0.18 * (dsNoise(vec2(p.y * 0.03, sign(p.x) * 5.0)) - 0.5) - 0.1 * (dsNoise(vec2(p.y * 0.35, 2.0)) - 0.5) - 0.03 * (dsNoise(vec2(p.y * 1.9, 4.0)) - 0.5)) + 0.08 * step(0.62, dsNoise(vec2(p.y * 0.02, sign(p.x) + 9.0)));
+          float j2 = abs(ax - 2.85 - 0.18 * (dsNoise(vec2(p.y * 0.03, sign(p.x) * 5.0)) - 0.5) - 0.1 * (dsNoise(vec2(p.y * 0.35, 2.0)) - 0.5) - 0.03 * (dsNoise(vec2(p.y * 1.9, 4.0)) - 0.5)) + 0.08 * step(0.78, dsNoise(vec2(p.y * 0.02, sign(p.x) + 9.0)));
           float seg = floor(p.y / 9.0);
           float yy = p.y - (seg + 0.2 + 0.6 * dsHash12(vec2(seg, sign(p.x)))) * 9.0 + 0.45 * (dsNoise(vec2(p.x * 1.6, seg)) - 0.5) + 0.12 * p.x * (dsHash12(vec2(seg, 4.0)) - 0.5);
           float hs = dsHash12(vec2(seg, sign(p.x) + 2.0));
           float tr = abs(yy) + 9.0 * step(hs, 0.55) + 9.0 * step(0.5 + 0.9 * hs, abs(ax - 0.6 - 2.4 * fract(hs * 7.3)));
 
-          cr += 0.12 * smoothstep(0.66, 0.8, dsNoise(p * 0.04 + 3.0));
+          cr += 0.03 * smoothstep(0.7, 0.85, dsNoise(p * 0.04 + 3.0));
           float wa = fwidth(cr) * 1.2 + 0.002;
           float wb = fwidth(cr2) * 1.2 + 0.002;
           float snake = max(1.0 - smoothstep(wa * 0.5, wa, cr), 1.0 - smoothstep(wb * 0.5, wb, cr2)) * (1.0 - smoothstep(60.0, 300.0, dist));
-          float jf = 1.0 - smoothstep(80.0, 400.0, dist);
-          float joint = max(1.0 - smoothstep(0.016, 0.022 + fwidth(j1) * 1.5, j1), 1.0 - smoothstep(0.014, 0.02 + fwidth(j2) * 1.5, j2));
-          joint = max(joint * 0.6, (1.0 - smoothstep(0.016, 0.024 + fwidth(tr) * 1.5, tr)) * 0.8);
+          float jf = 1.0 - smoothstep(120.0, 500.0, dist);
+          float joint = max(1.0 - smoothstep(0.022, 0.03 + fwidth(j1) * 2.0, j1), 1.0 - smoothstep(0.02, 0.028 + fwidth(j2) * 2.0, j2));
+          joint = max(joint * 0.9, (1.0 - smoothstep(0.016, 0.024 + fwidth(tr) * 1.5, tr)) * 0.8);
           snake = max(snake, joint * jf);
           alb = mix(alb, vec3(0.02), snake * 0.7);
           gloss = 0.45 + snake * 0.5;
