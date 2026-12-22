@@ -724,9 +724,9 @@ export default {
       // a customer on one of the stools
       if (stools > 2 && z < -9) {
         const zz = z + ((1.5) / stools - 0.5) * w * 0.9;
-        const coat = lin(rng.pick(['#2a3a5a', '#5a4a3a', '#6a2a3a']));
+        const coat = lin(rng.pick(['#16243e', '#1c302e', '#40141e']));
         b.lathe(X(-0.38), 0.72, zz, [[0.17, -0.06], [0.19, 0.05], [0.16, 0.2], [0.185, 0.4], [0.15, 0.52], [0.06, 0.58], [0.05, 0.62]], 12, coat, K.plain);
-        b.lathe(X(-0.33), 1.3, zz, HEAD, 12, [0.035, 0.024, 0.02]);
+        b.lathe(X(-0.33), 1.3, zz, HEAD, 12, [0.009, 0.007, 0.007]);
         for (const q of [-1, 1]) {
           b.rod([[X(-0.37), 1.16, zz + q * 0.19], [X(-0.22), 0.95, zz + q * 0.27], [X(0.05), 1.12, zz + q * 0.14]], 0.052, coat, K.plain, 0, 7);
           b.rod([[X(-0.36), 0.74, zz + q * 0.09], [X(0.0), 0.72, zz + q * 0.12], [X(-0.02), 0.34, zz + q * 0.12]], 0.068, [0.03, 0.035, 0.05], K.plain, 0, 7);
