@@ -10,10 +10,11 @@ import { clamp, lerp, lin, smoothstep } from '../util.js';
 // The clouds are ray marched once, at load, into an atlas of light layers (sun, sky, bounce, cover).
 // Drawing them afterwards costs one texture read, and the moods only have to mix the layers.
 
-const TILE = 720;
+const TILE = window.matchMedia('(pointer: coarse)').matches ? 512 : 720; // phones get a lighter bake
 const COLS = 3;
 const ROWS = 2;
 const BLOBS = 18;
+const STRIPS = 8;
 
 // ---------------------------------------------------------------------------------------------
 // Baking the clouds
@@ -165,19 +166,27 @@ function bakeClouds(renderer, rng, sun) {
   });
   const quad = new FullScreenQuad(material);
   const before = renderer.getRenderTarget();
+  const auto = renderer.autoClear;
+  renderer.autoClear = false;
   const kinds = ['tower', 'bank', 'twin', 'tower', 'bank', 'twin'];
   kinds.forEach((kind, i) => {
     if (i) material.uniforms.uBlobs.value = heap(rng, kind);
     material.uniforms.uShift.value.set(rng.next(), rng.next(), rng.next());
-    rt.viewport.set((i % COLS) * TILE, Math.floor(i / COLS) * TILE, TILE, TILE);
-    // mip levels are only wanted once, after the last tile
-    rt.texture.generateMipmaps = i === kinds.length - 1;
-    renderer.setRenderTarget(rt);
-    const auto = renderer.autoClear;
-    renderer.autoClear = false;
-    quad.render(renderer);
-    renderer.autoClear = auto;
+    const x = (i % COLS) * TILE;
+    const y = Math.floor(i / COLS) * TILE;
+    rt.viewport.set(x, y, TILE, TILE);
+    // in strips, so that a slow graphics chip can keep the page alive in between
+    for (let k = 0; k < STRIPS; k++) {
+      rt.scissorTest = true;
+      rt.scissor.set(x, y + (k * TILE) / STRIPS, TILE, TILE / STRIPS);
+      // mip levels are only wanted once, after the very last strip
+      rt.texture.generateMipmaps = i === kinds.length - 1 && k === STRIPS - 1;
+      renderer.setRenderTarget(rt);
+      quad.render(renderer);
+      renderer.getContext().flush();
+    }
   });
+  renderer.autoClear = auto;
   renderer.setRenderTarget(before);
   quad.dispose();
   material.dispose();
@@ -1189,7 +1198,7 @@ export default {
 
     // The breaching whale has its own cloud: one card behind it and one in front.
     const span = lerp(1, 0.55, narrow);
-    const nest = { D: 720, period: 2.6 * 720 + 1300, from: 40 * span, to: 640 * span };
+    const nest = { D: 720, period: 2.6 * 720 + 1300, from: 240 * span, to: 800 * span };
     nest.start = nest.from + 0.42 * (nest.to - nest.from) - speed * 6 + nest.period * 0.42;
     cards.push({ ...nest, D: 820, y: -120, size: 400, kinds: ['tower'], seed: 11 });
     cards.push({ ...nest, D: 640, y: -170, size: 330, kinds: ['bank'], seed: 23 });
@@ -1202,9 +1211,9 @@ export default {
     // The pod
     const heads = [];
     const whale = (o) => heads.push({ phase: rng.range(0, 6.3), rate: 0.62, sway: rng.range(0, 6.3), yaw: 0.42, gain: 1, wander: 5, ...o });
-    const far = lerp(1, 1.75, narrow);
+    const far = lerp(1, 1.95, narrow);
     whale({ size: 112, at: [-12 * dir * (1 - narrow), 9 + 26 * narrow, -152 * far], yaw: lerp(0.42, 0.75, narrow), rate: 0.6, phase: 0.2, lean: 0.14 });
-    whale({ size: 45, at: [-30 * dir * (1 - 0.4 * narrow), -22 - 14 * narrow, -128 * far], yaw: lerp(0.42, 0.7, narrow), rate: 0.95, phase: 3.0, wander: 4 });
+    whale({ size: 41, at: [-31 * dir * (1 - 0.4 * narrow), -24 - 16 * narrow, -110 * far], yaw: lerp(0.42, 0.7, narrow), rate: 0.95, phase: 3.0, wander: 4 });
     whale({ size: 104, at: [150 * dir * (1 - 0.5 * narrow), 92, -380 * far], yaw: 0.3, rate: 0.55, wander: 10 });
     whale({ size: 98, at: [-250 * dir * (1 - 0.6 * narrow), 150, -640 * far], yaw: 0.5, rate: 0.55, wander: 14 });
     whale({ size: 110, at: [330 * dir * (1 - 0.6 * narrow), -20, -960], yaw: 0.35, rate: 0.5, wander: 16 });
@@ -1342,7 +1351,7 @@ export default {
         const len = 460 * far;
         const o = mod(((i + a * 0.6) / WISPS) * len + speed * 1.15 * t, len) - len * 0.42;
         puffs.where.setXYZW(PUFFS + i, -course.x * o, -30 + 62 * c, -D * far - course.z * o, 26 + 16 * a);
-        puffs.info.setXYZ(PUFFS + i, 0.2 * smoothstep(-0.42, -0.3, o / len) * (1 - smoothstep(0.42, 0.55, o / len)), a * 90, 2.4);
+        puffs.info.setXYZ(PUFFS + i, 0.13 * smoothstep(-0.42, -0.3, o / len) * (1 - smoothstep(0.42, 0.55, o / len)), a * 90, 2.4);
       }
       puffs.where.needsUpdate = true;
       puffs.info.needsUpdate = true;
