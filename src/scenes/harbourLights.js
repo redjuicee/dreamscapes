@@ -3,7 +3,7 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 import { NOISE_GLSL, ATMO_GLSL, SKY_GLSL } from '../atmosphere.js';
 import { builder } from '../builder.js';
 import { createParticles } from '../particles.js';
-import { DEG, heading, lin, sunDirection } from '../util.js';
+import { DEG, heading, lin, sunDirection, makeRng } from '../util.js';
 
 // A city across the water after dark: thousands of lit windows, a bridge strung with lights, and a
 // harbour that stretches every light into a long shimmering streak. Three moods: the last blue of
@@ -409,6 +409,7 @@ export default {
 
     // -------------------------------------------------------------------- the skyline
     const shoreV = rng.range(620, 760);
+    const small = makeRng(Math.floor(shoreV * 1000)); // details draw from here, so they never reshuffle the city
     const shore = (u) => shoreV + Math.sin(u * 0.0031 + rng.range(0, 6)) * 60 + Math.sin(u * 0.011) * 18;
     // a downtown peak somewhere left of centre or right of centre
     const coreU = rng.range(-500, 500);
@@ -452,10 +453,10 @@ export default {
           h += extra;
         }
         // plant rooms and masts, so the tops aren't all cut off flat
-        if (!round && h > 45 && row < 4 && rng.next() < 0.75) {
+        if (!round && h > 45 && row < 4 && small.next() < 0.75) {
           const last = boxes[boxes.length - 1];
-          boxes.push({ ...last, w: last.w * rng.range(0.3, 0.6), d: last.d * rng.range(0.35, 0.6), base: h, h: rng.range(4, 9), lit: 0, style: 0, seed: b.seed + 0.71 });
-          if (h > 95 && rng.next() < 0.5) boxes.push({ ...last, w: 1.3, d: 1.3, base: h, h: h * rng.range(0.12, 0.24), lit: 0, style: 0, seed: b.seed + 0.83 });
+          boxes.push({ ...last, w: last.w * small.range(0.3, 0.6), d: last.d * small.range(0.35, 0.6), base: h, h: small.range(4, 9), lit: 0, style: 0, seed: b.seed + 0.71 });
+          if (h > 95 && small.next() < 0.5) boxes.push({ ...last, w: 1.3, d: 1.3, base: h, h: h * small.range(0.12, 0.24), lit: 0, style: 0, seed: b.seed + 0.83 });
         }
         if (h > 150) {
           const [x, , z] = W(u, v);
@@ -675,16 +676,16 @@ export default {
       berths.forEach(([u, v, k, turn], i) => {
         const one = builder();
         Object.assign(b, one); // each boat rocks by itself, so each is a mesh of its own
-        yacht(k * rng.range(0.94, 1.08), lin(hulls[i]));
+        yacht(k * small.range(0.94, 1.08), lin(hulls[i]));
         const mesh = night(b.geometry(), 0);
-        const [x, , z] = W(-bridgeSide * (u + rng.range(-1.5, 1.5)), v + rng.range(-2, 2));
+        const [x, , z] = W(-bridgeSide * (u + small.range(-1.5, 1.5)), v + small.range(-2, 2));
         mesh.position.set(x, 0, z);
         mesh.rotation.order = 'YXZ';
-        const heading0 = yaw + bridgeSide * (turn + rng.range(-0.15, 0.15));
+        const heading0 = yaw + bridgeSide * (turn + small.range(-0.15, 0.15));
         scene.add(mesh);
         const mastLight = lightPoints(atmo, [{ p: [0, 12.9 * k, 1.2 * k], c: lin('#fff0d8', 5), size: 0.5 }], dots);
         mesh.add(mastLight);
-        const s = rng.range(0, 6);
+        const s = small.range(0, 6);
         addUpdater((t) => {
           mesh.position.y = Math.sin(t * 0.55 + s) * 0.07;
           mesh.rotation.set(Math.sin(t * 0.43 + s * 2) * 0.012, heading0 + Math.sin(t * 0.09 + s) * 0.05, Math.sin(t * 0.62 + s) * 0.026);

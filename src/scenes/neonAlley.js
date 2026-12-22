@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { NOISE_GLSL, ATMO_GLSL } from '../atmosphere.js';
 import { builder } from '../builder.js';
-import { lerp, lin, sunDirection } from '../util.js';
+import { lerp, lin, sunDirection, makeRng } from '../util.js';
 
 // A narrow lane behind the station after dark: neon signs, a noodle counter, umbrellas, and wet
 // ground that hands every light back. The street is one merged mesh, lit per pixel by the signs.
@@ -153,6 +153,23 @@ function laneMaterial(atmo, shared, { doubleSide = false } = {}) {
         vec3 col;
         if (vInfo.y > 0.0) {
           col = vCol * vInfo.y;
+          // things lit from inside or by a lamp of their own still have a grain, ribs and a round side
+          float k = vInfo.x;
+          vec3 P = vLocal;
+          float u = abs(N.x) > 0.5 ? P.z : P.x;
+          float nv = abs(dot(N, V));
+          if (k > 0.5 && k < 1.5) { // painted walls and window panes
+            col *= 0.6 + 0.62 * dsNoise(vec2(u * 1.7 + 3.0, P.y * 1.4)) + 0.1 * dsNoise(vec2(u * 9.0, P.y * 9.0));
+          } else if (k > 3.5 && k < 4.5) { // boards, and the long grain of a counter
+            if (abs(N.y) > 0.5) col *= 0.62 + 0.6 * dsNoise(vec2(P.x * 26.0, P.z * 1.3)) + 0.12 * dsNoise(vec2(P.x * 90.0, P.z * 4.0));
+            else col *= (0.6 + 0.62 * dsNoise(vec2(floor(u * 6.0 + 0.5) * 7.3, P.y * 1.7))) * mix(1.0, 0.42, groove(u * 6.0, 0.07));
+          } else if (k > 5.5 && k < 6.5) { // paper round a lamp, on its hoops
+            col *= (0.38 + 0.85 * nv * nv) * (1.0 - 0.38 * groove(P.y * 21.0, 0.16));
+          } else if (k > 6.5 && k < 7.5) { // bottles and bowls
+            col = col * (0.32 + 0.85 * nv) + vec3(1.0, 0.8, 0.55) * 0.75 * pow(max(dot(N, normalize(vec3(0.25 * sign(V.x), 0.55, 0.8))), 0.0), 26.0);
+          } else if (k > 7.5) { // people and pots under the lamps
+            col *= 0.35 + 0.8 * smoothstep(-0.6, 1.0, N.y + 0.35 * nv);
+          }
         } else {
           float k = vInfo.x;
           vec3 alb = vCol;
@@ -562,12 +579,12 @@ export default {
     // --- shop fronts -------------------------------------------------------------------------
     // Everything below works in a frame where x runs into the wall: s = side.
     const lampGlow = warm.map((v) => v * 1);
-    const glowPanel = (side, x, y0, y1, z0, z1, c, e, topDim = 0.55) => {
+    const glowPanel = (side, x, y0, y1, z0, z1, c, e, topDim = 0.55, k = K.plaster) => {
       // a wall-parallel panel facing the lane
       const lo = c;
       const hi = c.map((v) => v * topDim);
       const q = side > 0 ? [[x, y0, z0], [x, y0, z1], [x, y1, z1], [x, y1, z0]] : [[x, y0, z1], [x, y0, z0], [x, y1, z0], [x, y1, z1]];
-      b.quad(...q, null, 0, e, [lo, lo, hi, hi]);
+      b.quad(...q, null, k, e, [lo, lo, hi, hi]);
     };
     const curtain = (side, x, y, z, w, hex) => {
       // a split shop curtain: four strips, each hanging with its own small swing
@@ -594,7 +611,7 @@ export default {
         const m = 0.35 + 0.65 * Math.sin(a);
         cols.push([c[0] * m + 0.28 * m * m, c[1] * m + 0.09 * m * m, c[2] * m]);
       }
-      b.lathe(x, y, z, prof, 12, cols, 0, 1.45);
+      b.lathe(x, y, z, prof, 18, cols, K.cloth, 1.75);
       b.lathe(x, y, z, [[r * 0.5, r * 1.25], [r * 0.5, r * 1.45]], 10, darkSteel, K.metal);
       b.lathe(x, y, z, [[r * 0.5, -r * 1.45], [r * 0.5, -r * 1.25]], 10, darkSteel, K.metal);
       b.rod([[x, y + r * 1.4, z], [x, y + r * 1.4 + 0.35, z]], 0.008, darkSteel);
@@ -655,6 +672,7 @@ export default {
     };
 
     // An open counter with a lit kitchen behind it, stools and pendant lamps.
+    const small = makeRng(7); // little things draw from here, so they never reshuffle the lane
     const noodleBar = (side, x, z, w) => {
       const D = 2.4;
       const X = (d) => x + side * d; // d metres into the building
@@ -662,23 +680,23 @@ export default {
       const back = lin('#d89a5a');
       const e = (k) => warm.map((v, i) => v * back[i] * k * 2.2);
       const y1 = 2.55;
-      const room = (q, c) => b.quad(...(side > 0 ? q : [q[1], q[0], q[3], q[2]]), null, 0, 1, c);
+      const room = (q, c) => b.quad(...(side > 0 ? q : [q[1], q[0], q[3], q[2]]), null, K.wood, 1, c);
       // back wall, brightest under the lamps
       const m = [e(0.5), e(0.5), e(0.95), e(0.95)];
       for (const [z0, z1] of [[z - w / 2, z], [z, z + w / 2]]) room([[X(D), 0, z0], [X(D), 0, z1], [X(D), y1, z1], [X(D), y1, z0]], m);
-      b.quad([X(0), y1, z - w / 2], [X(0), y1, z + w / 2], [X(D), y1, z + w / 2], [X(D), y1, z - w / 2], e(0.35), 0, 1);
-      b.quad([X(D), y1, z - w / 2], [X(D), y1, z + w / 2], [X(0), y1, z + w / 2], [X(0), y1, z - w / 2], e(0.35), 0, 1);
+      b.quad([X(0), y1, z - w / 2], [X(0), y1, z + w / 2], [X(D), y1, z + w / 2], [X(D), y1, z - w / 2], e(0.35), K.wood, 1);
+      b.quad([X(D), y1, z - w / 2], [X(D), y1, z + w / 2], [X(0), y1, z + w / 2], [X(0), y1, z - w / 2], e(0.35), K.wood, 1);
       for (const s of [-1, 1]) {
         const zz = z + (s * w) / 2;
         const q = [[X(0), 0, zz], [X(D), 0, zz], [X(D), y1, zz], [X(0), y1, zz]];
-        b.quad(...q, null, 0, 1, [e(0.22), e(0.4), e(0.7), e(0.4)]);
-        b.quad(q[1], q[0], q[3], q[2], null, 0, 1, [e(0.4), e(0.22), e(0.4), e(0.7)]);
+        b.quad(...q, null, K.wood, 1, [e(0.22), e(0.4), e(0.7), e(0.4)]);
+        b.quad(q[1], q[0], q[3], q[2], null, K.wood, 1, [e(0.4), e(0.22), e(0.4), e(0.7)]);
       }
       // the end wall is what you see most of from down the lane: panelling, shelves and menu slips
       {
         const zz = z - w / 2 + 0.02;
         const px = (u) => X(u * D);
-        for (let i = 0; i < 9; i++) b.box(px((i + 0.5) / 9), 0.62, zz, D / 9 - 0.02, 1.24, 0.03, wood.map((v, k) => v * warm[k] * rng.range(0.75, 1.1)), 0, 1);
+        for (let i = 0; i < 9; i++) b.box(px((i + 0.5) / 9), 0.62, zz, D / 9 - 0.02, 1.24, 0.03, wood.map((v, k) => v * warm[k] * rng.range(0.75, 1.1)), K.wood, 1);
         b.box(px(0.5), 1.27, zz + 0.03, D, 0.05, 0.08, e(0.16), 0, 1);
         for (let i = 0; i < 9; i++) {
           const u = 0.14 + i * 0.09;
@@ -690,7 +708,7 @@ export default {
           for (let u = 0.18; u < 0.93; u += rng.range(0.03, 0.055)) {
             const h = rng.range(0.1, 0.24);
             const c = lin(rng.pick(['#7a2a12', '#24502a', '#d8c8a8', '#8a5a1a', '#e8e0d0', '#2a3a5a', '#a8281c'])).map((v) => v * rng.range(0.5, 1.1));
-            b.lathe(px(u), y + 0.015, zz + 0.1, [[0.036, 0], [0.036, h * 0.65], [0.013, h * 0.8], [0.013, h]], 6, c, 0, 1);
+            b.lathe(px(u), y + 0.015, zz + 0.1, [[0.036, 0], [0.036, h * 0.65], [0.013, h * 0.8], [0.013, h]], 9, c, K.glass, 1);
           }
         }
       }
@@ -700,20 +718,29 @@ export default {
         for (let zz = z - w * 0.42; zz < z + w * 0.42; zz += rng.range(0.1, 0.2)) {
           const h = rng.range(0.1, 0.28);
           const c = lin(rng.pick(['#7a2a12', '#24502a', '#d8c8a8', '#8a5a1a', '#e8e0d0', '#2a3a5a'])).map((v) => v * rng.range(0.5, 1.1));
-          b.box(X(D - 0.14), y + 0.02 + h / 2, zz, 0.07, h, rng.range(0.05, 0.09), c, 0, 1);
+          const r = rng.range(0.028, 0.045);
+          b.lathe(X(D - 0.14), y + 0.02, zz, [[r, 0], [r, h * 0.62], [r * 0.4, h * 0.78], [r * 0.4, h]], 8, c, K.glass, 1);
         }
       }
       // the cook, leaning over a pot
       const cz = z - rng.range(0.05, 0.3) * w;
-      b.lathe(X(1.45), 0.9, cz, [[0.22, 0], [0.24, 0.3], [0.2, 0.52], [0.06, 0.62]], 10, lin('#e8e4dc').map((v) => v * 0.55), 0, 1);
-      b.lathe(X(1.4), 1.5, cz, HEAD, 10, lin('#b87850').map((v) => v * 0.5), 0, 1);
-      b.box(X(1.42), 1.7, cz, 0.24, 0.06, 0.24, lin('#c03020').map((v) => v * 0.6), 0, 1);
+      b.lathe(X(1.45), 0.9, cz, [[0.22, 0], [0.24, 0.3], [0.2, 0.52], [0.06, 0.62]], 14, lin('#e8e4dc').map((v) => v * 0.8), K.metal, 1);
+      b.lathe(X(1.4), 1.5, cz, HEAD, 14, lin('#c08458').map((v) => v * 0.8), K.metal, 1);
+      b.lathe(X(1.41), 1.66, cz, [[0.112, 0], [0.114, 0.05], [0.09, 0.09], [0.001, 0.1]], 14, lin('#c03020').map((v) => v * 0.9), K.metal, 1);
+      for (const q of [-1, 1]) b.rod([[X(1.42), 1.34, cz + q * 0.2], [X(1.22), 1.16, cz + q * 0.25], [X(0.98), 1.2, cz + q * 0.12]], 0.05, lin('#e8e4dc').map((v) => v * 0.75), K.metal, 1, 7);
+      // the pot, its steam lamp-lit
+      b.lathe(X(0.86), 1.06, cz, [[0.17, 0], [0.18, 0.2], [0.19, 0.21], [0.15, 0.2], [0.001, 0.18]], 16, lin('#8a9098').map((v) => v * 0.7), K.glass, 1);
       // counter
       b.box(X(0.45), 0.52, z, 0.1, 1.04, w - 0.05, wood, K.wood);
-      b.box(X(0.3), 1.07, z, 0.62, 0.06, w - 0.02, e(0.4), 0, 1);
+      b.box(X(0.3), 1.07, z, 0.62, 0.06, w - 0.02, e(0.45), K.wood, 1);
       for (let i = 0; i < 3; i++) {
         const zz = z + ((i + 0.5) / 3 - 0.5) * w * 0.8;
-        b.lathe(X(0.28), 1.1, zz, [[0.06, 0], [0.12, 0.08], [0.125, 0.1]], 10, lin('#c83a28').map((v) => v * 0.8), 0, 1);
+        b.lathe(X(0.28), 1.1, zz, [[0.045, 0], [0.05, 0.015], [0.1, 0.05], [0.125, 0.1], [0.118, 0.1], [0.09, 0.06], [0.001, 0.045]], 16, lin(['#c83a28', '#e8dcc8', '#2c4a7a'][i]).map((v) => v * 0.9), K.glass, 1);
+        for (const q of [0, 0.022]) b.rod([[X(0.16), 1.215, zz + 0.05 + q], [X(0.4), 1.2, zz - 0.02 + q]], 0.005, lin('#3a1c10'), 0, 0.6, 4);
+        // sauce bottles and a box of chopsticks between the bowls
+        b.lathe(X(0.42), 1.1, zz + w * 0.12, [[0.026, 0], [0.026, 0.09], [0.012, 0.12], [0.012, 0.14]], 9, lin(i % 2 ? '#7a1c10' : '#2a1408').map((v) => v * 1.4), K.glass, 1);
+        b.lathe(X(0.42), 1.1, zz + w * 0.12 + 0.09, [[0.034, 0], [0.036, 0.11]], 9, lin('#a8743c').map((v) => v * 0.8), K.glass, 1);
+        for (let q = 0; q < 5; q++) b.rod([[X(0.42 + small.range(-0.012, 0.012)), 1.12, zz + w * 0.12 + 0.09], [X(0.42 + small.range(-0.03, 0.03)), 1.3, zz + w * 0.12 + 0.09 + small.range(-0.03, 0.03)]], 0.004, lin('#d8b078').map((v) => v * 0.9), 0, 1, 3);
       }
       const stools = Math.max(2, Math.round(w / 0.85));
       for (let i = 0; i < stools; i++) {
@@ -724,12 +751,18 @@ export default {
       // a customer on one of the stools
       if (stools > 2 && z < -9) {
         const zz = z + ((1.5) / stools - 0.5) * w * 0.9;
-        const coat = lin(rng.pick(['#16243e', '#1c302e', '#40141e']));
-        b.lathe(X(-0.38), 0.72, zz, [[0.17, -0.06], [0.19, 0.05], [0.16, 0.2], [0.185, 0.4], [0.15, 0.52], [0.06, 0.58], [0.05, 0.62]], 12, coat, K.plain);
-        b.lathe(X(-0.33), 1.3, zz, HEAD, 12, [0.009, 0.007, 0.007]);
+        const coat = lin(rng.pick(['#2c4468', '#34584e', '#6a2a34']));
+        b.lathe(X(-0.38), 0.72, zz, [[0.17, -0.06], [0.19, 0.05], [0.16, 0.2], [0.185, 0.4], [0.15, 0.52], [0.06, 0.58], [0.05, 0.62]], 16, coat, K.cloth);
+        const skin = lin('#d09468');
+        b.lathe(X(-0.31), 1.3, zz, HEAD, 16, skin, K.plain);
+        b.at(X(-0.345), 1.325, zz, 0, 0, side * 0.35);
+        b.lathe(0, 0, 0, HEAD.map(([r, y]) => [r * 1.12, y * 1.1]).slice(3), 16, lin('#2a1a14'), K.cloth);
+        b.home();
+        b.lathe(X(-0.36), 1.26, zz, [[0.1, 0], [0.085, 0.05]], 14, lin('#d8d0c0'), K.cloth);
+        for (const q of [-1, 1]) b.lathe(X(0.06), 1.08, zz + q * 0.13, HEAD.map(([r, y]) => [r * 0.42, y * 0.36]), 9, skin, K.plain);
         for (const q of [-1, 1]) {
-          b.rod([[X(-0.37), 1.16, zz + q * 0.19], [X(-0.22), 0.95, zz + q * 0.27], [X(0.05), 1.12, zz + q * 0.14]], 0.052, coat, K.plain, 0, 7);
-          b.rod([[X(-0.36), 0.74, zz + q * 0.09], [X(0.0), 0.72, zz + q * 0.12], [X(-0.02), 0.34, zz + q * 0.12]], 0.068, [0.03, 0.035, 0.05], K.plain, 0, 7);
+          b.rod([[X(-0.37), 1.16, zz + q * 0.19], [X(-0.22), 0.95, zz + q * 0.27], [X(0.05), 1.12, zz + q * 0.14]], 0.056, coat, K.cloth, 0, 9);
+          b.rod([[X(-0.36), 0.74, zz + q * 0.09], [X(0.0), 0.72, zz + q * 0.12], [X(-0.02), 0.34, zz + q * 0.12]], 0.072, lin('#2a3040'), K.cloth, 0, 9);
         }
       }
       // pendant lamps
@@ -872,7 +905,17 @@ export default {
             if (near && !balcony && rng.next() < 0.3) {
               // air conditioner under the window
               b.box(X(-0.22), y - hh / 2 - 0.36, zz, 0.36, 0.52, 0.78, lin('#b8b8b0'), K.metal);
-              b.rod(arc(zz + 0.1, y - hh / 2 - 0.36, 0.19, 0, 360, 12).map(([a, h]) => [X(-0.405), h, a]), 0.012, darkSteel, K.metal, 0, 4);
+              const fy = y - hh / 2 - 0.36;
+              const disc = arc(zz + 0.1, fy, 0.2, 0, 360, 16);
+              for (let i = 0; i < 16; i++) {
+                const f = [[X(-0.403), fy, zz + 0.1], [X(-0.403), disc[i][1], disc[i][0]], [X(-0.403), disc[i + 1][1], disc[i + 1][0]]];
+                if (side > 0) b.quad(f[0], f[2], f[1], f[1], [0.02, 0.022, 0.028], K.metal);
+                else b.quad(f[0], f[1], f[2], f[2], [0.02, 0.022, 0.028], K.metal);
+              }
+              for (const r of [0.2, 0.145, 0.09, 0.04]) b.rod(arc(zz + 0.1, fy, r, 0, 360, 14).map(([a, h]) => [X(-0.41), h, a]), r > 0.19 ? 0.012 : 0.005, r > 0.19 ? darkSteel : steel, K.metal, 0, 4);
+              for (let i = 0; i < 6; i++) b.rod([[X(-0.41), fy, zz + 0.1], [X(-0.41), fy + Math.sin(i * 1.047) * 0.2, zz + 0.1 + Math.cos(i * 1.047) * 0.2]], 0.005, steel, K.metal, 0, 3);
+              for (let i = 0; i < 5; i++) b.box(X(-0.405), fy + 0.16 - i * 0.08, zz - 0.25, 0.012, 0.014, 0.2, darkSteel, K.metal);
+              b.box(X(-0.2), fy - 0.28, zz, 0.42, 0.04, 0.6, darkSteel, K.metal);
               b.rod([[X(-0.1), y - hh / 2 - 0.5, zz - 0.36], [X(-0.06), y - hh / 2 - 1.6, zz - 0.4]], 0.02, lin('#a8a8a0'));
             }
           }
