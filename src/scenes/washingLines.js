@@ -443,7 +443,7 @@ export default {
 
     // little leafy clumps: dozens of small cards around a centre
     const bush = (cx, cy, cz, r, n, flower = 0, size = 0.07, squash = 0.8, fine = 1) => {
-      n = Math.round(n * fine * fine);
+      n = Math.round(n * fine * fine * 1.3);
       size /= fine;
       if (light) {
         n = Math.ceil(n * 0.5);
@@ -463,7 +463,11 @@ export default {
         const at = (i2, j) => [0, 1, 2].map((o) => p[o] + tx[o] * s * i2 + ty[o] * s * j);
         const bloom = rng.next() < flower * (h * 0.5 + 0.5);
         const c = (bloom ? fc : rng.pick(greens)).map((v) => v * rng.range(0.75, 1.2) * (0.7 + 0.3 * (h * 0.5 + 0.5)));
-        b.quad(at(-1, 0), at(0, -0.8), at(1, 0), at(0, 0.8), c, K.leaf);
+        // a pointed leaf, darker where it joins the stem
+        const dk = c.map((v) => v * 0.55);
+        const lt = c.map((v) => v * 1.15);
+        if (bloom) b.quad(at(-0.8, 0), at(0, -0.8), at(0.8, 0), at(0, 0.8), c, K.leaf);
+        else b.quad(at(-0.5, -0.1), at(0, -0.9), at(0.5, -0.1), at(0, 1.1), c, K.leaf, 0, [c, dk, c, lt]);
       }
     };
     const pot = (x, y, z, r, plant = true, fine = 1) => {
