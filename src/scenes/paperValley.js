@@ -456,7 +456,7 @@ const PAPER_FS = UNTONE_GLSL + /* glsl */ `
       lod = lodOf(r * 0.8);
       for (int i = 0; i < 5 && !deep; i++) shade += 0.2 * clamp((standing(q + SPOT[i] * r * units, lod) - z) / gap, 0.0, 1.0);
       shade = smoothstep(0.02, 0.98, shade);
-      shade *= 0.9 - 0.42 * smoothstep(1.5, 11.0, gap); // the lamp is wide: far shadows thin out
+      shade *= 0.9 - 0.72 * smoothstep(1.8, 8.5, gap); // the lamp is wide: far shadows thin out
     }
     // --- a sheet close in front also shuts out the light of the room
     float near = 0.0;
@@ -903,10 +903,12 @@ export default {
       const c = createKit(core);
       const w = wide * lerp(1, 0.66, narrow);
       const hang = 26 - y;
-      c.at(0, -hang, 0, 0, 0, 1, rng).cut(cloudShape(rng, w), 0, 0.12, mixed(colour(P.cloud), colour(P.sky[3]), 0.16));
+      c.at(0, -hang, 0, 0, 0, 1, rng).cut(cloudShape(rng, w), 0, 0.12, mixed(colour(P.cloud), colour(P.sky[4]), 0.24));
       c.at(w * 0.06, -hang - 0.02 * w, 0, 0, 0, 1, rng).cut(cloudShape(rng, w * 0.7), 0.4, 0.12, colour(P.cloud));
       for (const q of [-0.28, 0.3]) c.at(0, 0, 0).cut([[q * w - 0.014, -hang + 0.1 * w], [q * w + 0.014, -hang + 0.1 * w], [q * w + 0.014, 8], [q * w - 0.014, 8]], 0.06, 0, colour(P.trunk), { kind: THREAD });
       const mesh = add(c.geometry());
+      // so far in front of the sky, a shadow would be a smudge with no cloud near it
+      mesh.userData.caster.visible = false;
       const seen = (24 - z) * 0.79 * lerp(1, 0.3, narrow);
       mesh.position.set(u * side * seen, 26, z);
       clouds.push({ mesh, a: rng.range(0, 6), s: rng.range(0.24, 0.36), x: mesh.position.x });

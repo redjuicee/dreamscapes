@@ -11,27 +11,27 @@ const MOODS = [
   {
     // black ink, red sun
     paper: '#f6edda', ink: '#17130f', wash: '#8a7a63', accent: '#c8321d',
-    washAmount: 0.25, body: 1, sky: 0.0, sun: 'red', leaf: 0, bloom: 0.9,
+    washAmount: 0.25, body: 1, sky: 0.0, sun: 'red', leaf: 0,
   },
   {
     // ink with pale mineral blue and green
     paper: '#f5eedc', ink: '#1b1c1c', wash: '#4f9c8d', wash2: '#3f7fa6', accent: '#c23a22',
-    washAmount: 1.9, body: 0.8, sky: 0.015, sun: 'pale', leaf: 0, bloom: 0.8, sail: 1,
+    washAmount: 1.9, body: 0.8, sky: 0.015, sun: 'pale', leaf: 0, sail: 1,
   },
   {
     // white ink on indigo, with a moon and one lantern
     paper: '#16264a', ink: '#eef0ea', wash: '#7fa6d6', accent: '#ff8a4a',
-    washAmount: 0.5, body: 0.62, sky: 0.0, sun: 'moon', leaf: 0, bloom: 0.55, night: 1,
+    washAmount: 0.5, body: 0.62, sky: 0.0, sun: 'moon', leaf: 0, night: 1,
   },
   {
     // autumn: ochre slopes and red leaves
     paper: '#f7ecd6', ink: '#1d1712', wash: '#c98a3a', accent: '#bf3a1c',
-    washAmount: 1.9, body: 0.85, sky: 0.02, sun: 'pale', leaf: 1, bloom: 0.8,
+    washAmount: 1.9, body: 0.85, sky: 0.02, sun: 'pale', leaf: 1,
   },
   {
     // snow: the sky is the wash and the peaks are bare paper
     paper: '#f3efe6', ink: '#1a1c20', wash: '#4f6f92', accent: '#c0301f',
-    washAmount: 0.6, body: 0.2, sky: 0.55, sun: 'none', leaf: 0, bloom: 0.5, snow: 1, sail: 1,
+    washAmount: 0.6, body: 0.2, sky: 0.55, sun: 'none', leaf: 0, snow: 1, sail: 1,
   },
 ];
 
@@ -459,25 +459,62 @@ function paintNearBank(b, rng, noise, M) {
   }
 }
 
-// Reeds at the water's edge, 512 square.
+// Reeds standing in shallow water, 512 square: the waterline is a wide soft oval, and below it
+// everything comes back once more, broken and pale.
+const WATERLINE = 128;
 function paintReeds(b, rng, M) {
-  for (let i = 0; i < 32; i++) {
-    const x = 256 + rng.range(-1, 1) * rng.range(20, 170);
-    const l = rng.range(120, 400) * (1.1 - Math.abs(x - 256) / 260);
-    const lean = rng.range(-0.3, 0.6);
-    const foot = rng.range(14, 60);
-    const pts = [];
-    for (let j = 0; j <= 9; j++) pts.push([x + lean * l * Math.pow(j / 9, 2.1), foot + l * (j / 9) * (1 - 0.18 * lean * (j / 9))]);
-    b.stroke(pts, rng.range(4, 9), { d: rng.range(0.5, 1.3), dry: rng.range(0.15, 0.5), head: 0.06, tail: 0.95 });
-    if (rng.next() < 0.35) {
-      const [hx, hy] = pts[9];
-      for (let j = 0; j < 7; j++) b.dab(hx - j * 3 * lean + rng.range(-4, 7), hy - j * 7 + 14, 9, 3.4, 1.1 + rng.range(-0.4, 0.4), { d: 0.75, dry: 0.4, pig: M.leaf ? [0.3, 0.8, 0.3] : [1, 0.3, 0] });
+  const plume = M.leaf ? [0.3, 0.8, 0.3] : [1, 0.3, 0];
+  // the mud they stand in: a wet wash laid flat, darker at its heart
+  b.dab(256, WATERLINE - 4, 205, 24, 0, { d: 0.34, dry: 0, pig: [0.8, 0.8, 0] });
+  b.dab(262, WATERLINE - 2, 135, 15, 0, { d: 0.5, dry: 0.2, pig: [1, 0.6, 0] });
+  // stems fan out of three tufts; back ones paler and higher up the sheet
+  const tufts = [[170, 11, 0.62], [338, 9, 0.7], [252, 21, 1]];
+  for (const [cx, count, tall] of tufts) {
+    for (let i = 0; i < count; i++) {
+      const u = ((i + rng.next()) / count) * 2 - 1;
+      const x = cx + u * 46 * tall + rng.range(-6, 6);
+      const foot = WATERLINE + rng.range(-9, 9);
+      const l = tall * rng.range(190, 355) * (1 - 0.35 * u * u);
+      const lean = 0.42 * u + rng.range(-0.08, 0.2);
+      const d = rng.range(0.55, 1.35);
+      const at = (k) => [x + lean * l * Math.pow(k, 1.9), foot + l * k * (1 - 0.2 * Math.abs(lean) * k)];
+      const pts = [];
+      for (let j = 0; j <= 9; j++) pts.push(at(j / 9));
+      b.stroke(pts, rng.range(5, 9), { d, dry: rng.range(0.1, 0.4), head: 0.05, tail: 0.95 });
+      // a long leaf or two, pressed down in the middle, whose tip bows over
+      for (let j = rng.next() < 0.75 ? 0 : 1; j < 2; j++) {
+        const from = rng.range(0.08, 0.5);
+        const s = rng.next() < 0.5 + 0.4 * u ? 1 : -1;
+        const r = l * rng.range(0.28, 0.46);
+        const [x0, y0] = at(from);
+        const droop = rng.range(0.5, 1.15);
+        const blade = [];
+        for (let q = 0; q <= 8; q++) {
+          const k = q / 8;
+          blade.push([x0 + s * r * (0.2 * k + 0.75 * k * k), y0 + r * (1.15 * k - droop * k * k * k)]);
+        }
+        b.stroke(blade, rng.range(8, 14), { d: d * rng.range(0.6, 1), dry: rng.range(0.2, 0.5), head: 0.45, tail: 0.75, pig: [1, 0.25, 0] });
+      }
+      if (l > 200 && rng.next() < 0.6) {
+        // seed heads, all blown the same way
+        const [hx, hy] = pts[9];
+        for (let j = 0; j < 9; j++) b.dab(hx + 3 + j * 1.6 + rng.range(-3, 4), hy + 8 - j * 7, 10 - j * 0.4, 3.2, -1.0 + rng.range(-0.35, 0.35), { d: 0.8, dry: 0.35, pig: plume });
+      }
+      // its broken reflection
+      const back = [];
+      const deep = Math.min(l * 0.36, foot - 10);
+      for (let j = 0; j <= 9; j++) back.push([x - lean * 14 + lean * l * 0.25 * Math.pow(j / 9, 1.6) + 3.5 * Math.sin(j * 2.1 + i), foot - 3 - (deep * j) / 9]);
+      b.stroke(back, rng.range(5, 9), { d: 0.36 * d, dry: rng.range(0.55, 0.75), head: 0.1, tail: 1 });
     }
   }
-  for (let i = 0; i < 14; i++) {
-    const x = rng.range(70, 330);
-    const y = rng.range(16, 62);
-    b.stroke([[x, y], [x + 40, y + 3], [x + rng.range(70, 150), y]], rng.range(4, 11), { d: rng.range(0.3, 0.8), dry: rng.range(0.4, 0.7) });
+  // rings and flat strokes of water round the feet
+  for (let i = 0; i < 15; i++) {
+    const y = WATERLINE - 4 - 100 * Math.pow(rng.next(), 1.6);
+    const w = rng.range(50, 150);
+    const x = 256 + rng.range(-1, 1) * (190 - w * 0.6);
+    const pts = [];
+    for (let j = 0; j <= 8; j++) pts.push([x - w + (2 * w * j) / 8, y + 3 * Math.sin(j * 1.2 + i) + 5 * Math.pow((j / 8) * 2 - 1, 2)]);
+    b.stroke(pts, rng.range(4, 9), { d: rng.range(0.3, 0.75), dry: rng.range(0.4, 0.7), head: 0.3, tail: 0.5 });
   }
 }
 
@@ -923,27 +960,6 @@ const FALL_FS = /* glsl */ `
     gl_FragColor = vec4(ink * a, 0.0, 0.0, a);
   }`;
 
-// A drop of ink let into the mist: it opens in lobes, its rim darker than its heart, then thins away.
-const BLOT_FS = /* glsl */ `
-  uniform float uSeed;
-  uniform float uAge;   // 0..1
-  uniform float uAmount;
-  void main() {
-    float grow = 1.0 - exp(-uAge * 4.0);
-    vec2 p = vP;
-    vec2 w = vec2(dsFbm(p * 1.9 + uSeed), dsFbm(p * 1.9 + uSeed + 31.0)) - 0.47;
-    p += w * (0.3 + 1.3 * grow);
-    // threads of ink curl off ahead of the cloud
-    float n = dsFbm(p * 4.5 + w * 5.0 + uSeed + uTime * 0.012);
-    float thread = 1.0 - abs(2.0 * n - 0.94);
-    float r = length(p) / (0.07 + 0.62 * grow) + (n - 0.47) * 1.1 * grow;
-    float cloud = 1.0 - smoothstep(0.1, 1.0, r);
-    float d = cloud * (0.3 + 1.1 * pow(max(thread, 0.0), 5.0)) + 0.8 * exp(-r * r * 7.0) * (1.0 - grow);
-    d *= smoothstep(0.0, 0.05, uAge) * pow(max(1.0 - uAge, 0.0), 1.3) * mix(1.7, 0.62, grow);
-    d *= 1.0 - smoothstep(0.7, 1.0, length(vP));
-    gl_FragColor = vec4(vec3(d, d * 0.35, 0.0) * uAmount, 0.0);
-  }`;
-
 // Lantern light soaking into the paper round it.
 const GLOW_FS = /* glsl */ `
   void main() {
@@ -1233,8 +1249,8 @@ export default {
     }
     const front = [
       { tile: 'bank', x: X(gate ? -13 : -15.5), y: gate ? -3.3 : -2.4, z: -27, size: gate ? 14 : 17.5, flip: side < 0, dens: 1.1, sway: 0.05 },
-      { tile: 'reeds', x: X(17), y: -1.0, z: -25, size: 6.4, flip: side > 0, dens: 1.0, sway: 0.14 },
-      { tile: 'reeds', x: X(21), y: -1.2, z: -23, size: 7.6, flip: side < 0, dens: 1.15, sway: 0.16 },
+      { tile: 'reeds', x: X(17), y: -1.9, z: -25, size: 7.0, flip: side > 0, dens: 1.0, sway: 0.14 },
+      { tile: 'reeds', x: X(21.5), y: -2.4, z: -23, size: 8.6, flip: side < 0, dens: 1.15, sway: 0.16 },
     ];
 
     const add = (mesh) => (ink.add(mesh), mesh);
@@ -1301,23 +1317,6 @@ export default {
       addUpdater(flakes.update);
     }
 
-    // the odd drop of ink let go in the mist
-    const blots = [0, 1].map((i) => {
-      const u = { uTime, uSeed: { value: 0 }, uAge: { value: 0 }, uAmount: { value: M.bloom * 0.8 } };
-      const m = add(patch('InkBlot', u, BLOT_FS, 8));
-      const spots = [...Array(7)].map(() => [rng.range(-46, 24), rng.range(10, 30), rng.range(12, 21), rng.range(0, 60)]);
-      const update = (t) => {
-        const period = 34;
-        const k = t / period + i * 0.5 + 0.12;
-        const [x, y, r, seed] = spots[Math.floor(k) % spots.length];
-        u.uAge.value = k % 1;
-        u.uSeed.value = seed;
-        m.position.set(X(x), y, -120);
-        m.scale.setScalar(r);
-      };
-      return update;
-    });
-
     const sheet = createSheet(renderer, ink, createPaper(rng), M);
     scene.add(sheet.mesh);
     // the scene is thrown away object by object: hand it the things it cannot see
@@ -1343,7 +1342,6 @@ export default {
       const s = (t * 1.5 + 74) % 230;
       cranes.position.set(side * (-95 + s) * (0.6 + 0.4 * squeeze), 38 + 9 * Math.sin(s * 0.02) + 6 * narrow, -115);
       cranes.scale.set(side * 5.2, 5.2, 5.2);
-      for (const f of blots) f(t);
     });
 
     return {
