@@ -24,6 +24,8 @@ Pick a scenery and watch it come alive. Every scene is drawn live in your browse
 | | **Autumn Valley** | A still river winding through maples, birches and spruces at the height of autumn, with morning mist and falling leaves |
 | | **Bamboo Grove** | A path through tall bamboo on a hazy morning, with shafts of sunlight in the mist |
 | | **Wildflower Meadow** | Poppies, daisies and butterflies in a summer meadow below snowy peaks |
+| | **Slot Canyon** | A shaft of noon sun falling through dusty air between swirling sandstone walls |
+| | **Acacia Plains** | Elephants crossing golden grassland under flat-topped acacias, with a snowy volcano on the horizon |
 | | **Waterfall Gorge** | A jungle waterfall dropping into a jade pool, with a rainbow in the spray |
 | | **Lantern River** | Hundreds of paper lanterns rising over an old river town, with more afloat on the water |
 | | **Lighthouse Point** | A lighthouse on a sea cliff, its twin beams wheeling through the mist over a restless swell |
@@ -31,6 +33,8 @@ Pick a scenery and watch it come alive. Every scene is drawn live in your browse
 | | **Glowing Tide** | A beach after dark where the waves light up blue as they break, with a tent and a driftwood fire up the sand |
 | | **Event Horizon** | A black hole wrapped in a burning disc of gas, bending its light and the stars behind it |
 | | **Orbit Dawn** | Sunrise on the edge of a sleeping planet, with city lights, storms and an aurora below |
+| | **Totality** | A total eclipse above a sea of clouds, with the corona streaming round the moon and a sunset on every horizon |
+| | **Galaxy Rise** | A spiral galaxy climbing over a world of stone arches and mirror-still water, with one traveller and a lantern |
 | | **World Tree** | A tree as tall as a mountain, glowing over a still lake with water lilies and lantern boats |
 | | **Harbour Lights** | A city across the water after dark, its lit windows, bridge and boats stretched into long shimmering streaks |
 | | **Neon Alley** | A narrow lane on a wet night, with neon signs, noodle counters and umbrellas doubled in the puddles |

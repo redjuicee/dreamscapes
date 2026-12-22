@@ -18,6 +18,8 @@ import crystalSpires from './crystalSpires.js';
 import autumnValley from './autumnValley.js';
 import bambooGrove from './bambooGrove.js';
 import wildflowerMeadow from './wildflowerMeadow.js';
+import slotCanyon from './slotCanyon.js';
+import acaciaPlains from './acaciaPlains.js';
 import waterfallGorge from './waterfallGorge.js';
 import lanternRiver from './lanternRiver.js';
 import lighthouse from './lighthouse.js';
@@ -57,6 +59,8 @@ export const SCENES = [
   autumnValley,
   bambooGrove,
   wildflowerMeadow,
+  slotCanyon,
+  acaciaPlains,
   waterfallGorge,
   lanternRiver,
   lighthouse,
