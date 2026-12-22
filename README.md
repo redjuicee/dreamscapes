@@ -25,6 +25,9 @@ Pick a scenery and watch it come alive. Every scene is drawn live in your browse
 | | **Bamboo Grove** | A path through tall bamboo on a hazy morning, with shafts of sunlight in the mist |
 | | **Harbour Lights** | A city across the water after dark, its lit windows, bridge and boats stretched into long shimmering streaks |
 | | **Storm Front** | A shelf cloud rolling over golden grassland, with low sun under the storm, rain curtains and lightning |
+| | **Jellyfish Bloom** | Glowing jellyfish pulsing through the deep, trailing beaded tentacles under slow beams of light |
+| | **Balloon Morning** | Dozens of hot-air balloons lifting off at sunrise over a valley of rock chimneys, with a snowy volcano behind |
+| | **Winter Village** | A snowed-in mountain village after dark, with warm windows, a lit tree in the square, chimney smoke and slow snow |
 
 Each scene has endless variations. Press **R** (or *New variation*) to roll a new one; the address bar keeps the scene and its seed (`#aurora-lake/1234`), so you can share a favourite.
 

@@ -19,6 +19,9 @@ import autumnValley from './autumnValley.js';
 import bambooGrove from './bambooGrove.js';
 import harbourLights from './harbourLights.js';
 import stormFront from './stormFront.js';
+import jellyfishBloom from './jellyfishBloom.js';
+import balloonMorning from './balloonMorning.js';
+import winterVillage from './winterVillage.js';
 
 export const SCENES = [
   goldenSea,
@@ -42,4 +45,7 @@ export const SCENES = [
   bambooGrove,
   harbourLights,
   stormFront,
+  jellyfishBloom,
+  balloonMorning,
+  winterVillage,
 ];
