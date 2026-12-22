@@ -1096,8 +1096,8 @@ export default {
       renderer.getDrawingBufferSize(size);
       const ground = new Reflector(new THREE.PlaneGeometry(1600, 1600), {
         shader: groundShader(atmo, shared, P, true),
-        textureWidth: Math.max(256, Math.floor(size.x * 0.5)),
-        textureHeight: Math.max(256, Math.floor(size.y * 0.5)),
+        textureWidth: Math.floor(size.x * Math.max(0.4, 420 / Math.max(size.x, size.y, 1))),
+        textureHeight: Math.floor(size.y * Math.max(0.4, 420 / Math.max(size.x, size.y, 1))),
         clipBias: 0.003,
       });
       const g = groundShader(atmo, shared, P, true);
