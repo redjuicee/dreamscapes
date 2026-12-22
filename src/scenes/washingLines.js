@@ -275,7 +275,7 @@ const CLOTH_VERT = /* glsl */ `
 function clothMaterial(atmo, shared, wind) {
   return new THREE.ShaderMaterial({
     name: 'Laundry',
-    defines: { TAPS: 6 },
+    defines: { TAPS: 4 },
     uniforms: { ...atmo.uniforms, ...shared, uWind: wind.uWind, uWindDir: wind.uWindDir },
     vertexShader:
       CLOTH_VERT +
@@ -435,7 +435,7 @@ function cloudDeck(atmo, dark, pale) {
       float lumps(vec2 p) {
         float v = 0.0;
         float a = 0.55;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 3; i++) {
           float n = dsNoise(p);
           v += a * (1.0 - abs(n * 2.0 - 1.0));
           p = mat2(1.7, 1.1, -1.1, 1.7) * p + 3.1;
@@ -452,7 +452,7 @@ function cloudDeck(atmo, dark, pale) {
         float cover = smoothstep(0.42, 0.78, d);
         // lit from above: a step towards the light reads the cloud's top, its belly stays dark
         vec2 toSun = normalize(uSunDir.xz + vec2(1e-4)) * 0.06;
-        float d2 = lumps(uv * 1.8 + toSun) * 0.75 + dsFbm(uv * 0.55 + 7.0 + toSun * 0.3) * 0.6;
+        float d2 = lumps(uv * 1.8 + toSun) * 0.75 + big * 0.6;
         float lit = clamp(0.5 + (d2 - d) * 4.0 + (d - 0.6) * 0.8, 0.0, 1.0);
         vec3 col = mix(uDark, uPale, lit);
         col = mix(col, uPale * 1.1, (1.0 - cover) * 0.6);
@@ -854,7 +854,7 @@ export default {
       let floors = 2 + Math.floor(rng.next() * (detail > 1 ? 2.4 : 3)) + (rng.next() < 0.12 && far > 40 ? 1 : 0);
       if (far < 60) {
         // near us the roofs step down the hill like terraces, each a little below the one behind
-        const want = ROOF - 1.6 - 0.34 * (far - 10) + rng.range(-1.8, 1.8);
+        const want = ROOF - 2.9 - 0.34 * (far - 10) + rng.range(-1.3, 1.3);
         floors = clamp(Math.round((want - groundAt(z1) - 0.5) / 3.05), 2, 6);
       }
       let top = groundAt(z1) + floors * 3.05 + rng.range(0.2, 0.9);
@@ -1166,12 +1166,13 @@ export default {
       Object.assign(sunCam, { left: box.min.x - 2, right: box.max.x + 2, bottom: box.min.y - 2, top: box.max.y + 2, near: 1, far: 1400 });
       sunCam.updateProjectionMatrix();
     }
-    const cres = light ? 1024 : 2048;
+    const cres = light ? 768 : 1024;
     const cdepth = new THREE.DepthTexture(cres, cres, THREE.UnsignedIntType);
     const cmap = new THREE.WebGLRenderTarget(cres, cres, { depthTexture: cdepth, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
-    const clothCam = new THREE.OrthographicCamera(-26, 26, 26, -26, 1, 200);
+    const clothCam = new THREE.OrthographicCamera(-17, 17, 17, -17, 1, 200);
     {
-      const c = new THREE.Vector3(0, ROOF, -14);
+      // the washing near us: our own lines and the nearest roofs'
+      const c = new THREE.Vector3(camX - S * 2, ROOF - 2, -17);
       clothCam.position.copy(c).addScaledVector(sunDir, 100);
       clothCam.lookAt(c);
       clothCam.updateMatrixWorld();
@@ -1302,7 +1303,7 @@ export default {
         pos.set(camX + sway * (1 - 0.6 * narrow), ROOF + 1.62 + Math.sin(t * 0.37) * 0.01, camZ - 0.2 * narrow + Math.sin(t * 0.016) * 0.2);
         const az = -S * (8 + 4 * narrow) + Math.sin(t * 0.013) * 4;
         const a = (az * Math.PI) / 180;
-        target.set(pos.x + Math.sin(a) * 100, pos.y - 14.5 + 4.5 * narrow + Math.sin(t * 0.017) * 2, pos.z - Math.cos(a) * 100);
+        target.set(pos.x + Math.sin(a) * 100, pos.y - 13.2 + 4.5 * narrow + Math.sin(t * 0.017) * 1.6, pos.z - Math.cos(a) * 100);
       },
     };
   },
