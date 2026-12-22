@@ -141,17 +141,23 @@ const FLOCK_GLSL = /* glsl */ `
   uniform vec2 uTilt;               // cosine and sine of the disc's lean towards the viewer
   uniform vec4 uPinch;              // where along the flock, how far the halves part, how tight the waist, lift
 
-  // a: x = angle, y = radius, z = height in the sheet, w = seed
-  vec3 fold(vec4 a, float t) {
+  // a: x = angle, y = radius, z = height in the sheet, w = seed; v = the way the bird is going
+  vec3 fold(vec4 a, float t, out vec3 v) {
     // birds stream round the disc while its shape stays put
-    float ang = a.x + t * (0.085 + 0.05 * (1.0 - a.y));
+    float rate = 0.105 + 0.06 * (1.0 - a.y);
+    float ang = a.x + t * rate;
     float ca = cos(ang), sa = sin(ang);
-    vec3 p = vec3(ca * a.y, a.z, sa * a.y);
-    p.y += 0.42 * sin(ang * 2.0 + t * 0.11) * a.y * a.y + 0.22 * sin(ang * 3.0 - t * 0.17 + 1.0) * a.y;
+    float r1 = ang * 2.0 + t * 0.11, r2 = ang * 3.0 - t * 0.17 + 1.0;
+    vec3 p = vec3(ca * a.y, a.z + 0.42 * sin(r1) * a.y * a.y + 0.22 * sin(r2) * a.y, sa * a.y);
+    v = vec3(-sa * a.y * rate, 0.42 * cos(r1) * a.y * a.y * (2.0 * rate + 0.11) + 0.22 * cos(r2) * a.y * (3.0 * rate - 0.17), ca * a.y * rate);
     p *= uSpan;
+    v *= uSpan;
     p.yz = vec2(p.y * uTilt.x - p.z * uTilt.y, p.y * uTilt.y + p.z * uTilt.x);
+    v.yz = vec2(v.y * uTilt.x - v.z * uTilt.y, v.y * uTilt.y + v.z * uTilt.x);
     for (int i = 0; i < ${WAVES}; i++) {
-      p += uWaveD[i].xyz * sin(dot(uWaveK[i].xyz, p) + uWaveK[i].w * t + uWaveD[i].w);
+      float ph = dot(uWaveK[i].xyz, p) + uWaveK[i].w * t + uWaveD[i].w;
+      v += uWaveD[i].xyz * cos(ph) * (dot(uWaveK[i].xyz, v) + uWaveK[i].w);
+      p += uWaveD[i].xyz * sin(ph);
     }
     // now and then a waist forms, stretches to a veil and heals
     float dx = (p.x - uPinch.x) / 17.0;
@@ -168,11 +174,15 @@ const FLOCK_GLSL = /* glsl */ `
 function createFlock(atmo, P, rng, camera, { count, span, near = false, folds = 1 }) {
   // nose along +z, wings along x; aWing = how far out along the wing (it flaps by that much)
   const verts = [
-    [0, 0, 0.5], [-0.11, 0.02, 0.08], [0.11, 0.02, 0.08], [0, 0, -0.52], // body and tail
-    [-0.08, 0.02, 0.25], [-0.08, 0.02, -0.16], [-1, 0, -0.16], [0.08, 0.02, 0.25], [0.08, 0.02, -0.16], [1, 0, -0.16],
-    [-0.52, 0, 0.14], [0.52, 0, 0.14], // wrists, only drawn on birds close enough to show them
+    [0, 0, 0.5], [-0.1, 0.02, 0.22], [0.1, 0.02, 0.22], [0, 0, -0.52], // bill, shoulders, tail
+    [0, 0.02, -0.2], [-1, 0, -0.18], [1, 0, -0.18], // where the wings end on the back, wing tips
   ];
-  const index = near ? [0, 1, 2, 1, 3, 2, 4, 10, 5, 10, 6, 5, 7, 8, 11, 11, 8, 9] : [0, 1, 2, 1, 3, 2, 4, 6, 5, 7, 8, 9];
+  const index = [0, 1, 2, 1, 3, 2, 1, 5, 4, 2, 4, 6];
+  if (near) {
+    // birds close enough to show it get a bend at the wrist
+    verts.push([-0.5, 0, 0.18], [0.5, 0, 0.18]);
+    index.splice(6, 6, 1, 7, 4, 7, 5, 4, 2, 4, 8, 8, 4, 6);
+  }
   const geometry = new THREE.InstancedBufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(verts.flat(), 3));
   geometry.setIndex(index);
@@ -204,7 +214,7 @@ function createFlock(atmo, P, rng, camera, { count, span, near = false, folds = 
     d.set(-k.y, k.x, 0).addScaledVector(new THREE.Vector3(0, 0, 1), rng.range(-0.4, 0.4));
     d.addScaledVector(k, -d.dot(k)).normalize();
     const f = (Math.PI * 2) / lengths[i];
-    K.push(new THREE.Vector4(k.x * f, k.y * f, k.z * f, rng.sign() * lerp(0.11, 0.62, i / (WAVES - 1)) * rng.range(0.85, 1.15)));
+    K.push(new THREE.Vector4(k.x * f, k.y * f, k.z * f, rng.sign() * lerp(0.13, 0.74, i / (WAVES - 1)) * rng.range(0.85, 1.15)));
     const s = Math.min(span.x / 62, 1) * folds;
     D.push(new THREE.Vector4(d.x * pushes[i] * s, d.y * pushes[i] * folds, d.z * pushes[i] * folds, rng.range(0, 6.28)));
   }
@@ -220,7 +230,7 @@ function createFlock(atmo, P, rng, camera, { count, span, near = false, folds = 
     uTilt: { value: new THREE.Vector2(1, 0) },
     uFloor: { value: 9 },
     uInk: { value: new THREE.Color(P.ink) },
-    uSize: { value: 0.44 },
+    uSize: { value: 0.48 },
     uPx: { value: 600 },
   };
   const material = new THREE.ShaderMaterial({
@@ -237,9 +247,9 @@ function createFlock(atmo, P, rng, camera, { count, span, near = false, folds = 
       varying vec3 vViewPos;
       void main() {
         float seed = aPlace.w;
-        vec3 here = fold(aPlace, uTime);
-        vec3 next = fold(aPlace, uTime + 0.18);
-        vec3 f = (next - here) / 0.18 + uCentreVel;
+        vec3 f;
+        vec3 here = fold(aPlace, uTime, f);
+        f += uCentreVel;
         f = f / max(length(f), 1e-3) + vec3(1e-3, 0.0, 0.0);
         f = normalize(f);
 
@@ -295,11 +305,11 @@ function createFlock(atmo, P, rng, camera, { count, span, near = false, folds = 
   const mesh = new THREE.Mesh(geometry, material);
   mesh.frustumCulled = false;
   mesh.renderOrder = 1010;
-  // the water needs only a third of the birds, drawn a little larger, to show the same cloud
+  // the water needs only half of the birds, drawn a little larger, to show the same cloud
   mesh.onBeforeRender = (renderer, scene, viewer) => {
     const mirror = viewer !== camera;
-    geometry.instanceCount = mirror ? Math.floor(count * 0.34) : count;
-    uniforms.uSize.value = mirror ? 0.70 : 0.44;
+    geometry.instanceCount = mirror ? Math.floor(count * 0.5) : count;
+    uniforms.uSize.value = mirror ? 0.64 : 0.48;
     material.uniformsNeedUpdate = true;
   };
   return { mesh, uniforms };
@@ -818,13 +828,13 @@ export default {
   title: 'Murmuration',
   subtitle: 'Starlings folding into one living cloud over a winter marsh',
   swatch: ['#f1e7bf', '#6f879e'],
-  seed: 1,
+  seed: 2,
 
   build({ scene, atmo, rng, renderer, camera, addUpdater }) {
     const P = rng.pick(PALETTES);
     const flip = rng.sign();
-    const sunDir = sunDirection(rng.range(...P.az) * flip, rng.range(...P.el));
-    const narrow = clamp((1.15 - camera.aspect) / 0.6, 0, 1);
+    const narrow = clamp((1.15 - camera.aspect) / 0.6, 0, 1); // 1 on a phone held upright
+    const sunDir = sunDirection(rng.range(...P.az) * flip * lerp(1, 0.6, narrow), rng.range(...P.el));
 
     atmo.set({
       zenith: P.zenith, horizon: P.low, ground: P.land, skyCurve: 0.5,
@@ -853,7 +863,7 @@ export default {
       const q = perch[Math.floor(rng.next() * perch.length)];
       buildCormorant(B, q[0], q[1] + 0.02, q[2], rng.range(-0.5, 0.5));
     }
-    const mill = [flip * lerp(53, 24, narrow), -150];
+    const mill = [flip * lerp(53, 18, narrow), -150];
     buildWindpump(B, rng, P, mill[0], mill[1], -flip * 0.45);
     const solids = new THREE.Mesh(B.geometry(), solidMaterial(atmo, sun, sky));
     scene.add(solids);
@@ -866,7 +876,7 @@ export default {
       [s(9.5), -15, 4.2, 2.2, 1.0], [s(-15), -24, 5.5, 2.6, 1.0], [s(20), -30, 7, 3, 1.0],
     ];
     const spots = [];
-    const tufts = LITE ? 1000 : 1500;
+    const tufts = LITE ? 900 : 1200;
     const weight = beds.map(([, z, a, b]) => Math.sqrt(a * b) * (0.35 + 26 / (20 - z)));
     const total = weight.reduce((a, b) => a + b, 0);
     beds.forEach(([x, z, a, b, h], i) => {
@@ -884,7 +894,7 @@ export default {
     // a few tall ones right in front of you, framing the view from both sides
     const groups = [[], []];
     const half = Math.tan(24 * DEG) * camera.aspect;
-    for (let i = 0; i < 44; i++) {
+    for (let i = 0; i < lerp(44, 24, narrow); i++) {
       const d = rng.range(2.6, 6.2);
       const side = rng.next() < 0.62 ? -flip : flip;
       const edge = half * d;
@@ -898,7 +908,7 @@ export default {
 
     // ---- the flock
     const ph = [0, 1, 2, 3, 4, 5].map(() => rng.range(0, 6.28));
-    const span = new THREE.Vector3(lerp(60, 31, narrow), lerp(19, 21, narrow), lerp(36, 40, narrow));
+    const span = new THREE.Vector3(lerp(54, 31, narrow), lerp(19, 21, narrow), lerp(37, 40, narrow));
     const flock = createFlock(atmo, P, rng, camera, { count: LITE ? 32000 : 58000, span });
     scene.add(flock.mesh);
     // a late party, close enough to see each bird beat its wings, hurrying across to join the others
@@ -923,11 +933,11 @@ export default {
     const size = renderer.getDrawingBufferSize(new THREE.Vector2());
     const water = new Reflector(new THREE.PlaneGeometry(3200, 3200), {
       shader: MarshWater,
-      textureWidth: Math.max(256, Math.floor(size.x * 0.6)),
-      textureHeight: Math.max(256, Math.floor(size.y * 0.6)),
+      textureWidth: Math.max(256, Math.floor(size.x * 0.55)),
+      textureHeight: Math.max(256, Math.floor(size.y * 0.55)),
       color: 0x000000,
       clipBias: 0.001,
-      multisample: 4,
+      multisample: 2,
     });
     const wu = water.material.uniforms;
     for (const key in atmo.uniforms) wu[key] = atmo.uniforms[key];

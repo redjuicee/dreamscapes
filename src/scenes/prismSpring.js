@@ -858,7 +858,7 @@ export default {
   title: 'Prism Spring',
   subtitle: 'A vast hot spring ringed in every colour of heat',
   swatch: ['#f0900e', '#0a52b8'],
-  seed: 1,
+  seed: 2,
 
   build({ scene, atmo, rng, noise, renderer, camera, addUpdater }) {
     const P = rng.pick(PALETTES);
