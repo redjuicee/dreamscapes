@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { NOISE_GLSL, ATMO_GLSL } from '../atmosphere.js';
+import { NOISE_GLSL, ATMO_GLSL, FOG_LINE } from '../atmosphere.js';
 import { buildTerrain } from '../terrain.js';
 import { createParticles } from '../particles.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -174,7 +174,7 @@ function addLava(material, { map, texture, hot, warm, crack, crust }) {
         void main() {`,
       )
       .replace(
-        'gl_FragColor.rgb = atmoFog(gl_FragColor.rgb, vAtmoView);',
+        FOG_LINE,
         /* glsl */ `{
           vec2 p = vLavaW.xz;
           // metres per pixel here: fine detail fades to its average before it can shimmer

@@ -315,6 +315,10 @@ export function createAtmosphere() {
   return { uniforms, set };
 }
 
+// The line that hazes a surface. Scenes that add their own shading swap it out, so they import it
+// from here: a copy of the text would quietly stop matching when this one changes.
+export const FOG_LINE = 'gl_FragColor.rgb = atmoFog(max(gl_FragColor.rgb, 0.0), vAtmoView);';
+
 // Patch a built-in material so its fog uses the shared atmosphere.
 export function withAtmosphere(material, atmo) {
   material.fog = true;
@@ -325,7 +329,7 @@ export function withAtmosphere(material, atmo) {
       .replace('#include <fog_vertex>', '#include <fog_vertex>\nvAtmoView = mvPosition.xyz;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <fog_pars_fragment>', 'varying vec3 vAtmoView;\n' + NOISE_GLSL + ATMO_GLSL)
-      .replace('#include <fog_fragment>', 'gl_FragColor.rgb = atmoFog(max(gl_FragColor.rgb, 0.0), vAtmoView);');
+      .replace('#include <fog_fragment>', FOG_LINE);
   };
   material.customProgramCacheKey = () => 'dreamscapes-atmosphere';
   return material;
