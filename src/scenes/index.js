@@ -21,6 +21,8 @@ import wildflowerMeadow from './wildflowerMeadow.js';
 import waterfallGorge from './waterfallGorge.js';
 import lanternRiver from './lanternRiver.js';
 import lighthouse from './lighthouse.js';
+import iceCave from './iceCave.js';
+import glowingTide from './glowingTide.js';
 import eventHorizon from './eventHorizon.js';
 import orbitDawn from './orbitDawn.js';
 import worldTree from './worldTree.js';
@@ -54,6 +56,8 @@ export const SCENES = [
   waterfallGorge,
   lanternRiver,
   lighthouse,
+  iceCave,
+  glowingTide,
   eventHorizon,
   orbitDawn,
   worldTree,
