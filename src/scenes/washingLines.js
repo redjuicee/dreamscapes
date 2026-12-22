@@ -651,13 +651,15 @@ export default {
       b.at(x, y + 0.11 * sc, z, ry, Math.PI / 2 - 0.32, 0);
       b.lathe(0, 0, 0, [[0.001, -0.17 * sc], [0.035 * sc, -0.12 * sc], [0.075 * sc, -0.04 * sc], [0.088 * sc, 0.04 * sc], [0.072 * sc, 0.11 * sc], [0.001, 0.15 * sc]], 9, grey, K.paint);
       b.at(x, y, z, ry, 0, 0);
-      // folded wings with their two dark bars, the tail, the neck sheen, the head and beak
-      for (const sd of [-1, 1]) {
-        b.box(sd * 0.068 * sc, 0.135 * sc, -0.05 * sc, 0.02 * sc, 0.075 * sc, 0.2 * sc, grey.map((v) => v * 1.12), K.paint);
-        for (const zz of [-0.07, -0.11]) b.box(sd * 0.079 * sc, 0.135 * sc, zz * sc, 0.006 * sc, 0.06 * sc, 0.018 * sc, dark, K.paint);
-      }
-      b.box(0, 0.085 * sc, -0.21 * sc, 0.075 * sc, 0.018 * sc, 0.14 * sc, grey.map((v) => v * 0.8), K.paint);
-      b.box(0, 0.085 * sc, -0.275 * sc, 0.078 * sc, 0.02 * sc, 0.02 * sc, dark, K.paint);
+      // the tail, a fan of darker feathers with a black band, then the neck sheen, the head and beak
+      const tq = (y0, z0, y1, z1, w0, w1, c) => {
+        b.quad([-w0 * sc, y0 * sc, z0 * sc], [w0 * sc, y0 * sc, z0 * sc], [w1 * sc, y1 * sc, z1 * sc], [-w1 * sc, y1 * sc, z1 * sc], c, K.paint);
+        b.quad([w0 * sc, y0 * sc, z0 * sc], [-w0 * sc, y0 * sc, z0 * sc], [-w1 * sc, y1 * sc, z1 * sc], [w1 * sc, y1 * sc, z1 * sc], c, K.paint);
+      };
+      tq(0.1, -0.13, 0.07, -0.25, 0.03, 0.05, grey.map((v) => v * 0.78));
+      tq(0.07, -0.25, 0.064, -0.28, 0.05, 0.052, dark);
+      // the folded wings: a paler band over each side of the back
+      tq(0.196, 0.04, 0.15, -0.14, 0.06, 0.045, grey.map((v) => v * 1.12));
       b.lathe(0, 0.15 * sc, 0.08 * sc, [[0.05 * sc, 0], [0.042 * sc, 0.05 * sc], [0.034 * sc, 0.08 * sc]], 8, lin(rng.pick(['#5a7470', '#6a5a78', '#5a6a6a'])), K.metal);
       b.lathe(0, 0.22 * sc, 0.1 * sc, [[0.001, 0], [0.032 * sc, 0.012 * sc], [0.04 * sc, 0.04 * sc], [0.03 * sc, 0.07 * sc], [0.001, 0.078 * sc]], 8, grey.map((v) => v * 0.85), K.paint);
       b.box(0, 0.255 * sc, 0.15 * sc, 0.012 * sc, 0.012 * sc, 0.045 * sc, lin('#3a3434'), K.paint);
