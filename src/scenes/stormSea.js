@@ -49,7 +49,7 @@ const MOODS = {
     spray: 0.85,
     rain: 0,
     lights: 0.9,
-    hull: 0.7,
+    hull: 0.4,
     exposure: 0.85,
     bloom: [0.4, 0.5, 1.1],
     godRays: { strength: 0.35, threshold: 2.0, tint: '#ffb07a' },
@@ -91,8 +91,8 @@ const MOODS = {
     deep: '#041420',
     scatter: '#2a6a70',
     swell: 0.72,
-    foam: 0.45,
-    streaks: 0.15,
+    foam: 0.3,
+    streaks: 0.04,
     spray: 0.3,
     rain: 0,
     lights: 0.4,
@@ -775,6 +775,7 @@ export default {
         l: atmo.uniforms.uCloudLit.value.clone(),
         s: atmo.uniforms.uCloudShade.value.clone(),
       };
+      scene.userData.strikes = events.slice(0, 12).map((e) => +e.t.toFixed(2)); // handy when looking for one
       flashAt = (t) => {
         const total = events[events.length - 1].t;
         const tm = t % total;
