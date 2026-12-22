@@ -4,7 +4,7 @@ import { buildTerrain } from '../terrain.js';
 import { createParticles } from '../particles.js';
 import { withSway } from '../natureKit.js';
 import { ROCK_DETAIL, boulder, createFlutter, creepers, foliageMaterial, frondPlant, leafyShrub, leafyTree, plant, withSurface } from '../flora.js';
-import { clamp, fbm2, heading, lerp, lin, mix3, smoothstep, sunDirection } from '../util.js';
+import { clamp, fbm2, heading, lerp, lin, makeRng, mix3, smoothstep, sunDirection } from '../util.js';
 
 // A jungle gorge: a tall waterfall dropping into a jade pool between mossy cliffs, hung with
 // creepers and ferns, with a rainbow standing in the spray.
@@ -193,13 +193,14 @@ export default {
             float near = 1.0 - smoothstep(0.12, 0.5, fwR);
             float g1 = dsFbm3(rp * vec3(0.9, 0.55, 0.9));
             float g2 = dsNoise3(rp * vec3(3.4, 2.2, 3.4));
+            float tuft = smoothstep(0.32, 0.7, dsNoise3(rp * vec3(2.6, 1.9, 2.6) + 5.0)); // cushions with dark gaps between
             // moss breaks into clumps, bare rock into cracks and streaks of damp
             float green = clamp((diffuseColor.g - max(diffuseColor.r, diffuseColor.b)) * 14.0, 0.0, 1.0);
             float clump = dsNoise3(rp * 7.0);
             float crack = 1.0 - smoothstep(0.0, 0.045, abs(dsNoise3(rp * vec3(0.8, 0.5, 0.8) + 11.0) - 0.5));
             float streak = dsNoise(vec2((rp.x + rp.z) * 1.3, rp.y * 0.12));
             float k = 0.34 + 1.35 * g1;
-            k *= mix(1.0 - 0.45 * crack * near, 0.72 + 0.62 * mix(0.5, clump, near), green);
+            k *= mix(1.0 - 0.45 * crack * near, (0.5 + 0.62 * tuft) * (0.72 + 0.6 * mix(0.5, clump, near)), green);
             k *= mix(0.72 + 0.5 * streak, 1.0, green);
             diffuseColor.rgb *= k * (0.9 + 0.22 * (g2 - 0.5) * near);
           }`,
@@ -245,6 +246,7 @@ export default {
 
     // The pool: clear and jade in the shallows, white and churning where the falls land. It mirrors
     // the cliffs and the falls by working out where a reflected ray would meet the horseshoe.
+    const uStones = Array.from({ length: 11 }, () => new THREE.Vector4(0, -50, 0, 0.1));
     const water = new THREE.Mesh(
       new THREE.PlaneGeometry(150, 150, 1, 1),
       new THREE.ShaderMaterial({
@@ -252,6 +254,8 @@ export default {
         uniforms: {
           ...atmo.uniforms,
           uFall: { value: new THREE.Vector4(fallBase.x, fallBase.z, fallHalf, lip) },
+          uStones: { value: uStones },
+          uStoneC: { value: new THREE.Color(...mix3(lin(P.mossDark), lin(P.rock), 0.45).map((q, i) => q * (light.sun[i] * 0.22 + light.sky[i] * 0.6))) },
           uFwd: { value: new THREE.Vector2(fwd.x, fwd.z) },
           uSide: { value: new THREE.Vector2(side.x, side.z) },
           uPool: { value: new THREE.Vector3(pool.v, pool.ru, pool.rv) },
@@ -282,6 +286,8 @@ export default {
           uniform vec3 uDeepC;
           uniform vec3 uWallC;
           uniform vec3 uFoam;
+          uniform vec4 uStones[11]; // x, height of the middle, z, half width
+          uniform vec3 uStoneC;
           varying vec3 vWorld;
           varying vec3 vView;
           float swell(vec2 p, float r) {
@@ -318,6 +324,22 @@ export default {
             float fallM = (1.0 - smoothstep(uFall.z * 0.75, uFall.z * 1.25, abs(across))) * ahead * (1.0 - smoothstep(uFall.w - 1.0, uFall.w + 1.0, hit.y));
             wall = mix(wall, uFoam * (0.75 + 0.3 * dsNoise(vec2(across * 1.6, hit.y * 0.1 + uTime * 1.5))), fallM);
             vec3 refl = mix(wall, atmoBase(R), smoothstep(48.0, 60.0, hit.y + 6.0 * n1));
+            // the standing stones: mirrored, and dark where they go under
+            float under = 0.0;
+            for (int i = 0; i < 11; i++) {
+              vec3 oc = vec3(vWorld.x, 0.0, vWorld.z) - uStones[i].xyz;
+              float sz = uStones[i].w;
+              if (dot(oc, oc) > sz * sz * 36.0) continue;
+              oc.y *= 1.5; // they are squat
+              vec3 rs = vec3(R.x, R.y * 1.5, R.z);
+              float qa = dot(rs, rs);
+              float qb = dot(oc, rs);
+              float miss = (dot(oc, oc) - qb * qb / qa) / (sz * sz);
+              float on = (1.0 - smoothstep(0.75, 1.0, miss)) * step(qb, 0.0);
+              refl = mix(refl, uStoneC * (0.6 + 0.9 * dsNoise(vec2(p.x * 1.7 + R.x * 4.0, R.y * 9.0 + p.y))), on * 0.9);
+              float foot = length(oc.xz) / sz;
+              under = max(under, 1.0 - smoothstep(0.75, 1.25, foot + (dsNoise(p * 1.3) - 0.5) * 0.3));
+            }
             // the water's own colour: pale jade over the shelving edges, deep green in the middle
             float edge = length(vec2(dot(p, uSide) / uPool.y, (dot(p, uFwd) - uPool.x) / uPool.z));
             float depth = 1.0 - smoothstep(0.45, 1.02, edge + (dsNoise(p * 0.12) - 0.5) * 0.25);
@@ -326,6 +348,7 @@ export default {
             float bed = dsNoise(p * 1.4 + N.xz * 2.0) * 0.6 + dsNoise(p * 3.7 + N.xz * 3.0) * 0.4;
             body *= mix(1.0, 0.5 + 0.9 * bed, (1.0 - depth) * 0.8);
             // milky with bubbles below the falls
+            body *= 1.0 - 0.6 * under;
             body = mix(body, uFoam * vec3(0.5, 0.72, 0.68), 0.75 * exp(-r * r / 260.0));
             vec3 col = mix(body, refl, fres);
             col += uSunColor * pow(max(dot(R, uSunDir), 0.0), 300.0) * 1.5;
@@ -616,9 +639,69 @@ export default {
       }
     }
     const mossy = { rng, noise, light, stone: mix3(rock, [0.4, 0.4, 0.38], 0.35), stoneDark: mix3(rockDark, rock, 0.35), moss: mix3(moss, mossDark, 0.2), detail: 12 };
-    const rockMat = withSurface(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, { key: 'gorge-rock', code: ROCK_DETAIL });
-    scene.add(plant(boulder({ ...mossy, mossFrom: 0.28, squash: 0.72 }), rockMat, banks.rockA, groundAt, { rng, tilt: 0.12 }));
-    scene.add(plant(boulder({ ...mossy, mossFrom: 0.5, squash: 0.62 }), rockMat, banks.rockB, groundAt, { rng, tilt: 0.12 }));
+    // The baked colours only say roughly where the moss is; its ragged edge, its cushions and the
+    // cracked, lichened, wet-footed stone beneath are worked out per pixel.
+    const rockMat = withSurface(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, {
+      key: 'gorge-rock',
+      code: /* glsl */ `
+      {
+        vec3 rp = vWPos;
+        float fwR = max(length(fwidth(rp)), 1e-4);
+        float near = 1.0 - smoothstep(0.03, 0.16, fwR);
+        float close = 1.0 - smoothstep(0.008, 0.035, fwR);
+        float g1 = dsFbm3(rp * vec3(1.3, 2.2, 1.3));
+        float g2 = dsNoise3(rp * vec3(8.0, 11.0, 8.0));
+        float sum = dot(max(diffuseColor.rgb, 0.0), vec3(1.0)) + 1e-4;
+        float green = (diffuseColor.g * 2.0 - diffuseColor.r - diffuseColor.b) / sum;
+        green = smoothstep(0.16, 0.34, green + (g1 - 0.45) * 0.5 + (g2 - 0.5) * 0.1);
+        // stone: beds, pits and cracks, with pale rings of lichen
+        float beds = dsNoise(vec2(rp.y * 6.0 + g1 * 5.0, (rp.x + rp.z) * 0.4));
+        float crack = 1.0 - smoothstep(0.0, 0.035 + fwR, abs(dsNoise3(rp * vec3(1.5, 2.3, 1.5) + 7.0) - 0.5));
+        float lichen = smoothstep(0.66, 0.74, dsNoise3(rp * 3.1 + 40.0) + (g2 - 0.5) * 0.12);
+        vec3 grey = vec3(sum / 3.0) * vec3(1.06, 1.0, 0.92);
+        vec3 bare = grey * (0.42 + 0.7 * g1 + 0.4 * beds) * (1.0 + (g2 - 0.5) * 0.7 * near) * (1.0 - 0.6 * crack * near);
+        bare = mix(bare, grey * vec3(1.35, 1.42, 1.12), lichen * 0.55);
+        // moss: soft cushions with dark seams, tipped with new growth
+        float cush = dsNoise3(rp * vec3(4.2, 5.0, 4.2) + 3.0);
+        float pile = dsNoise3(rp * 26.0) * 0.6 + dsNoise3(rp * 61.0) * 0.4;
+        vec3 mossy = diffuseColor.rgb * (0.38 + 0.95 * smoothstep(0.18, 0.75, cush)) * (0.72 + 0.5 * g1);
+        mossy *= mix(1.0, 0.55 + 0.9 * pile, close * 0.8 + near * 0.2);
+        mossy *= mix(vec3(1.0), vec3(1.22, 1.12, 0.7), smoothstep(0.6, 0.85, cush));
+        diffuseColor.rgb = mix(bare, mossy, green);
+        // a dark wet band just above the water, with a pale tidemark over it
+        float wetline = 0.16 + 0.12 * dsNoise(rp.xz * 1.7);
+        diffuseColor.rgb *= mix(0.4, 1.0, smoothstep(wetline - 0.05, wetline + 0.07, rp.y));
+      }`,
+    });
+    const rockA = plant(boulder({ ...mossy, mossFrom: 0.28, squash: 0.72 }), rockMat, banks.rockA, groundAt, { rng, tilt: 0.12 });
+    const rockB = plant(boulder({ ...mossy, mossFrom: 0.5, squash: 0.62 }), rockMat, banks.rockB, groundAt, { rng, tilt: 0.12 });
+    scene.add(rockA, rockB);
+    // Ferns and seedlings have taken root on the big stones; the pool mirrors the nearest of them.
+    {
+      const own = makeRng(Math.floor(ox * 1000));
+      const m4 = new THREE.Matrix4();
+      const spot = new THREE.Vector3();
+      const nn = new THREE.Vector3();
+      let n = 0;
+      for (const [mesh, count, spots] of [[rockA, 5, banks.rockA], [rockB, 6, banks.rockB]]) {
+        const q = mesh.geometry.attributes.position;
+        const qn = mesh.geometry.attributes.normal;
+        for (let i = spots.length - count; i < spots.length; i++) {
+          mesh.getMatrixAt(i, m4);
+          const o = spots[i];
+          uStones[n++].set(o.x, o.k * 0.1, o.z, o.k * 0.5 * (o.w ?? 1));
+          for (let tries = 0, got = 0; tries < 60 && got < (o.k > 4 ? 5 : o.k > 2 ? 2 : 0); tries++) {
+            const j = Math.floor(own.next() * q.count);
+            nn.fromBufferAttribute(qn, j);
+            if (nn.y < 0.55) continue;
+            spot.fromBufferAttribute(q, j).applyMatrix4(m4);
+            if (spot.y < 0.5) continue;
+            banks[got % 4 === 3 ? 'paddle' : 'fern'].push({ x: spot.x, y: spot.y, z: spot.z, k: own.range(0.35, 0.8), yaw: own.range(-0.6, 0.6), tint: own.range(0.85, 1.15) });
+            got++;
+          }
+        }
+      }
+    }
     const fern = frondPlant({ rng, light, dark: leafLook.dark, leaf: mix3(leafLook.leaf, leafLook.tip, 0.25), fronds: 18, rings: 3, width: 0.13, steps: 6, rise: [0.4, 0.9], arch: 1.6 });
     scene.add(plant(fern, foliageMaterial(atmo, { shape: 'spray', cells: 1, teeth: 19, base: swayMat(0.03, 0.8, 'gorge-bankfern') }), banks.fern, groundAt, { rng, tilt: 0.15 }));
     const paddle = frondPlant({ rng, light, dark: mix3(leafLook.dark, leafLook.leaf, 0.3), leaf: leafLook.leaf, fronds: 11, rings: 2, width: 0.15, steps: 6, rise: [0.75, 1.2], arch: 1.1, fold: 0.25 });

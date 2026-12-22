@@ -315,7 +315,7 @@ function shoreMesh(atmo, P, shape) {
         vec2 cell = floor(p * 5.0);
         vec2 cf = fract(p * 5.0) - 0.25 - 0.5 * vec2(dsHash12(cell + 1.3), dsHash12(cell + 8.1));
         float ch = dsHash12(cell + floor(uTime / ${PERIOD}.0 + wob) * 3.0);
-        float dotty = smoothstep(0.16, 0.0, length(cf)) * step(0.9, ch) * (0.5 + 0.5 * sin(uTime * (1.0 + 3.0 * ch) + ch * 300.0));
+        float dotty = (1.0 - smoothstep(0.0, 0.16, length(cf))) * step(0.9, ch) * (0.5 + 0.5 * sin(uTime * (1.0 + 3.0 * ch) + ch * 300.0));
         dotty *= 1.0 - smoothstep(0.06, 0.22, px);
         float left = (1.0 - film) * smoothstep(-s.z * 1.02 - 0.3, -s.z * 0.6, d) * (1.0 - 0.8 * s.y) * step(0.3, s.y);
         col += uGlow * dotty * (left * 3.0 + film * deep * 0.5);
@@ -439,11 +439,11 @@ function flames() {
         float a = smoothstep(0.0, 0.16, body - abs(q.x + (n - 0.5) * 0.4 * h));
         vec3 c = mix(vec3(1.0, 0.2, 0.03), vec3(1.0, 0.68, 0.22), a * (1.0 - h * 0.5));
         float halo = exp(-dot(q - vec2(0.0, 0.5), q - vec2(0.0, 0.5)) * 2.6) * 0.2;
-        float edge = smoothstep(1.0, 0.7, length(vQ));
+        float edge = 1.0 - smoothstep(0.7, 1.0, length(vQ));
         // sparks riding up on the smoke
         vec2 e = vec2(q.x * 5.0 + sin(q.y * 3.0 + uTime) * 0.6, q.y * 3.0 - uTime * 1.5);
         vec2 id = floor(e);
-        float on = step(0.86, dsHash12(id)) * smoothstep(0.12, 0.0, length(fract(e) - 0.2 - 0.6 * vec2(dsHash12(id + 3.0), dsHash12(id + 7.0)))) * smoothstep(2.4, 0.5, h);
+        float on = step(0.86, dsHash12(id)) * (1.0 - smoothstep(0.0, 0.12, length(fract(e) - 0.2 - 0.6 * vec2(dsHash12(id + 3.0), dsHash12(id + 7.0))))) * (1.0 - smoothstep(0.5, 2.4, h));
         gl_FragColor = vec4((c * a * 3.6 + vec3(1.0, 0.4, 0.1) * (halo + on * 1.6)) * edge, 1.0);
       }`,
     transparent: true,
@@ -523,7 +523,9 @@ export default {
       h = Math.max(h, cape * (40 + along * 0.1 + fbm2(noise, x / 50, z / 50 + ox, 3) * 14) - 7 * smoothstep(0.95, 1.4, r));
       for (const [sx, sz, sr, sh] of stacks) {
         const q = Math.hypot(x - sx, z - sz) / sr + fbm2(noise, x / 9 + sx, z / 9, 3) * 0.35;
-        h = Math.max(h, sh * (1 - smoothstep(0.5, 1.08, q)) * (0.8 + 0.3 * noise.noise(x / 5, z / 5)) - 7 * smoothstep(0.9, 1.7, q));
+        const crown = 0.88 + 0.2 * noise.noise(x / 12 + sx, z / 12) + (0.12 * (x - sx)) / sr;
+        const beds = 0.55 * (1 - smoothstep(0.52, 0.68, q)) + 0.27 * (1 - smoothstep(0.74, 0.86, q)) + 0.18 * (1 - smoothstep(0.92, 1.08, q));
+        h = Math.max(h, sh * beds * crown - 7 * smoothstep(0.9, 1.7, q));
       }
       return h;
     };
@@ -552,6 +554,7 @@ export default {
       shadowSoftness: 6,
       aoStrength: 0.05,
       aoRadius: 3,
+      erode: { passes: 8, talus: 3.8 },
     });
     addRockDetail(land.mesh.material);
     {

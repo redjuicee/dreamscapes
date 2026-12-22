@@ -3,6 +3,7 @@ import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { ATMO_GLSL, NOISE_GLSL, withAtmosphere } from '../atmosphere.js';
 import { createBirds } from '../birds.js';
+import { withSurface } from '../flora.js';
 import { addRockDetail } from '../rock.js';
 import { buildTerrain } from '../terrain.js';
 import { clamp, DEG, fbm2, heading, lin, ridged2, smoothstep, sunDirection } from '../util.js';
@@ -370,17 +371,35 @@ function tent() {
   // a small ridge tent, lit from inside: warm panels between dark seams
   const L = 1.5, W = 1.15, H = 1.45;
   const v = [[-W, 0, L], [W, 0, L], [0, H, L * 0.86], [-W, 0, -L], [W, 0, -L], [0, H, -L * 0.86]];
-  const faces = [[0, 1, 2], [4, 3, 5], [3, 0, 2], [3, 2, 5], [1, 4, 5], [1, 5, 2]];
   const pos = [];
   const col = [];
-  const shade = [1, 0.75, 0.62, 0.62, 0.5, 0.5];
-  faces.forEach((f, k) => {
-    for (const i of f) {
-      pos.push(...v[i]);
-      const low = 1 - v[i][1] / H;
-      col.push(1.5 * shade[k] * (0.3 + 0.7 * low), 0.6 * shade[k] * (0.22 + 0.78 * low), 0.15 * shade[k] * (0.2 + 0.8 * low));
+  // each panel is a small grid, so the cloth can sag between the poles and the lamp's glow can pool
+  const lampAt = [0.1, 0.42, 0.25];
+  const panel = (a, b, c, d, out, shade, n = 10) => {
+    const at = (i, j) => {
+      const p = i / n, q = j / n;
+      const sag = Math.sin(p * Math.PI) * Math.sin(q * Math.PI) * 0.09 * (1 + 0.5 * Math.sin(p * 9));
+      return [0, 1, 2].map((k) => (a[k] * (1 - p) + b[k] * p) * (1 - q) + (d[k] * (1 - p) + c[k] * p) * q - out[k] * sag);
+    };
+    const tone = (x, i, j) => {
+      const d2 = (x[0] - lampAt[0]) ** 2 + (x[1] - lampAt[1]) ** 2 + (x[2] - lampAt[2]) ** 2;
+      const g = shade * (0.2 + 1.35 / (1 + d2 * 1.5)) * (0.94 + 0.12 * Math.sin((i * 1.7 + j) * 1.3));
+      return [1.7 * g, 0.62 * g * (0.55 + 0.45 * g), 0.15 * g * g];
+    };
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < n; j++) {
+        for (const [p, q] of [[i, j], [i + 1, j], [i + 1, j + 1], [i, j], [i + 1, j + 1], [i, j + 1]]) {
+          const x = at(p, q);
+          pos.push(...x);
+          col.push(...tone(x, p, q));
+        }
+      }
     }
-  });
+  };
+  panel(v[3], v[0], v[2], v[5], [-0.8, 0.6, 0], 0.9);
+  panel(v[1], v[4], v[5], v[2], [0.8, 0.6, 0], 0.8);
+  panel(v[0], v[1], v[2], v[2], [0, 0, 1], 1.15);
+  panel(v[4], v[3], v[5], v[5], [0, 0, -1], 0.7);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
@@ -451,6 +470,61 @@ export default {
       const crest = ridged2(noise, x / 1700 + ox, z / 1700 + 8, 5);
       return -260 + smoothstep(900, 2300, d) * (Math.pow(mass, 1.2) * crest * 1500 + 90) * open;
     };
+    const f = heading(look);
+    const r = new THREE.Vector3(-f.z, 0, f.x); // to the right of the view
+    const uTrail = { value: new THREE.Vector4() };
+    // Snow is carved by the wind into long blades; rock stands clear only where it is too steep to
+    // hold any. Both are worked out per pixel from the baked light, which is smooth.
+    const winter = withSurface(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, {
+      key: 'totality-summit',
+      uniforms: { uWind: { value: new THREE.Vector2(r.x * 0.8 + f.x * 0.6, r.z * 0.8 + f.z * 0.6) }, uRockTone: { value: new THREE.Color(...[0, 1, 2].map((i) => 0.05 * lin(P.cloud)[i] + 0.012 + 0.02 * glow[i])) }, uTrail },
+      pars: 'uniform vec2 uWind;\nuniform vec3 uRockTone;\nuniform vec4 uTrail;',
+      code: /* glsl */ `
+      {
+        vec3 base = max(diffuseColor.rgb, 0.0);
+        vec3 q = vWPos * 0.8;
+        float px = max(length(fwidth(q)), 1e-5);
+        float near = 1.0 - smoothstep(0.1, 0.5, px);
+        float fine = 1.0 - smoothstep(0.02, 0.12, px);
+        float lum = dot(base, vec3(0.3, 0.5, 0.2));
+        float n1 = dsFbm3(q * vec3(0.55, 0.9, 0.55));
+        float n2 = dsNoise3(q * vec3(2.6, 3.8, 2.6));
+        // where the baked light says "half snow", decide one way or the other
+        float snowK = smoothstep(0.42, 0.6, 0.5 * lum / 0.05 + (n1 - 0.5) * 0.9 + (n2 - 0.5) * 0.35 * near);
+        vec2 w = vec2(dot(q.xz, uWind), dot(q.xz, vec2(-uWind.y, uWind.x)));
+        w += 0.6 * vec2(dsNoise(w * 0.35), dsNoise(w * 0.35 + 8.0));
+        float e = 0.09;
+        float b0 = dsNoise(vec2(w.x * 0.45, w.y * 1.9)) * 0.65 + dsNoise(vec2(w.x * 1.2, w.y * 5.0) + 4.0) * 0.35;
+        float b1 = dsNoise(vec2(w.x * 0.45, (w.y + e) * 1.9)) * 0.65 + dsNoise(vec2(w.x * 1.2, (w.y + e) * 5.0) + 4.0) * 0.35;
+        float blade = clamp((b1 - b0) / e * 0.24, -0.45, 0.55);
+        vec3 snow = base * (0.88 + 0.24 * b0) * (1.0 + blade * near);
+        snow *= mix(vec3(1.0), vec3(0.86, 0.94, 1.12), (1.0 - smoothstep(-0.35, 0.1, blade)) * near); // the lee sides go blue
+        snow *= 1.0 + (dsNoise(q.xz * 9.0) - 0.5) * 0.14 * fine;
+        float strata = dsNoise(vec2(q.y * 2.4 + n1 * 3.0, dot(q.xz, vec2(0.13, 0.09))));
+        vec3 rockC = (uRockTone + base * 0.5) * (0.45 + 0.9 * strata) * (0.6 + 0.8 * n1);
+        diffuseColor.rgb = mix(rockC, snow, snowK);
+        // the way they came: two lines of boot prints from the tent to the telescope
+        vec2 ab = uTrail.zw - uTrail.xy;
+        float len = max(length(ab), 1e-3);
+        ab /= len;
+        vec2 ap = vWPos.xz - uTrail.xy;
+        float s = dot(ap, ab);
+        float o = dot(ap, vec2(-ab.y, ab.x)) + 0.5 * sin(s * 0.45);
+        for (int i = 0; i < 2; i++) {
+          float st = s / 0.62 + float(i) * 0.37;
+          float odd = mod(floor(st), 2.0) * 2.0 - 1.0;
+          vec2 fp = vec2((fract(st) - 0.5) * 0.62, o + float(i) * 0.95 - 0.4 - odd * 0.14);
+          float print = 1.0 - smoothstep(0.7, 1.15, length(fp / vec2(0.19, 0.095)));
+          diffuseColor.rgb *= 1.0 - 0.6 * print * step(1.2, s) * step(s, len + 1.0);
+        }
+        // and the glitter of new crystals
+        vec2 gc = floor(vWPos.xz * 16.0);
+        float gh = dsHash12(gc);
+        vec3 gv = normalize(cameraPosition - vWPos);
+        float glint = step(0.982, gh) * pow(0.5 + 0.5 * sin(gh * 900.0 + dot(gv.xz, vec2(140.0, 90.0)) + uTime * 0.6), 14.0);
+        diffuseColor.rgb += vec3(0.8, 0.9, 1.1) * glint * snowK * 0.5 * (1.0 - smoothstep(0.02, 0.07, length(fwidth(vWPos.xz))));
+      }`,
+    });
     const range = buildTerrain({
       atmo,
       size: 9000,
@@ -473,8 +547,6 @@ export default {
     scene.add(range.mesh);
 
     // The near summit: a wind-carved snow ridge that climbs from the camera's feet to one side.
-    const f = heading(look);
-    const r = new THREE.Vector3(-f.z, 0, f.x); // to the right of the view
     const toLocal = (x, z) => [x * r.x + z * r.z, x * f.x + z * f.z]; // across, ahead
     const summit = (x, z) => {
       const [a, d] = toLocal(x, z);
@@ -505,7 +577,8 @@ export default {
       rim: [glow[0] * 0.2, glow[1] * 0.16, glow[2] * 0.15],
       aoStrength: 0.1,
     });
-    addRockDetail(near.mesh.material, { scale: 1.4, strength: 0.55 });
+    near.mesh.material.dispose();
+    near.mesh.material = winter;
     scene.add(near.mesh);
 
     // Find the crest at a given distance ahead and put things on it.
@@ -535,6 +608,8 @@ export default {
     if (rng.next() < 0.6) place(watcher(rng), crest(d0 + 4.3), 0.1).scale.setScalar(0.72); // someone small
     const camp = crest(d0 - 10.5);
     camp.y -= 0.12;
+    const scope = crest(d0);
+    uTrail.value.set(camp.x, camp.z, scope.x, scope.z);
     place(tent(), camp, rng.range(0.5, 1.1));
     // its light on the snow around it
     const { position, color } = near.mesh.geometry.attributes;

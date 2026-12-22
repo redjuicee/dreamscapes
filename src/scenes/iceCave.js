@@ -1,9 +1,9 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, ATMO_GLSL } from '../atmosphere.js';
 import { createParticles } from '../particles.js';
 import { buildTerrain } from '../terrain.js';
-import { clamp, fbm2, lerp, lin, mix3, ridged2, smoothstep, sunDirection } from '../util.js';
+import { clamp, fbm2, lerp, lin, makeRng, mix3, ridged2, smoothstep, sunDirection } from '../util.js';
 
 // Inside a glacier: a river has melted a tunnel through the ice, and daylight soaks down through the
 // roof in every blue there is. The walls carry the smooth scoops that moving air and water leave in
@@ -136,7 +136,7 @@ function iceMaterial(atmo, P, shape, loose) {
     uniforms: caveUniforms(atmo, P, shape),
     side: loose ? THREE.FrontSide : THREE.DoubleSide,
     vertexShader: /* glsl */ `
-      ${loose ? 'attribute float aThick;\nvarying float vThick;' : 'attribute vec2 aWall;\nvarying vec2 vWall;'}
+      ${loose ? 'attribute vec2 aThick;\nvarying vec2 vThick;' : 'attribute vec2 aWall;\nvarying vec2 vWall;'}
       varying vec3 vWorld;
       varying vec3 vN;
       void main() {
@@ -151,7 +151,7 @@ function iceMaterial(atmo, P, shape, loose) {
       CAVE_GLSL +
       SCOOP_GLSL +
       /* glsl */ `
-      ${loose ? 'varying float vThick;' : 'varying vec2 vWall;'}
+      ${loose ? 'varying vec2 vThick;' : 'varying vec2 vWall;'}
       varying vec3 vWorld;
       varying vec3 vN;
       void main() {
@@ -167,7 +167,15 @@ function iceMaterial(atmo, P, shape, loose) {
         // ripples round an icicle, dents in a block
         float r1 = dsNoise3(vWorld * vec3(2.3, 3.4, 2.3)) - 0.5;
         N = normalize(N + vec3(r1 * 0.35, (dsNoise3(vWorld * 5.0 + 7.0) - 0.5) * 0.7, r1 * -0.25) * exp(-dist * 0.04));
-        extra = vThick + (dsNoise3(vWorld * 1.6 + 4.0) - 0.35) * 2.6;`
+        extra = vThick.x + (dsNoise3(vWorld * 1.6 + 4.0) - 0.35) * 2.6;
+        float block = vThick.y;
+        if (block > 0.5) {
+          // a block's broken faces are dimpled where they have begun to melt
+          vec3 q = vWorld * 5.5;
+          float d0 = dsNoise3(q);
+          vec3 dn = vec3(dsNoise3(q + vec3(0.3, 0.0, 0.0)), dsNoise3(q + vec3(0.0, 0.3, 0.0)), dsNoise3(q + vec3(0.0, 0.0, 0.3))) - d0;
+          N = normalize(N - dn * 0.9 * exp(-dist * 0.05));
+        }`
             : /* glsl */ `
         // two sizes of scoop, stretched along the way the air moves; both fade before they shimmer
         vec3 Tv = normalize(vec3(uBend.x * uBend.y * cos(-vWorld.z * uBend.y + uBend.z), 0.0, -1.0));
@@ -176,10 +184,10 @@ function iceMaterial(atmo, P, shape, loose) {
         vec2 p1 = vWall * vec2(0.52, 0.3) + warp;
         vec2 p2 = vWall * vec2(1.75, 1.1) + warp * 2.0;
         float fw = max(length(dFdx(p1)), length(dFdy(p1)));
-        vec3 s1 = scoops(p1);
-        vec3 s2 = scoops(p2);
         float k1 = 1.0 - smoothstep(0.25, 0.8, fw);
         float k2 = 1.0 - smoothstep(0.07, 0.24, fw);
+        vec3 s1 = k1 > 0.0 ? scoops(p1) : vec3(0.0);
+        vec3 s2 = k2 > 0.0 ? scoops(p2) : vec3(0.0);
         float calm = 0.45 + 0.55 * smoothstep(0.3, 0.65, dsNoise(vWall * 0.11 + 5.0));
         k2 *= calm;
         vec2 slope = s1.yz * vec2(0.52, 0.3) * 1.55 * k1 + s2.yz * vec2(1.75, 1.1) * 0.15 * k2;
@@ -195,7 +203,30 @@ function iceMaterial(atmo, P, shape, loose) {
         // a loose piece is lit from every side: bright through its thin edges, frosted on top
         vec3 above = iceGlow(vec3(vWorld.x, uOval.y + uOval.z, vWorld.z), 0.3);
         col = mix(col, above, 0.45 + 0.45 * pow(1.0 - NdV, 2.0));
-        col += above * smoothstep(0.35, 0.95, N.y) * (0.3 + 0.6 * dsNoise3(vWorld * 7.0)) + uMouthLight * smoothstep(0.5, 1.0, N.y) * 0.1;
+        if (block > 0.5) {
+          // look into it: the ray bends at the face, then meets milky veils and old fractures at
+          // several depths, which slide against each other as you pass
+          vec3 I = refract(-V, N, 0.76);
+          vec3 a1 = vWorld + I * 0.16;
+          vec3 a2 = vWorld + I * 0.42;
+          float veil = smoothstep(0.5, 0.85, dsNoise3(a2 * vec3(2.2, 4.2, 2.2) + 3.0));
+          float k1 = abs(dsNoise3(a1 * vec3(3.4, 2.2, 3.0) + 17.0) - 0.5);
+          float k2 = abs(dsNoise3(a2 * vec3(2.4, 3.6, 2.0) + 41.0) - 0.5);
+          float wide = 0.012 + dist * 0.0016;
+          float split = (1.0 - smoothstep(0.0, wide, k1)) * 0.8 + (1.0 - smoothstep(0.0, wide * 1.6, k2)) * 0.5;
+          float beads = smoothstep(0.78, 0.92, dsNoise3(a1 * 19.0)) * exp(-dist * 0.12);
+          vec3 through = iceGlow(vWorld + I * 2.5, vThick.x * 0.5 + 0.6 - 2.6 * veil) * (1.0 + 0.45 * I.y);
+          col = mix(through, above, 0.08 + 0.2 * veil + 0.6 * pow(1.0 - NdV, 2.6));
+          col += above * (0.3 * split + 0.25 * beads);
+          // daylight from the mouth gathers on the side it leaves by
+          vec3 md = normalize(uMouth - vWorld);
+          col += uMouthLight * vec3(0.6, 0.86, 1.0) * pow(clamp(dot(I, md) * 0.5 + 0.5, 0.0, 1.0), 6.0) * 0.4;
+          // a crust of old snow where it lies flat enough to stay
+          float crust = N.y > 0.53 ? smoothstep(0.78, 0.98, N.y + (dsNoise3(vWorld * 4.0 + 9.0) - 0.5) * 0.5) : 0.0;
+          if (crust > 0.0) col = mix(col, (above * 0.75 + uMouthLight * 0.12) * (0.8 + 0.35 * dsNoise3(vWorld * 23.0)), crust * 0.7);
+        } else {
+          col += above * smoothstep(0.35, 0.95, N.y) * (0.3 + 0.6 * dsNoise3(vWorld * 7.0)) + uMouthLight * smoothstep(0.5, 1.0, N.y) * 0.1;
+        }
         col *= 0.45 + 0.55 * smoothstep(-0.05, 0.45, vWorld.y);`
             : ''
         }
@@ -214,7 +245,8 @@ function iceMaterial(atmo, P, shape, loose) {
         // thin bands of ash from old eruptions, folded into the ice
         float lay = vWorld.y * 0.62 + vWorld.x * 0.1 - vWorld.z * 0.045 + dsNoise3(vWorld * 0.13 + 3.0) * 3.2;
         float ln = dsNoise(vec2(lay * 1.35, 3.0));
-        float ash = smoothstep(0.66, 0.8, ln) * (0.45 + 0.55 * dsNoise3(vWorld * vec3(1.6, 3.0, 1.2)));
+        float ash = smoothstep(0.66, 0.8, ln);
+        if (ash > 0.0) ash *= 0.45 + 0.55 * dsNoise3(vWorld * vec3(1.6, 3.0, 1.2));
         col *= mix(vec3(1.0), vec3(0.34, 0.4, 0.46), ash * 0.8);
         // clouds of fine bubbles and pale healed cracks
         float bub = smoothstep(0.55, 0.85, dsNoise3(vWorld * vec3(0.42, 0.7, 0.3) + 11.0));
@@ -227,15 +259,16 @@ function iceMaterial(atmo, P, shape, loose) {
         vec3 R = reflect(-V, N);
         float fres = 0.035 + 0.965 * pow(1.0 - NdV, 5.0);
         float hit = mouthHit(vWorld, R, 0.35);
-        vec3 inside = iceGlow(vWorld + R * 7.0, 0.5) * 0.8;
-        col = mix(col, mix(inside, outside(R) * 1.15, hit), fres * 0.85);
+        vec3 seen = hit < 1.0 ? iceGlow(vWorld + R * 7.0, 0.5) * 0.8 : vec3(0.0);
+        if (hit > 0.0) seen = mix(seen, outside(R) * 1.15, hit);
+        col = mix(col, seen, fres * 0.85);
         vec3 H = normalize(V + m / dm + vec3(0.0, 1e-4, 0.0));
         float sp = max(dot(N, H), 0.0);
         col += uMouthLight * fall * (pow(sp, 90.0) * 1.5 + pow(sp, 14.0) * 0.16);
 
         // a breath of mist towards the daylight
         float haze = 1.0 - exp(-dist * 0.0022);
-        col = mix(col, uMouthLight * 0.42 + uDeepIce, haze * (0.35 + 0.65 * smoothstep(40.0, 0.0, dm)));
+        col = mix(col, uMouthLight * 0.42 + uDeepIce, haze * (0.35 + 0.65 * (1.0 - smoothstep(0.0, 40.0, dm))));
         gl_FragColor = vec4(max(col, 0.0), 1.0);
       }`,
   });
@@ -245,7 +278,7 @@ function iceMaterial(atmo, P, shape, loose) {
 function floorMaterial(atmo, P, shape) {
   return new THREE.ShaderMaterial({
     name: 'CaveFloor',
-    uniforms: { ...caveUniforms(atmo, P, shape), uStream: { value: shape.stream }, uDrip: { value: shape.drips } },
+    uniforms: { ...caveUniforms(atmo, P, shape), uStream: { value: shape.stream }, uDrip: { value: shape.drips }, uBlock: { value: shape.blocks } },
     vertexShader: /* glsl */ `
       varying vec3 vWorld;
       void main() {
@@ -260,6 +293,7 @@ function floorMaterial(atmo, P, shape) {
       /* glsl */ `
       uniform vec4 uStream;   // half width, meander size, frequency, phase
       uniform vec3 uDrip[4];  // where drops land: x, z, phase
+      uniform vec4 uBlock[12]; // x, z, size, on or off
       varying vec3 vWorld;
 
       // Follow a reflected ray to the wall of the (smooth) tunnel, or out of the mouth.
@@ -288,7 +322,7 @@ function floorMaterial(atmo, P, shape) {
         float v = -vWorld.z;
         vec2 p = vWorld.xz;
         float px = max(length(dFdx(p)), length(dFdy(p)));
-        float open = smoothstep(uMouth.z + 3.0, uMouth.z - 12.0, vWorld.z);
+        float open = 1.0 - smoothstep(uMouth.z - 12.0, uMouth.z + 3.0, vWorld.z);
 
         // which side of the waterline are we on?
         float mid = caveX(v) + uStream.y * sin(v * uStream.z + uStream.w);
@@ -299,10 +333,10 @@ function floorMaterial(atmo, P, shape) {
         // pebbles, large and small
         float kp = 1.0 - smoothstep(0.1, 0.45, px * 2.6);
         vec2 pw = p * 2.6 + vec2(dsNoise(p * 1.1), dsNoise(p * 1.1 + 5.0)) * 1.4;
-        vec3 s1 = scoops(pw);
-        vec3 s2 = scoops(p * 6.5 + 7.0);
         float kq = 1.0 - smoothstep(0.1, 0.45, px * 6.5);
         float bump = smoothstep(0.35, 0.7, dsNoise(p * 0.8 + 3.0));
+        vec3 s1 = kp * bump > 0.0 ? scoops(pw) : vec3(0.0);
+        vec3 s2 = kq > 0.0 ? scoops(p * 6.5 + 7.0) : vec3(0.0);
         vec2 g = s1.yz * 0.5 * bump * kp + s2.yz * 0.3 * kq + (vec2(dsNoise(p * 14.0), dsNoise(p * 14.0 + 9.0)) - 0.5) * 0.5 * kq;
         float tone = 0.6 + 0.8 * dsNoise(pw * 1.3) * kp;
         vec3 stone = mix(vec3(0.01, 0.012, 0.016), vec3(0.05, 0.052, 0.058), 0.5 * tone + 0.35 * dsNoise(p * 9.0) * kq);
@@ -322,15 +356,19 @@ function floorMaterial(atmo, P, shape) {
         vec3 bank = stone * light * 2.2 + mix(roof * 0.5, uMouthLight, mouthHit(vWorld, R, 0.6) * 0.8) * fr * (0.12 + 0.5 * bump * dsNoise(p * 7.0));
         float glaze = smoothstep(0.52, 0.7, dsNoise(p * 0.42 + 31.0) + smoothstep(3.0, 9.0, edge) * 0.35);
         glaze *= smoothstep(0.1, 0.8, edge);
+        vec3 col = bank;
+        if (glaze > 0.0 && water < 1.0) {
         vec3 Ng = normalize(vec3((dsNoise(p * 1.3) - 0.5) * 0.12, 1.0, (dsNoise(p * 1.3 + 9.0) - 0.5) * 0.12));
         vec3 Rg = reflect(-V, Ng);
         Rg.y = abs(Rg.y);
         float fg = 0.05 + 0.9 * pow(1.0 - clamp(dot(Ng, V), 0.0, 1.0), 4.0);
         vec3 skin = mix(bank * 0.6 + roof * vec3(0.12, 0.2, 0.26), mirror(vWorld, Rg), fg);
         skin += (roof * 0.35 + uMouthLight * fall * 0.25) * smoothstep(0.55, 0.9, dsNoise(p * 3.1) * 0.6 + dsNoise(p * 0.9) * 0.5) * 0.5;
-        vec3 col = mix(bank, skin, glaze);
+        col = mix(bank, skin, glaze);
+        }
 
         // the stream: it slides towards the light, over the same stones
+        if (water > 0.0) {
         float t = uTime;
         float wd = exp(-dist * 0.035);
         vec2 w = vec2(p.x * 1.0, p.y * 0.42 + t * 0.75);
@@ -358,9 +396,18 @@ function floorMaterial(atmo, P, shape) {
         float lip = smoothstep(-0.35, -0.04, edge) * smoothstep(0.4, 0.62, dsNoise(p * 1.4 + 13.0));
         stream = mix(stream, roof * 0.55 + uMouthLight * fall * 0.35, lip * 0.55);
         col = mix(col, stream, water);
+        }
+        // the blocks sit in their own shade, with a little blue light leaking out round the foot
+        float under = 0.0;
+        for (int i = 0; i < 12; i++) {
+          vec2 db = (p - uBlock[i].xy) / uBlock[i].z;
+          float k = max(1.0 - 0.3 * dot(db, db), 0.0);
+          under = max(under, uBlock[i].w * k * k * k);
+        }
+        col = col * (1.0 - 0.62 * under) + roof * vec3(0.05, 0.12, 0.16) * under;
 
         float haze = 1.0 - exp(-dist * 0.0022);
-        col = mix(col, uMouthLight * 0.42 + uDeepIce, haze * (0.3 + 0.7 * smoothstep(40.0, 0.0, dm)) * (1.0 - open * 0.7));
+        col = mix(col, uMouthLight * 0.42 + uDeepIce, haze * (0.3 + 0.7 * (1.0 - smoothstep(0.0, 40.0, dm))) * (1.0 - open * 0.7));
         gl_FragColor = vec4(max(col, 0.0), 1.0);
       }`,
   });
@@ -419,11 +466,11 @@ function wallGeometry(shape, noise, ox) {
   return { geometry: g, down, at: (i, j) => new THREE.Vector3().fromArray(pos, (i * (na + 1) + j) * 3), nv, na };
 }
 
-function withThick(g, value) {
+function withThick(g, value, block = 0) {
   const out = g.index ? g.toNonIndexed() : g;
   out.deleteAttribute('uv');
   const n = out.attributes.position.count;
-  out.setAttribute('aThick', new THREE.BufferAttribute(new Float32Array(n).fill(value), 1));
+  out.setAttribute('aThick', new THREE.BufferAttribute(new Float32Array(n * 2).map((_, i) => (i % 2 ? block : value)), 2));
   return out;
 }
 
@@ -470,6 +517,7 @@ export default {
       thin: new THREE.Vector4(caveX(17) - side * rng.range(1, 5), oval.y + oval.z, -rng.range(13, 20), rng.range(4.5, 6.5)),
       stream: new THREE.Vector4(rng.range(1.9, 2.5), rng.range(0.8, 1.5), 0.17, rng.range(0, 6)),
       drips: [],
+      blocks: [], // where the bigger blocks lie, for their shadows
     };
     const streamX = (v) => caveX(v) + shape.stream.y * Math.sin(v * shape.stream.z + shape.stream.w);
     for (let i = 0; i < 4; i++) {
@@ -523,29 +571,53 @@ export default {
       }
     }
     // blocks that have fallen from the roof: clear chunks with broken faces
-    for (let k = 0; k < 15; k++) {
-      const v = rng.range(4.5, length - 1);
-      const s = (0.25 + 0.65 * Math.pow(rng.next(), 2.4)) * smoothstep(-2, 9, v);
-      const x = streamX(v) + rng.sign() * (shape.stream.x + rng.range(-0.4, 3.2) + s * 0.4);
-      const g = new THREE.IcosahedronGeometry(1, s > 0.5 ? 14 : 9);
+    const balls = {}; // one ball of each fineness, its corners shared so the melted edges shade smoothly
+    const ball = (detail) => (balls[detail] ??= mergeVertices(new THREE.IcosahedronGeometry(1, detail).deleteAttribute('uv').deleteAttribute('normal'), 1e-3));
+    const bits = makeRng(Math.floor(ox * 1000)); // the splinters roll their own dice, so the rest of the cave stays as it was
+    const chunk = (x, v, s, detail, rng) => {
+      const g = ball(detail).clone();
       const q = g.attributes.position;
       const cuts = [];
-      for (let i = 0; i < 13; i++) cuts.push([new THREE.Vector3(rng.range(-1, 1), rng.range(-0.8, 1), rng.range(-1, 1)).normalize(), rng.range(0.62, 0.95)]);
+      for (let i = 0; i < 13; i++) cuts.push([new THREE.Vector3(rng.range(-1, 1), rng.range(-0.8, 1), rng.range(-1, 1)).normalize(), rng.range(0.58, 0.95)]);
       const dir = new THREE.Vector3();
       for (let i = 0; i < q.count; i++) {
         dir.fromBufferAttribute(q, i).normalize();
         let r = 1.05;
-        for (const [n, far] of cuts) r = Math.min(r, far / Math.max(dir.dot(n), 0.05));
+        for (const [n, far] of cuts) {
+          // smooth where two faces meet: every edge has melted a little
+          const f = far / Math.max(dir.dot(n), 0.05);
+          const h = Math.max(0.07 - Math.abs(r - f), 0) / 0.07;
+          r = Math.min(r, f) - h * h * 0.0175;
+        }
         q.setXYZ(i, dir.x * r, dir.y * r * 0.8, dir.z * r);
       }
-      g.rotateY(rng.range(0, 6)).scale(s * rng.range(0.9, 1.5), s, s);
+      g.rotateZ(bits.range(-0.3, 0.3)).rotateY(rng.range(0, 6)).scale(s * rng.range(0.9, 1.5), s, s);
       g.computeVertexNormals();
-      pieces.push(withThick(g.translate(x, s * 0.12, -v), rng.range(-1.4, 0)));
+      pieces.push(withThick(g.translate(x, s * 0.12, -v), rng.range(-1.4, 0), 1));
+      if (blocks.length < 12 && s > 0.2) blocks.push(new THREE.Vector4(x, -v, s * 1.15, 1));
+    };
+    const blocks = shape.blocks;
+    for (let k = 0; k < 15; k++) {
+      const v = rng.range(4.5, length - 1);
+      const s = (0.25 + 0.65 * Math.pow(rng.next(), 2.4)) * smoothstep(-2, 9, v);
+      const x = streamX(v) + rng.sign() * (shape.stream.x + rng.range(-0.4, 3.2) + s * 0.4);
+      chunk(x, v, s, s > 0.5 ? 12 : 8, rng);
+      // splinters lie where it broke
+      if (s > 0.34) {
+        for (let i = 0; i < 5; i++) {
+          const a = bits.range(0, 6.283);
+          const d = s * bits.range(1.3, 2.8);
+          chunk(x + Math.cos(a) * d, v + Math.sin(a) * d, s * bits.range(0.07, 0.24), 3, bits);
+        }
+      }
     }
+    Object.values(balls).forEach((g) => g.dispose());
+    while (blocks.length < 12) blocks.push(new THREE.Vector4(0, 0, 1, 0));
     const loose = mergeGeometries(pieces);
     pieces.forEach((g) => g.dispose());
     const ice = new THREE.Mesh(loose, iceMaterial(atmo, P, shape, true));
     ice.frustumCulled = false;
+    ice.renderOrder = -1; // before the walls behind them
     scene.add(ice);
 
     // ---------------------------------------------------------------- floor and stream
