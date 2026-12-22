@@ -22,8 +22,8 @@ const MOODS = {
     zenith: '#2a68c0', horizon: '#dce8ee', ground: '#5a5450', skyCurve: 0.75, sunEl: 64, sunAz: [10, 30],
     sun: '#fff6e6', sunK: 2.45, sky: ['#9ab8e0', 0.5], bounce: ['#fff0da', 0.3], glow: [0.3, 10, 45, 0.6], horizonGlow: 0.1,
     clouds: { cover: 0.2, lit: ['#ffffff', 1.0], shade: '#c0c8d4', opacity: 0.6 }, haze: ['#f4ecdc', 0.45], fog: 0.0026,
-    deep: '#0a3a62', scatter: '#2a8aa0', glitter: 0.45, wind: 0.55, exposure: 0.62, rays: 0,
-    grade: { contrast: 1.03, saturation: 0.96, lift: '#14120e', gain: '#fffaf0' },
+    deep: '#0a3a62', scatter: '#2a8aa0', glitter: 0.45, wind: 0.55, exposure: 0.57, rays: 0,
+    grade: { contrast: 1.07, saturation: 1.06, lift: '#100e0c', gain: '#fffaf0' },
   },
   evening: {
     zenith: '#344e9a', horizon: '#ffb37a', ground: '#3a3038', skyCurve: 0.5, sunEl: 6.5, sunAz: [26, 40],
