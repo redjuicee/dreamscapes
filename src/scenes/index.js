@@ -49,6 +49,16 @@ import stillBaths from './stillBaths.js';
 import dewdropWeb from './dewdropWeb.js';
 import cloudWhales from './cloudWhales.js';
 import windowSeat from './windowSeat.js';
+import palmHouse from './palmHouse.js';
+import emptyTheatre from './emptyTheatre.js';
+import kelpForest from './kelpForest.js';
+import stormSea from './stormSea.js';
+import nightFair from './nightFair.js';
+import fireflyCreek from './fireflyCreek.js';
+import rainyWindow from './rainyWindow.js';
+import washingLines from './washingLines.js';
+import desertHighway from './desertHighway.js';
+import blockIsle from './blockIsle.js';
 
 export const SCENES = [
   goldenSea,
@@ -102,4 +112,14 @@ export const SCENES = [
   dewdropWeb,
   cloudWhales,
   windowSeat,
+  palmHouse,
+  emptyTheatre,
+  kelpForest,
+  stormSea,
+  nightFair,
+  fireflyCreek,
+  rainyWindow,
+  washingLines,
+  desertHighway,
+  blockIsle,
 ];
