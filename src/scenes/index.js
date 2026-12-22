@@ -25,6 +25,8 @@ import iceCave from './iceCave.js';
 import glowingTide from './glowingTide.js';
 import eventHorizon from './eventHorizon.js';
 import orbitDawn from './orbitDawn.js';
+import totality from './totality.js';
+import galaxyRise from './galaxyRise.js';
 import worldTree from './worldTree.js';
 import harbourLights from './harbourLights.js';
 import neonAlley from './neonAlley.js';
@@ -62,6 +64,8 @@ export const SCENES = [
   glowingTide,
   eventHorizon,
   orbitDawn,
+  totality,
+  galaxyRise,
   worldTree,
   harbourLights,
   neonAlley,
