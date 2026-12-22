@@ -1457,7 +1457,9 @@ export default {
           const a = camA0 + t * speed + rel;
           const [px, pz] = pathAt(a);
           const [tx, tz] = tangentAt(a);
-          const side = j.side + 1.5 * Math.sin(t * 0.05 + j.ph);
+          // closer in on a tall, narrow screen, so some stay in view
+          const nar = 1 - clamp((camera.aspect - 0.5) / 0.9, 0, 1);
+          const side = (j.side + 1.5 * Math.sin(t * 0.05 + j.ph)) * (1 - 0.45 * nar);
           const fl = terrain.heightAt(px, pz);
           const y = fl + 2 + ((j.h + t * j.rise) % 20);
           p.set(px - tz * side, Math.min(y, SURF - 2), pz + tx * side);
