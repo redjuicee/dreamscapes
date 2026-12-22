@@ -297,6 +297,25 @@ SCENES.forEach((s, i) => {
   picker.appendChild(b);
 });
 
+// There are more scenes than fit across the dock: a mouse wheel scrolls the row, and its ends fade
+// wherever there is more to see.
+picker.addEventListener(
+  'wheel',
+  (e) => {
+    if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+    e.preventDefault();
+    picker.scrollLeft += e.deltaMode === 1 ? e.deltaY * 24 : e.deltaY;
+  },
+  { passive: false },
+);
+function showPickerEnds() {
+  const { scrollLeft, scrollWidth, clientWidth } = picker;
+  picker.style.setProperty('--fade-left', scrollLeft > 4 ? '28px' : '0px');
+  picker.style.setProperty('--fade-right', scrollLeft < scrollWidth - clientWidth - 4 ? '28px' : '0px');
+}
+picker.addEventListener('scroll', showPickerEnds, { passive: true });
+new ResizeObserver(showPickerEnds).observe(picker);
+
 // Number keys reach the first ten scenes (0 is the tenth); the arrow keys step through all of them.
 function keyFor(i) {
   return i < 9 ? String(i + 1) : i === 9 ? '0' : '';

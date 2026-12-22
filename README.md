@@ -23,6 +23,11 @@ Pick a scenery and watch it come alive. Every scene is drawn live in your browse
 | | **Crystal Spires** | Giant gem crystals on a salt flat at golden hour, glowing with the low sun behind them |
 | | **Autumn Valley** | A still river winding through maples, birches and spruces at the height of autumn, with morning mist and falling leaves |
 | | **Bamboo Grove** | A path through tall bamboo on a hazy morning, with shafts of sunlight in the mist |
+| | **Lantern River** | Hundreds of paper lanterns rising over an old river town, with more afloat on the water |
+| | **Lighthouse Point** | A lighthouse on a sea cliff, its twin beams wheeling through the mist over a restless swell |
+| | **Event Horizon** | A black hole bending the light of its own burning disc |
+| | **Orbit Dawn** | Sunrise on the edge of a sleeping world, with city lights and aurora, seen from low orbit |
+| | **World Tree** | A tree as tall as a mountain, glowing over a still lake |
 | | **Harbour Lights** | A city across the water after dark, its lit windows, bridge and boats stretched into long shimmering streaks |
 | | **Storm Front** | A shelf cloud rolling over golden grassland, with low sun under the storm, rain curtains and lightning |
 
@@ -30,7 +35,7 @@ Each scene has endless variations. Press **R** (or *New variation*) to roll a ne
 
 ## Controls
 
-- **← →** or the dock: step through the scenes; **1–9** and **0** jump straight to the first ten (the rest are a step or a click away in the dock)
+- **← →** or the dock: step through the scenes; **1–9** and **0** jump straight to the first ten (the rest are a step or a click away in the dock, and the mouse wheel scrolls it)
 - On a phone or tablet: swipe sideways across the view to change scene, tap to bring the controls back
 - **R**: new variation
 - **S**: save the current frame as a PNG
@@ -58,8 +63,9 @@ python3 -m http.server 8000
 - `src/atmosphere.js`: one sky model drives the sky dome, the height fog on every surface and the reflections, so distant hills fade into exactly the colour of the sky behind them. It also draws stars, the Milky Way, auroras, the moon and clouds.
 - `src/terrain.js`: heightfield terrain with sun light, soft shadows, sky light and ambient occlusion baked into vertex colours once at load.
 - `src/ocean.js`: Gerstner waves plus per-pixel ripples, sky reflections and sun glitter.
-- `src/trees.js`, `src/particles.js`: instanced pines and drifting snow or dust.
-- `src/post.js`: light shafts, a per-scene colour grade, vignette and film grain, on top of three.js bloom and ACES tone mapping.
+- `src/trees.js`, `src/particles.js`, `src/birds.js`: instanced pines and firs, drifting snow or dust, and small flocks of birds.
+- `src/rock.js`: bedding, cracks and turf drawn per pixel on cliffs.
+- `src/post.js`: light shafts, a per-scene colour grade, vignette and film grain, on top of three.js bloom and ACES tone mapping. It also drops broken pixels (NaN), so one bad division in a shader can't blank the frame.
 - `src/natureKit.js`: broadleaf trees, bushes and instanced scattering for the gardens, fields and reef.
 - `src/scenes/*.js`: one file per scene. A scene's `build()` gets a seeded random generator and returns its post settings (`exposure`, `bloom`, `godRays`, `vignette` and `grade`) and a camera path. Adding a scene means adding a file and listing it in `src/scenes/index.js`.
 

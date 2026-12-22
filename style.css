@@ -125,6 +125,9 @@ html, body {
   scrollbar-width: none;
   overscroll-behavior-x: contain;
   scroll-padding-inline: 12px;
+  --fade: linear-gradient(to right, transparent, #000 var(--fade-left, 0px), #000 calc(100% - var(--fade-right, 0px)), transparent);
+  -webkit-mask-image: var(--fade);
+  mask-image: var(--fade);
 }
 #picker::-webkit-scrollbar { display: none; }
 
