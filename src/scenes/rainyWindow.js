@@ -620,6 +620,12 @@ export default {
     b.box((x0 + x1) / 2, barY, 0.016, x1 - x0, 0.026, 0.03, wood, 2.35);
     b.box((x0 + x1) / 2, barY, 0.034, x1 - x0, 0.016, 0.008, wood, 2.3);
     for (const sd of [-1, 1]) b.box((x0 + x1) / 2, barY + sd * 0.016, 0.004, x1 - x0, 0.007, 0.008, putty, 2.1);
+    // an old brass catch where the bars cross
+    const brass = lin('#b08a3a');
+    b.box(barX, barY, 0.0395, 0.03, 0.022, 0.003, brass, 1.2);
+    b.at(barX + 0.008, barY, 0.041, 0, Math.PI / 2);
+    b.lathe(0, 0, 0, [[0, 0], [0.004, 0], [0.004, 0.012], [0.0065, 0.016], [0, 0.019]], 10, brass, 1.4);
+    b.home();
     b.box(x1 + 0.05 + 0.005, (y0 + y1) / 2, 0.09, 0.01, y1 - y0 + 0.2, 0.18, wall, 0);
     b.box(x1 + 0.05 + 0.5, (y0 + y1) / 2 + 0.2, 0.18, 1.0, 2.0, 0.02, wall, 0);
     // the sill: a deep painted board reaching into the room
