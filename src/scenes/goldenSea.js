@@ -40,6 +40,7 @@ function sailboat(atmo, P) {
   };
   const dark = lin(P.zenith, 0.12);
   const deck = lin('#5a3826', 0.35);
+  const strake = lin(P.sun, 0.5); // the painted line along the hull catches the light
   const glow = lin(P.sun, 0.95);
   const dim = lin(P.horizon, 0.42);
   // hull: a loft of ten sections between bow and stern
@@ -55,6 +56,10 @@ function sailboat(atmo, P) {
       const d = [x1, -0.5, s * half(k1) * 0.35];
       tri(a, b, c, dark);
       tri(b, d, c, dark);
+      const rail = (x, k) => [x, sheer(k) - 0.02, s * (half(k) + 0.012)];
+      const under = (x, k) => [x, sheer(k) - 0.16, s * (half(k) * 0.96 + 0.012)];
+      tri(rail(x0, k0), rail(x1, k1), under(x0, k0), strake);
+      tri(rail(x1, k1), under(x1, k1), under(x0, k0), strake);
       tri(a, b, [x0, sheer(k0) - 0.05, 0], deck);
       tri(b, [x1, sheer(k1) - 0.05, 0], [x0, sheer(k0) - 0.05, 0], deck);
     }
@@ -148,6 +153,7 @@ export default {
       reflectivity: 0.8,
       facetLift: 0.14,
       detail: 1.0,
+      foam: 0.5,
     });
     scene.add(ocean.mesh);
 

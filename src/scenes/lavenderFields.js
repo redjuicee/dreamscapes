@@ -69,12 +69,29 @@ function withLavenderGround(material, atmo, u) {
           vec3 lav = mix(uLav, uLavHi, bloom * 0.8) * lit * lush;
           lav = mix(uLavDeep, lav, near);
           // soil lanes sit partly in the rows' shadow on the side away from the sun, with tufts of grass
-          float shadow = mix(0.6, 1.0, smoothstep(-0.2, 0.9, -r * uSunSide));
-          float tuft = smoothstep(0.55, 0.8, dsNoise(vec2(u * 1.7, v * 0.6))) * 0.6;
-          vec3 lane = mix(uSoil, uGrass, tuft) * shadow;
-          vec3 col = mix(lane, lav, cover);
+          float l = fract(u / ${ROW.toFixed(2)} + 0.5) * 2.0 - 1.0; // the same across a lane, so nothing jumps at its middle
+          float shadow = mix(0.62, 1.0, smoothstep(0.35, -0.6, l * uSunSide));
+          vec3 lane = mix(uSoil, uGrass, smoothstep(0.55, 0.8, dsNoise(vec2(u * 1.7, v * 0.6))) * 0.45);
           float fw = fwidth(u) / ${ROW.toFixed(2)};
-          vec3 avg = mix(uSoil * 0.85, (uLav + uLavHi) * 0.45 * lush, 0.6);
+          float close = 1.0 - smoothstep(0.012, 0.05, fw);
+          if (close > 0.0) {
+            // crumbled earth: clods lit from the sun's side, a trodden middle, pebbles and fallen florets
+            vec2 g = vec2(u, v);
+            float c0 = dsNoise(g * 5.0) * 0.55 + dsNoise(g * 13.0 + 4.0) * 0.45;
+            float c1 = dsNoise((g + vec2(0.035 * uSunSide, 0.01)) * 5.0) * 0.55 + dsNoise((g + vec2(0.035 * uSunSide, 0.01)) * 13.0 + 4.0) * 0.45;
+            float clod = 1.0 + (0.75 * (c0 - 0.5) + 3.2 * (c0 - c1)) * mix(0.45, 1.0, smoothstep(0.1, 0.45, abs(l)));
+            vec2 pc = floor(g * 11.0);
+            float ph = dsHash12(pc);
+            float pd = length(fract(g * 11.0) - 0.3 - 0.4 * vec2(dsHash12(pc + 5.0), dsHash12(pc + 9.0)));
+            float pebble = step(0.86, ph) * (1.0 - smoothstep(0.14, 0.24, pd));
+            lane = mix(lane * clod, mix(uSoil * 1.35, uLavHi * 1.1, step(0.94, ph)), pebble * 0.75);
+            lane = mix(mix(uSoil, uGrass, 0.1), lane, close);
+          }
+          lane *= shadow;
+          vec3 col = mix(lane, lav, cover);
+          // far off a row is thinner than a pixel: keep the field alive with broad drifts of bloom
+          float drifts = 0.72 + 0.56 * (0.6 * dsNoise(vec2(u * 0.045, v * 0.02)) + 0.4 * dsNoise(vec2(u * 0.16, v * 0.05) + 7.0));
+          vec3 avg = mix(uSoil * 0.85, (uLav + uLavHi) * 0.45 * lush, 0.6) * drifts;
           return mix(col, avg, smoothstep(0.18, 0.7, fw));
         }
 
@@ -374,7 +391,7 @@ export default {
         bloom: [0.35, 0.55, 1.4],
         godRays: { strength: 0.45, threshold: 2.6, tint: '#ffd6a0' },
         vignette: 0.4,
-        grade: { contrast: 1.12, saturation: 1.15, lift: '#120a16' },
+        grade: { contrast: 1.12, saturation: 1.18, lift: '#120a16' },
       },
       cameraAt(t, pos, target) {
         const v = -18 + Math.sin(t * 0.009) * 26;

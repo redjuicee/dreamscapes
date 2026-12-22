@@ -4,23 +4,24 @@ import { buildTerrain } from '../terrain.js';
 import { createBirds } from '../birds.js';
 import { addTreeRim, firGeometry, pineGeometry, scatterTrees } from '../trees.js';
 import { createParticles } from '../particles.js';
-import { fbm2, heading, lin, smoothstep, sunDirection } from '../util.js';
+import { createStalks, foliageMaterial, leafyShrub, plant } from '../flora.js';
+import { fbm2, heading, lin, mix3, ridged2, smoothstep, sunDirection } from '../util.js';
 
 const PALETTES = [
   {
     // golden dawn
     zenith: '#3f6fb0', horizon: '#ffc583', ground: '#24302c', sun: '#ffcf8c', fogTint: '#e3e6f4',
-    leafDark: '#0f2620', leafLight: '#3a6242', grade: { lift: '#041628', gain: '#fffaf0' }, exposure: 0.85, halo: 0.6,
+    leafDark: '#0f2620', leafLight: '#3a6242', grade: { lift: '#041628', gain: '#fffaf0' }, exposure: 0.96, halo: 0.6,
   },
   {
     // rose dawn
     zenith: '#4a64ae', horizon: '#ffb39c', ground: '#2a2a38', sun: '#ffbd94', fogTint: '#dcd4e8',
-    leafDark: '#13241d', leafLight: '#38553f', grade: { lift: '#0e0c22', gain: '#fff2ee' }, exposure: 0.85, halo: 0.6,
+    leafDark: '#13241d', leafLight: '#38553f', grade: { lift: '#0e0c22', gain: '#fff2ee' }, exposure: 0.95, halo: 0.6,
   },
   {
     // cool silver morning
     zenith: '#2a5fa0', horizon: '#f4cf94', ground: '#22302c', sun: '#ffe0a6', fogTint: '#dde8ec',
-    leafDark: '#0f2419', leafLight: '#2f5a38', grade: { lift: '#04121c', gain: '#f6fbff' }, exposure: 0.76, halo: 0.4,
+    leafDark: '#0f2419', leafLight: '#2f5a38', grade: { lift: '#04121c', gain: '#f6fbff' }, exposure: 0.84, halo: 0.4,
   },
 ];
 
@@ -94,7 +95,8 @@ function valleyFog({ atmo, heightAt, center, size, levels, thickness, opacity })
           float sd = max(dot(rd, uSunDir), 0.0);
           vec3 col = atmoBase(normalize(vec3(rd.x, 0.04, rd.z)));
           col = mix(col, uFogTint.rgb * vec3(0.86, 0.95, 1.12), mix(0.86, 0.3, sd * sd * sd)) + uSunColor * (0.25 * pow(sd, 4.0) + 0.6 * pow(sd, 24.0));
-          col *= 1.05 + 0.4 * n;
+          // warm where the light comes through, blue in the hollows away from it
+          col *= (1.05 + 0.5 * n) * mix(vec3(0.84, 0.96, 1.16), vec3(1.16, 1.03, 0.88), smoothstep(0.55, 0.98, sd));
           col = atmoFog(col, vView);
           gl_FragColor = vec4(col, a);
         }`,
@@ -141,8 +143,10 @@ export default {
     // haze, with fog lying in the valleys between them.
     const ridge = (x, z, z0, width, h, k) => {
       const wander = fbm2(noise, x / 900 + ox + k, k, 2) * 90;
-      const crest = 0.65 + 0.35 * fbm2(noise, x / 420 + ox - k, k * 3.1, 3);
-      return h * crest * Math.exp(-Math.pow((z - z0 - wander) / width, 2));
+      const crest = 0.6 + 0.35 * fbm2(noise, x / 420 + ox - k, k * 3.1, 3);
+      // the farther ridges rise to broken crests with spurs running down from them
+      const spurs = k > 1 ? 0.62 * ridged2(noise, x / 760 + ox + k * 7, z / 980 + k, 4) - 0.1 : 0;
+      return h * (crest + spurs) * Math.exp(-Math.pow((z - z0 - wander) / width, 2));
     };
     const height = (x, z) => {
       const knoll = 84 * Math.exp(-Math.pow((z - camZ - 70) / 200, 2)) * (0.85 + 0.15 * Math.cos(x / 260));
@@ -176,7 +180,7 @@ export default {
     });
     scene.add(terrain.mesh);
 
-    const pineLight = { ...light, sun: lin(P.sun, 1.3), sky: lin(P.zenith, 0.6) };
+    const pineLight = { ...light, sun: lin(P.sun, 1.7), sky: lin(P.zenith, 0.85) };
     const treeSpot = (x, z) => {
       const h = terrain.heightAt(x, z);
       if (h < 36) return false; // the valley floors lie under the fog, and trees standing in it look like reflections
@@ -209,7 +213,7 @@ export default {
       maxScale: 34,
       shade,
     });
-    scene.add(addTreeRim(firs, rimColor, 0.9));
+    scene.add(addTreeRim(firs, rimColor, 1.9));
     // Two old firs lean into the frame from either side of the lookout.
     const old = scatterTrees({ atmo, geometry: firs.geometry, count: 7, rng, area: [-1, 1, -1, 1], heightAt: () => 0, accept: () => true, minScale: 1, maxScale: 1 });
     {
@@ -221,7 +225,7 @@ export default {
       });
       old.computeBoundingSphere();
     }
-    scene.add(addTreeRim(old, rimColor, 0.7));
+    scene.add(addTreeRim(old, rimColor, 1.5));
     const near = scatterTrees({
       atmo,
       geometry: pine(7, 7),
@@ -237,8 +241,8 @@ export default {
     scene.add(addTreeRim(near, rimColor, 1.2));
     const far = scatterTrees({
       atmo,
-      geometry: pine(4, 5),
-      count: 6500,
+      geometry: pine(3, 5),
+      count: 8500,
       rng,
       area: [-2300, 2300, -2700, -560],
       heightAt: terrain.heightAt,
@@ -248,6 +252,36 @@ export default {
       shade,
     });
     scene.add(addTreeRim(far, rimColor, 1.0));
+
+    // Bracken, heather and long grass on the lookout, catching the light from behind.
+    {
+      const lookout = (rMax) => {
+        const x = rng.range(-260, 260);
+        const z = camZ - rng.range(10, rMax);
+        return [x, z];
+      };
+      const shrubs = [[], []];
+      for (let i = 0; i < 1500 && shrubs[0].length + shrubs[1].length < 330; i++) {
+        const [x, z] = lookout(170);
+        if (noise.noise(x / 26 + ox, z / 26) < 0.02) continue;
+        shrubs[rng.next() < 0.6 ? 0 : 1].push({ x, z, k: rng.range(2.2, 5.5), w: rng.range(1, 1.5), yaw: rng.range(-0.6, 0.6), tint: rng.range(0.75, 1.15) });
+      }
+      const bush = { rng, light: { ...pineLight, sun: lin(P.sun, 2.4) }, cards: 74, cardSize: 0.3, puffs: 5, tall: 0.12 };
+      const leaves = () => foliageMaterial(atmo, { shape: 'leaf', cells: 4, glow: lin(P.sun, 1.1) });
+      scene.add(plant(leafyShrub({ ...bush, dark: lin('#1c2a1c'), leaf: lin('#5a7040'), tip: lin('#a89a58') }), leaves(), shrubs[0], terrain.heightAt, { rng }));
+      scene.add(plant(leafyShrub({ ...bush, dark: lin('#2c1c2a'), leaf: lin('#7a4a68'), tip: lin('#c08aa0') }), leaves(), shrubs[1], terrain.heightAt, { rng }));
+      const grass = [];
+      for (let i = 0; i < 15000; i++) {
+        const [x, z] = lookout(120);
+        const g = noise.noise(x / 17 + ox, z / 17 + 5);
+        if (g < -0.25 + rng.next() * 0.3) continue;
+        const a = rng.range(0, 6.283);
+        grass.push({ x, y: terrain.heightAt(x, z) - 0.05, z, seed: rng.next(), lx: Math.cos(a) * 0.35, lz: Math.sin(a) * 0.35, h: rng.range(0.9, 2.4) * (0.8 + 0.5 * g), w: 0.035, c: mix3(lin('#6a7a3c'), lin('#c8a860'), rng.next()) });
+      }
+      const blades = createStalks({ atmo, spots: grass, kind: 'grass', foot: lin('#26301e'), sun: lin(P.sun, 1.7), sky: lin(P.zenith, 0.7), segments: 2, gust: [0.6, 0.3, 0.16, 0.8], facing: 0.6 });
+      scene.add(blades.object);
+      addUpdater(blades.update);
+    }
 
     scene.add(
       valleyFog({
@@ -283,7 +317,7 @@ export default {
         bloom: [0.28, 0.5, 2.2],
         godRays: { strength: 0.45, threshold: 1.6, tint: '#ffdcab' },
         vignette: 0.4,
-        grade: { contrast: 1.1, saturation: 1.15, ...P.grade },
+        grade: { contrast: 1.1, saturation: 1.2, ...P.grade },
       },
       cameraAt(t, pos, target) {
         const x = Math.sin(t * 0.011) * 120;

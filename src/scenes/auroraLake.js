@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { NOISE_GLSL, ATMO_GLSL } from '../atmosphere.js';
 import { buildTerrain } from '../terrain.js';
+import { addSnowDetail } from '../snow.js';
 import { firGeometry, pineGeometry, scatterTrees } from '../trees.js';
 import { fbm2, heading, lin, ridged2, smoothstep, sunDirection } from '../util.js';
 
@@ -98,7 +99,7 @@ function nightSky(atmo, { look, milkyAxis, strength, low, high, distance }) {
           float curtain = exp(-d1 * d1 * 10.0) * (0.12 + s1) + 0.6 * exp(-d2 * d2 * 6.0) * s2;
           float rays = 0.15 + 0.85 * pow(dsNoise(vec2(p.x * 5.0 + t * 3.0, 0.5)), 2.0);
           // bright lower edge, a long fade upwards
-          float fade = smoothstep(0.0, 0.06, fi) * pow(1.0 - fi, 1.6) * (1.0 + 1.5 * exp(-fi * 9.0));
+          float fade = smoothstep(0.0, 0.1, fi) * pow(1.0 - fi, 1.6) * (1.0 + 1.6 * exp(-fi * 7.0));
           vec3 c = mix(uAurLow, uAurHigh, smoothstep(0.2, 0.9, fi));
           acc += c * curtain * rays * fade;
         }
@@ -115,6 +116,8 @@ function nightSky(atmo, { look, milkyAxis, strength, low, high, distance }) {
         float above = smoothstep(-0.01, 0.05, rd.y);
         col += (stars(rd, band, pix) + milkyWay(rd, band)) * above;
         col += aurora(rd);
+        // the air low down glows with it, so the hills stand out against the sky all along the horizon
+        col += uAurLow * uAur * 0.075 * exp(-max(rd.y, 0.0) * 7.0) * (0.35 + 0.65 * smoothstep(-0.2, 1.0, dot(rd.xz, vec2(uLook.y, -uLook.x))));
         gl_FragColor = vec4(col, 1.0);
       }`,
     side: THREE.BackSide,
@@ -264,6 +267,7 @@ export default {
       shadowSoftness: 10,
       aoStrength: 0.01,
     });
+    addSnowDetail(terrain.mesh.material, { windAngle: rng.range(0, Math.PI), shade: [0.5, 0.66, 0.9], sun: lin('#b4c6ff', 0.9), relief: 1.1, reliefScale: 0.75, glints: 0.35 });
     scene.add(terrain.mesh);
 
     const pine = pineGeometry({
@@ -281,7 +285,7 @@ export default {
     const trees = scatterTrees({
       atmo,
       geometry: pine,
-      count: 2600,
+      count: 3300,
       rng,
       area: [-1600, 1600, -2000, 700],
       heightAt: terrain.heightAt,
@@ -291,7 +295,7 @@ export default {
         if (h < 4 || h > 380) return false;
         const [, ny] = terrain.normalAt(x, z);
         // Clumps with snowy clearings between them, thinning out up the slopes.
-        return ny > 0.8 && noise.noise(x / 150 + ox, z / 150) > -0.1 + h / 900;
+        return ny > 0.8 && noise.noise(x / 150 + ox, z / 150) > 0.0 + h / 900 && noise.noise(x / 45, z / 45 + ox) > -0.4;
       },
       minScale: 10,
       maxScale: 24,
