@@ -14,14 +14,14 @@ const PALETTES = [
     trees: ['#58b98c', '#8fd08a', '#f59a86', '#f7c667', '#2f9f8c', '#ffd7c9'], trunk: '#b98a62',
     walls: ['#fffaf0', '#fff0d2', '#ffe3d6'], roofs: ['#f47c62', '#f6b14c', '#3fa9a0'], window: '#ffd766',
     accent: ['#f2654f', '#ffc857', '#2f9f9a'], cloud: '#ffffff', bird: ['#ffffff', '#ff9d86', '#ffd36b'], flower: ['#ff8f7c', '#ffd15c', '#ffffff'],
-    key: ['#fff2de', 0.62], fill: ['#e6ecf2', 0.5], lamp: ['#ffe2a0', 0.25], glow: 0, lit: 0.95,
+    key: ['#fff2de', 0.62], fill: ['#f3e9e6', 0.5], lamp: ['#ffe2a0', 0.25], glow: 0, lit: 0.95,
   },
   {
     // deep sea-blue and white, one spot of gold
     sky: ['#ffffff', '#f0f7fb', '#d8eaf5', '#b5d6ec', '#86bbdf', '#5a9ccd'],
     sun: ['#ffd05a', '#fff0b8'], mountains: ['#7db3da', '#dfeef8'], cap: '#ffffff',
     hills: ['#e6f2fa', '#bcdaee', '#8dbfe2', '#5b9bcd', '#3578b3', '#1d5a96'], lift: '#ffffff',
-    river: ['#2f78b8', '#1f619f', '#174f88', '#103f72'], foam: '#e8f4fb',
+    river: ['#ffffff', '#deedf8', '#bcdaef', '#97c5e5'], foam: '#ffffff',
     trees: ['#ffffff', '#cfe5f3', '#6fabd6', '#2f74b0', '#e9f4fb', '#1b5590'], trunk: '#e4eef5',
     walls: ['#ffffff', '#eef6fb', '#dcebf6'], roofs: ['#1f5f9d', '#3c86c2', '#154a82'], window: '#ffcf57',
     accent: ['#e9523f', '#ffc94f', '#ffffff'], cloud: '#ffffff', bird: ['#ffffff', '#ffffff', '#ffd05a'], flower: ['#ffffff', '#bfe0f3', '#ffd05a'],
@@ -36,7 +36,7 @@ const PALETTES = [
     trees: ['#f08a2f', '#d9572b', '#f6b84a', '#2f8f8c', '#b5442a', '#f3d27e'], trunk: '#7d5236',
     walls: ['#fff2da', '#f4dcb4', '#e9c795'], roofs: ['#1f7f84', '#c14f2c', '#8a4a30'], window: '#ffd769',
     accent: ['#1f8a8c', '#f2a03a', '#d8502b'], cloud: '#fff8ea', bird: ['#fff8ea', '#2f9b98', '#f2a03a'], flower: ['#f6b84a', '#fff2da', '#e4632f'],
-    key: ['#ffecd0', 0.67], fill: ['#ebe6de', 0.45], lamp: ['#ffd896', 0.25], glow: 0, lit: 0.95,
+    key: ['#ffecd0', 0.67], fill: ['#f0e2d6', 0.47], lamp: ['#ffd896', 0.25], glow: 0, lit: 0.95,
   },
   {
     // the same box after dark: the room lamp is off and small lights hide behind every sheet
@@ -376,7 +376,7 @@ const UNTONE_GLSL = /* glsl */ `
   vec3 untone(vec3 c) {
     const mat3 outInv = mat3(0.643038, 0.059269, 0.005962, 0.311187, 0.931436, 0.063929, 0.045775, 0.009295, 0.930118);
     const mat3 inInv = mat3(1.764741, -0.147028, -0.036337, -0.675778, 1.160252, -0.162436, -0.088963, -0.013224, 1.198773);
-    vec3 y = clamp(outInv * c, 0.0, 0.985);
+    vec3 y = clamp(outInv * c, 0.0, 0.94);
     vec3 a = 1.0 - 0.983729 * y;
     vec3 b = 0.0245786 - 0.432951 * y;
     vec3 v = (-b + sqrt(b * b + 4.0 * a * (0.000090537 + 0.238081 * y))) / (2.0 * a);
@@ -477,10 +477,13 @@ const PAPER_FS = UNTONE_GLSL + /* glsl */ `
       float through = exp(-away * away) * smoothstep(-24.0, -31.0, vWorld.z);
       col += paper * uLamp * through * (0.75 + 0.5 * card.r);
       // after dark: strips of light hidden behind the sheet in front wash up this one
-      col += paper * uGlow * (0.1 + 1.15 * near * near + 0.35 * exp(-max(vTex.z, 0.0) * 0.6) * 0.25) * (0.8 + 0.4 * card.r);
+      col += paper * uGlow * (0.07 + 0.62 * near * (0.35 + 0.65 * near) + 0.1 * exp(-max(vTex.z, 0.0) * 0.6)) * (0.8 + 0.4 * card.r);
     } else if (kind > 1.5 && kind < 2.5) {
       col = mix(col, vCol * (0.8 + 0.4 * card.r), uLit);
     }
+    // ease into white, so a lit sheet never clips flat
+    vec3 over = max(col - 0.72, 0.0);
+    col = min(col, 0.72) + 0.24 * (1.0 - exp(-over / 0.24));
     gl_FragColor = vec4(untone(max(col, 0.0)), 1.0);
   }`;
 
@@ -573,6 +576,30 @@ function addHouse(kit, rng, P, w, h) {
   }
   const c = w * 0.09;
   kit.cut([[w * 0.2 - c, h], [w * 0.2 + c, h], [w * 0.2 + c, g + 0.12 * w], [w * 0.2 - c, g + 0.12 * w]], -d * 0.4, 0.12, wall);
+}
+
+// A sheep: a scalloped fleece on four strips, with its head down in the grass.
+function addSheep(kit, rng, P, s, turn) {
+  const dark = colour(P.hills[5]);
+  const f = turn;
+  for (const x of [-0.42, -0.2, 0.22, 0.42]) kit.cut([[x - 0.05, -0.35], [x + 0.05, -0.35], [x + 0.05, 0.3], [x - 0.05, 0.3]].map(([a, b]) => [a * s, b * s]), -0.02, 0.03, dark);
+  const fleece = circle(0, 0, 1, 72).map(([x, y], i) => {
+    const k = 0.86 + 0.14 * Math.abs(Math.sin((i / 72) * Math.PI * 9));
+    return [x * k * 0.66 * s, (y * k * 0.44 + 0.46) * s];
+  });
+  kit.cut(fleece, 0.05, 0.08, colour('#ffffff'));
+  kit.cut(circle(0, 0, 1, 20).map(([x, y]) => [(f * 0.68 + x * 0.17) * s, (0.5 + y * 0.23) * s]), 0.14, 0.05, dark);
+}
+
+// A tuft: a few pointed blades cut from one scrap.
+function addTuft(kit, rng, s, color) {
+  const n = 5;
+  const pts = [[-0.5 * s, -0.3 * s], [0.5 * s, -0.3 * s]];
+  for (let i = n - 1; i >= 0; i--) {
+    const x = ((i + 0.5) / n - 0.5) * s;
+    pts.push([x + 0.1 * s, 0], [x * 1.5, s * rng.range(0.55, 1) * (1 - Math.abs(x / s))], [x - 0.1 * s, 0]);
+  }
+  kit.cut(pts, 0, 0.04, color);
 }
 
 // A crane folded from one square: pointed body, neck, tail and two creased wings (z = out).
@@ -757,6 +784,27 @@ export default {
         addTree(kit, rng, P, kind, tall, colour(rng.pick(P.trees)));
       }
     }
+    // small things on the near slopes: tufts, single blossoms, a few sheep
+    for (const h of hills) {
+      if (h.k < 3) continue;
+      const seen = (24 - h.z) * 0.84 * lerp(1, 0.4, narrow);
+      for (let i = 0; i < 15; i++) {
+        const x = h.bank + h.s * rng.range(0.3, seen);
+        const ply = rng.next() < 0.5 ? 1 : 2;
+        const s = rng.range(0.4, 0.75);
+        kit.at(x, onHill(h, x, ply) - 0.02, h.z + (ply - 1) * 0.55 + 0.3, 0, rng.range(-0.15, 0.15), 1, rng);
+        if (i % 5 === 4) {
+          kit.cut([[-0.02, -0.3], [0.02, -0.3], [0.02, 0.5], [-0.02, 0.5]], 0, 0.02, colour(P.hills[4]));
+          kit.cut(circle(0, 0.55, 0.2, 40).map(([a, b], q) => [a * (0.75 + 0.25 * Math.abs(Math.sin((q / 40) * Math.PI * 5))), 0.55 + (b - 0.55) * (0.75 + 0.25 * Math.abs(Math.sin((q / 40) * Math.PI * 5)))]), 0.06, 0.03, colour(rng.pick(P.flower)));
+        } else addTuft(kit, rng, s, colour(rng.pick([P.hills[1], P.hills[2], P.hills[4]])));
+      }
+    }
+    const flock = hills.find((h) => h.k === 5 && h.s === -side);
+    for (let i = 0; i < 4; i++) {
+      const x = flock.bank + flock.s * (1.6 + i * 1.75 + rng.range(-0.3, 0.3)) * lerp(1, 0.8, narrow);
+      kit.at(x, onHill(flock, x, 2) + 0.12, flock.z + 1.0, 0, rng.range(-0.08, 0.08), 1, rng);
+      addSheep(kit, rng, P, rng.range(0.8, 1.05), rng.sign());
+    }
     const village = (h, from, count, big) => {
       for (let i = 0; i < count; i++) {
         const w = big * rng.range(0.85, 1.15);
@@ -918,7 +966,7 @@ export default {
       const uFlap = { value: new THREE.Vector4() };
       const mesh = add(birdGeometry(core, colour(P.bird[i % 3]), colour(P.sky[5])), uFlap);
       const rank = Math.ceil(i / 2);
-      return { mesh, uFlap, a: rng.range(0, 6), dx: -rank * 2.3 + rng.range(-0.5, 0.5), dy: (i % 2 ? 0.8 : -0.5) * rank + rng.range(-0.3, 0.3), dz: (i % 2 ? 1 : -1) * rank * 1.3, size: rng.range(0.62, 0.85) };
+      return { mesh, uFlap, a: rng.range(0, 6), dx: -rank * 3.0 + rng.range(-0.5, 0.5), dy: (i % 2 ? 0.8 : -0.5) * rank + rng.range(-0.3, 0.3), dz: (i % 2 ? 1 : -1) * rank * 1.3, size: rng.range(0.95, 1.25) };
     });
 
     const keeper = new THREE.Object3D();
@@ -968,7 +1016,7 @@ export default {
     const back = 24 * (1 + 0.16 * narrow);
     const phase = rng.range(0, 6);
     return {
-      post: { exposure: 1, bloom: P.glow ? [0.12, 0.5, 1.2] : [0, 0.1, 10], vignette: 0.12, grade: {} },
+      post: { exposure: 1, bloom: P.glow ? [0.06, 0.6, 1.0] : [0, 0.1, 10], vignette: 0.12, grade: {} },
       cameraAt(t, pos, target) {
         const x = 4.4 * Math.sin(t * 0.024 + phase) * (1 - 0.45 * narrow);
         pos.set(x, 8.4 + 0.9 * Math.sin(t * 0.019), back + 1.4 * Math.sin(t * 0.015 + 2));
