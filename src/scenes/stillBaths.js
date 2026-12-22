@@ -980,8 +980,8 @@ function growTree(rng, base, tall) {
 export default {
   id: 'still-baths',
   title: 'Still Baths',
-  subtitle: 'White tile, warm water and nobody there, hall after hall',
-  swatch: ['#d9f3f4', '#38a9bd'],
+  subtitle: 'Warm water, cool tile and nobody there, hall after hall',
+  swatch: ['#d3efe0', '#3fae8c'],
   seed: 1,
 
   build({ scene, atmo, rng, renderer, camera, addUpdater }) {

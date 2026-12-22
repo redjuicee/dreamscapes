@@ -16,7 +16,7 @@ const PALETTES = [
     // pale lemon: a clear cold evening with the sun behind high thin cloud
     zenith: '#7c9bc0', mid: '#c3d0d2', low: '#f6eab6', rim: '#fbf0c0', sun: '#fff3c4', sunI: 0.95, az: [7, 13], el: [6.5, 8.5],
     veil: ['#fbf4de', '#94a0ae'], cover: 0.56, streak: 0.6, disc: 1, gap: 0,
-    ink: '#16181d', reed: '#5a4a34', plume: '#c9ae84', wood: '#4a443e', land: '#7c8488', fog: 0.0016, mist: 0.25, swatch: null,
+    ink: '#16181d', reed: '#5a4a34', plume: '#c9ae84', wood: '#4a443e', land: '#7c8488', fog: 0.0016, mist: 0.25,
     exposure: 1.0, grade: { contrast: 1.08, saturation: 1.06, lift: '#05070c', gain: '#fffdf6' },
   },
   {
