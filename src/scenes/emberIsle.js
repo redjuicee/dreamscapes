@@ -138,7 +138,7 @@ function lavaTexture(map) {
 // plates whose cracks glow; where the flow runs hot and deep the crust gives way to molten
 // gold. The crust pattern drifts down the channel with the classic two-phase flow-map trick
 // (two copies, each reset while the other is in full view), slow enough to read as calm.
-function addLava(material, { map, texture, hot, warm, crack, crust }) {
+function addLava(material, { map, texture, hot, warm, crack, crust, skyLight }) {
   const base = material.onBeforeCompile;
   material.onBeforeCompile = (shader) => {
     base(shader);
@@ -149,6 +149,7 @@ function addLava(material, { map, texture, hot, warm, crack, crust }) {
       uLavaWarm: { value: new THREE.Color(...warm) },
       uLavaCrack: { value: new THREE.Color(...crack) },
       uLavaCrust: { value: new THREE.Color(...crust) },
+      uLavaSky: { value: skyLight },
     });
     shader.vertexShader = shader.vertexShader
       .replace('#include <fog_pars_vertex>', '#include <fog_pars_vertex>\nvarying vec3 vLavaW;')
@@ -163,7 +164,8 @@ function addLava(material, { map, texture, hot, warm, crack, crust }) {
         uniform vec3 uLavaHot;
         uniform vec3 uLavaWarm;
         uniform vec3 uLavaCrack;
-        uniform vec3 uLavaCrust;`,
+        uniform vec3 uLavaCrust;
+        uniform vec3 uLavaSky; // where the night's own light comes from`,
       )
       .replace(
         'void main() {',
@@ -189,6 +191,16 @@ function addLava(material, { map, texture, hot, warm, crack, crust }) {
           vec2 pl = p - lean * 1.6;
           float r1 = dsNoise(pl * 0.11 + 2.0 * dsNoise(pl * 0.04)) + 0.35 * dsNoise(pl * 0.5);
           gl_FragColor.rgb *= clamp(1.0 + (r1 - r0) * 4.5 * fine, 0.25, 2.6);
+          // further off, on the cone: gullies, ribs and old flows that the mesh is too coarse for,
+          // picked out by the light of the sky on one side
+          float broad = smoothstep(0.9, 2.2, mpp) * (1.0 - smoothstep(14.0, 40.0, mpp));
+          if (broad > 0.0) {
+            vec3 q = vLavaW * vec3(0.019, 0.007, 0.019);
+            vec3 qs = q + uLavaSky * vec3(0.19, 0.07, 0.19);
+            float g0 = abs(dsNoise3(q) - 0.5) * 2.0 + abs(dsNoise3(q * 2.7 + 5.0) - 0.5);
+            float g1 = abs(dsNoise3(qs) - 0.5) * 2.0 + abs(dsNoise3(qs * 2.7 + 5.0) - 0.5);
+            gl_FragColor.rgb *= mix(1.0, clamp(1.0 + (g0 - g1) * 4.2, 0.2, 3.2) * (0.5 + 1.1 * min(g0, 1.0)), broad);
+          }
           // on the ground around you, a few seams still glow deep between the slabs
           float seamD = length(vLavaW - cameraPosition);
           float seamKeep = (1.0 - smoothstep(420.0, 1100.0, seamD));
@@ -607,7 +619,7 @@ export default {
       albedo,
       sunDir: P.moonOn ? moonDir : sunDirection(moonAz, 60),
       sun: moonLight,
-      sky: lin('#3a4a78', 1.1),
+      sky: lin('#3a4a78', 1.9),
       ground: lin(P.fire, 0.01),
       rim: lin(P.fire, 0.035),
       shadowSoftness: 6,
@@ -641,10 +653,11 @@ export default {
     addLava(terrain.mesh.material, {
       map,
       texture,
-      hot: lin(P.hot, 7),
+      hot: lin(P.hot, 5.5),
       warm: lin(P.warm, 3.2),
       crack: lin(P.crack, 2.6),
       crust: lin('#3a0a04', 0.05),
+      skyLight: moonDir,
     });
     const disposeMesh = terrain.mesh.geometry.dispose.bind(terrain.mesh.geometry);
     terrain.mesh.geometry.dispose = () => {
@@ -658,7 +671,7 @@ export default {
     {
       const dice = makeRng(Math.floor(ox * 4096));
       const fromFire = new THREE.Vector3(V.x - camX, D * 0.12, V.z - camZ).normalize();
-      const blockLight = { sunDir: fromFire, sun: lin(P.fire, 2.6), sky: P.moonOn ? lin(P.moon, 0.42) : lin('#8aa0d0', 0.4), ground: lin(P.fire, 0.1) };
+      const blockLight = { sunDir: fromFire, sun: lin(P.fire, 2.6), sky: P.moonOn ? lin(P.moon, 0.75) : lin('#8aa0d0', 0.75), ground: lin(P.fire, 0.1) };
       const spotAt = (a, c) => ({ x: fwd.x * a + side.x * c, z: fwd.z * a + side.z * c });
       const clear = (o) => sampleMap(map, map.I, o.x, o.z) < 0.01 && sampleMap(map, glowNear, o.x, o.z) < 0.25;
       const rockMat = withSurface(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, { key: 'ember-rock', code: ROCK_DETAIL });
@@ -768,7 +781,7 @@ export default {
     return {
       post: {
         exposure: 1.05,
-        bloom: [0.75, 0.6, 1.0],
+        bloom: [0.38, 0.42, 1.12],
         vignette: 0.45,
         grade: { contrast: 1.1, saturation: 1.12, lift: P.lift, gain: P.gain },
       },

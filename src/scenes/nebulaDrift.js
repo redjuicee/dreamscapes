@@ -119,7 +119,9 @@ function nebulaSky(atmo, opts) {
         vec3 p = rd * 2.5 + uSeed;
         // domain warp: soft billows folded into each other, gently enough not to smear
         vec3 w = vec3(dsNoise3(p * 1.4 + 1.7), dsNoise3(p * 1.4 + 9.2), dsNoise3(p * 1.4 + 5.1)) - 0.5;
-        vec3 q = p + w * 0.62;
+        vec3 q = p + w * 0.3;
+        // a second, finer fold breaks the billows into curls and wisps instead of long smears
+        q += (vec3(dsNoise3(q * 5.1 + 3.3), dsNoise3(q * 5.1 + 11.7), dsNoise3(q * 5.1 + 7.9)) - 0.5) * 0.12;
         float n = gas(q * 1.15);
         float fine = gas(q * 4.6 + 3.0);
         float lace = filaments(q * 2.6 + fine * 0.5);
@@ -130,10 +132,11 @@ function nebulaSky(atmo, opts) {
         float dens = smoothstep(0.3, 0.72, n + (fall - 0.5) * 0.4);
         vec3 col = mix(uNebB, uNebA, smoothstep(0.42, 0.6, n + w.x * 0.45 + (fine - 0.5) * 0.12));
         float core = smoothstep(0.5, 1.0, fall * (0.6 + 0.6 * dens));
-        col = mix(col, uNebCore, core * 0.26);
+        col = mix(col, uNebCore, core * 0.16);
+        col *= mix(vec3(1.0), col / max(dot(col, vec3(0.3, 0.5, 0.2)), 0.05), 0.3); // richer colour where it glows
         vec3 e = col * dens * dens * (0.1 + 1.35 * fine * fine) * fall * 0.75;
-        e += mix(col, uNebCore, 0.3) * lace * lace * dens * fall * 0.75;
-        e += mix(col, uNebCore, 0.5) * rim * dens * fall * 0.2; // starlight on the edges of the dust
+        e += mix(col, uNebCore, 0.18) * lace * lace * dens * fall * 0.75;
+        e += mix(col, uNebCore, 0.4) * rim * dens * fall * 0.26; // starlight on the edges of the dust
         e += uNebCore * core * core * 0.1;
         float hide = dust * smoothstep(0.05, 0.45, fall);
         e *= 1.0 - 0.9 * hide;
@@ -341,11 +344,11 @@ export default {
     // Live light: the star from ahead, the nebula's glow as a soft fill, and a dim bounce from behind.
     const star = new THREE.DirectionalLight(P.star, 5.0);
     star.position.copy(sunDir).multiplyScalar(100);
-    const glowLight = new THREE.DirectionalLight(P.a, 0.8);
+    const glowLight = new THREE.DirectionalLight(P.a, 2.2);
     glowLight.position.copy(nebDir).multiplyScalar(100).add(new THREE.Vector3(0, 30, 0));
     const back = new THREE.DirectionalLight(new THREE.Color(P.fill).lerp(new THREE.Color('#ffffff'), 0.45), 4.2);
     back.position.copy(sunDir).multiplyScalar(-100).add(new THREE.Vector3(60, 70, 0));
-    const amb = new THREE.HemisphereLight(new THREE.Color(P.b).lerp(new THREE.Color('#ffffff'), 0.3), P.dust, 0.9);
+    const amb = new THREE.HemisphereLight(new THREE.Color(P.b).lerp(new THREE.Color('#ffffff'), 0.3), P.dust, 1.8);
     scene.add(star, glowLight, back, amb);
 
     // --- The asteroid field: a slab along our path that wraps around us as we glide.
