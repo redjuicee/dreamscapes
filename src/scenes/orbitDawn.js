@@ -187,13 +187,21 @@ const FRAGMENT = /* glsl */ `
       float hgt = fbmN(m * 8.0 + cw * 1.6 + uSeed * 1.7, oct) - uSeaLevel;
       float land = smoothstep(-0.003, 0.004, hgt);
       float coast = land * (1.0 - smoothstep(0.0, 0.07, hgt));
+      vec3 ground = vec3(0.0);
+      if (land > 0.0) {
       float veg = dsFbm3(m * 14.0 + 2.0);
-      vec3 ground = mix(uLand, uDry, smoothstep(0.35, 0.7, veg + hgt * 1.5)) * (0.7 + 0.6 * dsNoise3(m * 120.0));
+      ground = mix(uLand, uDry, smoothstep(0.35, 0.7, veg + hgt * 1.5)) * (0.7 + 0.6 * dsNoise3(m * 120.0));
       // hills and river valleys catch the light; shallow water pales towards the shore
       vec3 hq = m * 170.0 + cw * 3.0;
-      float hill = dsFbm3(hq);
-      float slope = (hill - dsFbm3(hq + uSpin * uMoonDir * 0.22)) * (1.0 - smoothstep(0.002, 0.012, foot));
-      ground *= (clamp(0.55 + 0.6 * hill + slope * 3.0, 0.2, 1.8) + 0.3 * coast) * (0.45 + 1.1 * smoothstep(0.3, 0.7, dsFbm3(m * 24.0 + 7.0)));
+      float hill = 0.5;
+      float slope = 0.0;
+      if (foot < 0.02) {
+        hill = dsNoise3(hq);
+        slope = (hill - dsNoise3(hq + uSpin * uMoonDir * 0.3)) * 0.55 * (1.0 - smoothstep(0.002, 0.012, foot));
+        hill = hill * 0.6 + 0.4 * dsNoise3(hq * 2.9);
+      }
+      ground *= (clamp(0.55 + 0.6 * hill + slope * 3.0, 0.2, 1.8) + 0.3 * coast) * (0.45 + 1.1 * smoothstep(0.3, 0.7, 1.0 - veg));
+      }
       float shoal = smoothstep(-0.03, 0.0, hgt);
       vec3 alb = mix(uSea * (0.6 + 0.7 * smoothstep(-0.12, 0.0, hgt) + 1.6 * shoal * shoal), ground, land);
 
@@ -227,9 +235,10 @@ const FRAGMENT = /* glsl */ `
       vec3 lm = uSpin * normalize(nc + (uMoonDir - nc * dot(uMoonDir, nc)) * 0.007);
       vec3 ls = uSpin * normalize(nc + (uSun - nc * dot(uSun, nc)) * 0.005);
       float body = smoothstep(lo + 0.02, lo + 0.3, c0);
-      float reliefM = clamp(0.12 + body * 0.75 + (c0 - clouds(lm, 5)) * 2.6, 0.0, 1.0);
-      float reliefS = clamp(0.2 + body * 0.5 + (c0 - clouds(ls, 5)) * 4.0, 0.0, 1.0);
+      // (only where there is cloud, and for the sun only where it has risen)
       float muC = dot(nc, uSun);
+      float reliefM = dens > 0.0 ? clamp(0.12 + body * 0.75 + (c0 - clouds(lm, 5)) * 2.6, 0.0, 1.0) : 0.0;
+      float reliefS = dens > 0.0 && muC > -0.06 ? clamp(0.2 + body * 0.5 + (c0 - clouds(ls, 5)) * 4.0, 0.0, 1.0) : 0.0;
       vec3 slc = sunlight(pc) * uSunC;
       vec3 cl = slc * (max(muC, 0.0) * 6.0 + 1.6 * smoothstep(-0.06, 0.04, muC)) * (0.2 + 1.3 * reliefS);
       cl += uMoonC * (0.018 + 0.78 * max(dot(nc, uMoonDir), 0.0) * (0.15 + 1.35 * reliefM * reliefM));

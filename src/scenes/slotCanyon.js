@@ -586,8 +586,8 @@ export default {
           float l2 = dsNoise(vec2(b * 1.5, 9.1));
           float l3 = dsNoise(vec2(b * 5.2, vP.z * 0.05 + 1.3));
           vec3 alb = mix(uRock, uPale, smoothstep(0.5, 0.85, l1) * 0.7);
-          alb = mix(alb, uDeep, smoothstep(0.55, 0.9, l2) * 0.45 * mid + smoothstep(0.62, 0.2, l1) * 0.22);
-          float line = smoothstep(0.16, 0.02, abs(l3 - 0.5)) * dsNoise(vec2(vP.z * 0.13 + b * 0.3, b * 0.8));
+          alb = mix(alb, uDeep, smoothstep(0.55, 0.9, l2) * 0.45 * mid + (1.0 - smoothstep(0.2, 0.62, l1)) * 0.22);
+          float line = (1.0 - smoothstep(0.02, 0.16, abs(l3 - 0.5))) * dsNoise(vec2(vP.z * 0.13 + b * 0.3, b * 0.8));
           alb *= 1.0 + ((l3 - 0.5) * 0.42 - 0.38 * line) * fine;
           // grain and the odd dark streak where water has run
           float grain = dsNoise3(vP * vec3(4.0, 9.0, 4.0));

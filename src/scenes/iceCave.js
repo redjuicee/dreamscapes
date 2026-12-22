@@ -222,8 +222,8 @@ function iceMaterial(atmo, P, shape, loose) {
           vec3 md = normalize(uMouth - vWorld);
           col += uMouthLight * vec3(0.6, 0.86, 1.0) * pow(clamp(dot(I, md) * 0.5 + 0.5, 0.0, 1.0), 6.0) * 0.4;
           // a crust of old snow where it lies flat enough to stay
-          float crust = smoothstep(0.78, 0.98, N.y + (dsNoise3(vWorld * 4.0 + 9.0) - 0.5) * 0.5);
-          col = mix(col, (above * 0.75 + uMouthLight * 0.12) * (0.8 + 0.35 * dsNoise3(vWorld * 23.0)), crust * 0.7);
+          float crust = N.y > 0.53 ? smoothstep(0.78, 0.98, N.y + (dsNoise3(vWorld * 4.0 + 9.0) - 0.5) * 0.5) : 0.0;
+          if (crust > 0.0) col = mix(col, (above * 0.75 + uMouthLight * 0.12) * (0.8 + 0.35 * dsNoise3(vWorld * 23.0)), crust * 0.7);
         } else {
           col += above * smoothstep(0.35, 0.95, N.y) * (0.3 + 0.6 * dsNoise3(vWorld * 7.0)) + uMouthLight * smoothstep(0.5, 1.0, N.y) * 0.1;
         }
@@ -258,15 +258,16 @@ function iceMaterial(atmo, P, shape, loose) {
         vec3 R = reflect(-V, N);
         float fres = 0.035 + 0.965 * pow(1.0 - NdV, 5.0);
         float hit = mouthHit(vWorld, R, 0.35);
-        vec3 inside = iceGlow(vWorld + R * 7.0, 0.5) * 0.8;
-        col = mix(col, mix(inside, outside(R) * 1.15, hit), fres * 0.85);
+        vec3 seen = hit < 1.0 ? iceGlow(vWorld + R * 7.0, 0.5) * 0.8 : vec3(0.0);
+        if (hit > 0.0) seen = mix(seen, outside(R) * 1.15, hit);
+        col = mix(col, seen, fres * 0.85);
         vec3 H = normalize(V + m / dm + vec3(0.0, 1e-4, 0.0));
         float sp = max(dot(N, H), 0.0);
         col += uMouthLight * fall * (pow(sp, 90.0) * 1.5 + pow(sp, 14.0) * 0.16);
 
         // a breath of mist towards the daylight
         float haze = 1.0 - exp(-dist * 0.0022);
-        col = mix(col, uMouthLight * 0.42 + uDeepIce, haze * (0.35 + 0.65 * smoothstep(40.0, 0.0, dm)));
+        col = mix(col, uMouthLight * 0.42 + uDeepIce, haze * (0.35 + 0.65 * (1.0 - smoothstep(0.0, 40.0, dm))));
         gl_FragColor = vec4(max(col, 0.0), 1.0);
       }`,
   });
@@ -320,7 +321,7 @@ function floorMaterial(atmo, P, shape) {
         float v = -vWorld.z;
         vec2 p = vWorld.xz;
         float px = max(length(dFdx(p)), length(dFdy(p)));
-        float open = smoothstep(uMouth.z + 3.0, uMouth.z - 12.0, vWorld.z);
+        float open = 1.0 - smoothstep(uMouth.z - 12.0, uMouth.z + 3.0, vWorld.z);
 
         // which side of the waterline are we on?
         float mid = caveX(v) + uStream.y * sin(v * uStream.z + uStream.w);
@@ -354,15 +355,19 @@ function floorMaterial(atmo, P, shape) {
         vec3 bank = stone * light * 2.2 + mix(roof * 0.5, uMouthLight, mouthHit(vWorld, R, 0.6) * 0.8) * fr * (0.12 + 0.5 * bump * dsNoise(p * 7.0));
         float glaze = smoothstep(0.52, 0.7, dsNoise(p * 0.42 + 31.0) + smoothstep(3.0, 9.0, edge) * 0.35);
         glaze *= smoothstep(0.1, 0.8, edge);
+        vec3 col = bank;
+        if (glaze > 0.0 && water < 1.0) {
         vec3 Ng = normalize(vec3((dsNoise(p * 1.3) - 0.5) * 0.12, 1.0, (dsNoise(p * 1.3 + 9.0) - 0.5) * 0.12));
         vec3 Rg = reflect(-V, Ng);
         Rg.y = abs(Rg.y);
         float fg = 0.05 + 0.9 * pow(1.0 - clamp(dot(Ng, V), 0.0, 1.0), 4.0);
         vec3 skin = mix(bank * 0.6 + roof * vec3(0.12, 0.2, 0.26), mirror(vWorld, Rg), fg);
         skin += (roof * 0.35 + uMouthLight * fall * 0.25) * smoothstep(0.55, 0.9, dsNoise(p * 3.1) * 0.6 + dsNoise(p * 0.9) * 0.5) * 0.5;
-        vec3 col = mix(bank, skin, glaze);
+        col = mix(bank, skin, glaze);
+        }
 
         // the stream: it slides towards the light, over the same stones
+        if (water > 0.0) {
         float t = uTime;
         float wd = exp(-dist * 0.035);
         vec2 w = vec2(p.x * 1.0, p.y * 0.42 + t * 0.75);
@@ -390,6 +395,7 @@ function floorMaterial(atmo, P, shape) {
         float lip = smoothstep(-0.35, -0.04, edge) * smoothstep(0.4, 0.62, dsNoise(p * 1.4 + 13.0));
         stream = mix(stream, roof * 0.55 + uMouthLight * fall * 0.35, lip * 0.55);
         col = mix(col, stream, water);
+        }
         // the blocks sit in their own shade, with a little blue light leaking out round the foot
         float under = 0.0;
         for (int i = 0; i < 12; i++) {
@@ -399,7 +405,7 @@ function floorMaterial(atmo, P, shape) {
         col = col * (1.0 - 0.62 * under) + roof * vec3(0.05, 0.12, 0.16) * under;
 
         float haze = 1.0 - exp(-dist * 0.0022);
-        col = mix(col, uMouthLight * 0.42 + uDeepIce, haze * (0.3 + 0.7 * smoothstep(40.0, 0.0, dm)) * (1.0 - open * 0.7));
+        col = mix(col, uMouthLight * 0.42 + uDeepIce, haze * (0.3 + 0.7 * (1.0 - smoothstep(0.0, 40.0, dm))) * (1.0 - open * 0.7));
         gl_FragColor = vec4(max(col, 0.0), 1.0);
       }`,
   });

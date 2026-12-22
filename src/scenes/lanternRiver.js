@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, ATMO_GLSL, withAtmosphere } from '../atmosphere.js';
-import { withSurface } from '../flora.js';
 import { broadleafGeometry, paint, scatterInstances } from '../natureKit.js';
 import { buildTerrain } from '../terrain.js';
 import { DEG, fbm2, heading, lerp, lin, mix3, smoothstep, sunDirection } from '../util.js';
@@ -146,7 +145,7 @@ function lanternField(atmo, P, items, { floating }) {
         vec3 tint = mix(vec3(1.0), vec3(1.0, 0.8, 0.72), fract(vSeed * 7.7));
         vec3 col = mix(uPaper * tint, uHot, flame) * (0.6 + 0.6 * (1.0 - up * 0.6));
         // close by, the lantern shows how it was made
-        float seen = 1.0 - smoothstep(0.03, 0.12, fwidth(vUp));
+        float seen = cameraPosition.y > 0.0 ? 1.0 - smoothstep(0.03, 0.12, fwidth(vUp)) : 0.0;
         if (seen > 0.0) {
           float an = atan(vP.z, vP.x + 1e-4) / 6.28319;
           float crinkle = dsNoise(vec2(an * 34.0 + vSeed * 50.0, up * 5.0)) * 0.6 + dsNoise(vec2(an * 60.0, up * 26.0 + vSeed * 9.0)) * 0.4;
@@ -528,48 +527,62 @@ export default {
     const townMaterial = withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo);
     // Walls, roofs and masonry get their grain per pixel: ribbed tiles that run down each slope, stained
     // plaster, coursed stone, and lantern light thrown up off the water. Lit windows are left alone.
-    const masonry = (stone) => withSurface(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, {
-      key: `lantern-${stone ? 'stone' : 'house'}`,
-      uniforms: { uBounce: { value: new THREE.Color(...lin(P.hot[0], 0.55)) } },
-      pars: 'uniform vec3 uBounce;',
-      code: /* glsl */ `
+    // (the place of a pixel in the world is worked out from the camera, which spares every corner of
+    // every house in the town from carrying it along)
+    const masonry = (stone) => {
+      const material = withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo);
+      const base = material.onBeforeCompile;
+      material.onBeforeCompile = (shader) => {
+        base(shader);
+        shader.uniforms.uBounce = { value: new THREE.Color(...lin(P.hot[0], 0.55)) };
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <specularmap_pars_fragment>', '#include <specularmap_pars_fragment>\nuniform vec3 uBounce;')
+          .replace('#include <color_fragment>', `#include <color_fragment>\n${grain(stone)}`);
+      };
+      material.customProgramCacheKey = () => `dreamscapes-lantern-${stone ? 'stone' : 'house'}`;
+      return material;
+    };
+    const grain = (stone) => /* glsl */ `
       diffuseColor.rgb = max(diffuseColor.rgb, 0.0);
-      if (max(diffuseColor.r, diffuseColor.g) < 0.75) {
-        vec3 gn = cross(dFdx(vWPos), dFdy(vWPos));
+      if (cameraPosition.y > 0.0 && max(diffuseColor.r, diffuseColor.g) < 0.75) { // the river's mirror image goes without
+        vec3 spot_ = cameraPosition + vAtmoView * mat3(viewMatrix);
+        vec3 gn = cross(dFdx(spot_), dFdy(spot_));
         gn /= max(length(gn), 1e-9);
         gn.y = abs(gn.y);
         vec2 lie = gn.xz / max(length(gn.xz), 1e-4);
-        float along = dot(vWPos.xz, vec2(-lie.y, lie.x));
-        float px = max(length(fwidth(vWPos)), 1e-4);
+        float along = dot(spot_.xz, vec2(-lie.y, lie.x));
+        float px = max(length(fwidth(spot_)), 1e-4);
         float near = 1.0 - smoothstep(0.08, 0.4, px);
         ${stone ? `
-        float row = vWPos.y * 1.7;
+        float row = spot_.y * 1.7;
         float brick = along * 0.85 + 0.5 * mod(floor(row), 2.0);
         vec2 cell = vec2(floor(brick), floor(row));
         vec2 gap = min(fract(vec2(brick, row)), 1.0 - fract(vec2(brick, row)));
         float joint = 1.0 - smoothstep(0.02, 0.07 + px, min(gap.x, gap.y));
         float side_ = 1.0 - smoothstep(0.5, 0.8, gn.y);
         diffuseColor.rgb *= mix(1.0, (0.72 + 0.6 * dsHash12(cell + 3.0)) * (1.0 - 0.55 * joint), near * side_);
-        diffuseColor.rgb *= 0.75 + 0.5 * dsNoise3(vWPos * 1.9);
-        diffuseColor.rgb *= mix(1.0, 0.5, (1.0 - smoothstep(0.1, 0.9, vWPos.y)) * side_); // wet at the foot
+        diffuseColor.rgb *= 0.75 + 0.5 * dsNoise3(spot_ * 1.9);
+        diffuseColor.rgb *= mix(1.0, 0.5, (1.0 - smoothstep(0.1, 0.9, spot_.y)) * side_); // wet at the foot
         // the river plays on it: a slow net of warm light
-        vec2 w = vec2(along * 0.45, vWPos.y * 1.6 - uTime * 0.14);
+        float play = exp(-max(spot_.y, 0.0) * 0.32) * 0.09 * (1.0 - smoothstep(0.2, 0.9, px));
+        if (play > 0.004) {
+        vec2 w = vec2(along * 0.45, spot_.y * 1.6 - uTime * 0.14);
         w += 0.7 * vec2(dsNoise(w * 0.9 + uTime * 0.2), dsNoise(w * 0.9 + 9.0 - uTime * 0.17));
         float net = dsNoise(w * 1.3) * 0.6 + dsNoise(w * vec2(2.1, 3.4) + uTime * 0.1) * 0.4;
-        diffuseColor.rgb += uBounce * smoothstep(0.4, 0.8, net) * exp(-max(vWPos.y, 0.0) * 0.32) * 0.09 * (1.0 - smoothstep(0.2, 0.9, px));` : `
+        diffuseColor.rgb += uBounce * smoothstep(0.4, 0.8, net) * play;
+        }` : `
         if (gn.y > 0.3 && diffuseColor.b > diffuseColor.r * 0.9) {
           float rib = abs(fract(along * 2.4) - 0.5) * 2.0;
-          float lap = fract(vWPos.y * 3.2);
+          float lap = fract(spot_.y * 3.2);
           float fine = 1.0 - smoothstep(0.1, 0.32, px);
           diffuseColor.rgb *= mix(1.0, 0.45 + 1.0 * sqrt(rib) - 0.25 * smoothstep(0.75, 1.0, lap), fine);
-          diffuseColor.rgb *= 0.8 + 0.4 * dsNoise(vec2(along * 0.5, vWPos.y * 0.9));
-        } else {
-          float stain = dsNoise(vec2(along * 0.9, vWPos.y * 0.35));
-          float grain = dsNoise(vec2(along * 7.0, vWPos.y * 2.0));
+          diffuseColor.rgb *= 0.8 + 0.4 * dsNoise(vec2(along * 0.5, spot_.y * 0.9));
+        } else if (near > 0.0) {
+          float stain = dsNoise(vec2(along * 0.9, spot_.y * 0.35));
+          float grain = dsNoise(vec2(along * 7.0, spot_.y * 2.0));
           diffuseColor.rgb *= mix(1.0, 0.68 + 0.42 * stain + 0.26 * grain, near);
         }`}
-      }`,
-    });
+      }`;
     const houseMaterial = masonry(false);
     const stoneMaterial = masonry(true);
     const kinds = Array.from({ length: 9 }, (_, i) => houseGeometry(kit, rng, i >= 5));
@@ -612,13 +625,19 @@ export default {
       const list = spots[k];
       if (!list.length) return kind.geometry.dispose();
       const mesh = new THREE.InstancedMesh(kind.geometry, houseMaterial, list.length);
-      list.forEach((h, i) => {
+      // the nearest house is drawn first, so the ones it hides cost next to nothing
+      const order = list.map((h, i) => i).sort((a, b) => Math.hypot(list[a].x, list[a].z) - Math.hypot(list[b].x, list[b].z));
+      const place = [];
+      order.forEach((i, at) => (place[i] = at));
+      list.forEach((h, n) => {
+        const i = place[n];
         Q.setFromAxisAngle(UP, h.rot);
         M.compose(new THREE.Vector3(h.x, h.y, h.z), Q, new THREE.Vector3(h.s, h.s, h.s));
         mesh.setMatrixAt(i, M);
         mesh.setColorAt(i, new THREE.Color(h.tint, h.tint * rng.range(0.94, 1.02), h.tint * rng.range(0.88, 1.0)));
       });
       mesh.computeBoundingSphere();
+      mesh.renderOrder = -1; // and before the hills behind them
       scene.add(mesh);
     });
 
@@ -687,6 +706,7 @@ export default {
       maxScale: 18,
       aspect: [0.9, 1.25],
     });
+    trees.count = Math.min(trees.count, 340); // as many as the dark hills show; the town needs the time more
     scene.add(trees);
 
     // ---------------------------------------------------------------- silk lanterns
