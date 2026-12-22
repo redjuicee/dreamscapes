@@ -69,8 +69,9 @@ const rise = (half) => half * TIP; // the height of an arch drawn with true circ
 const springOf = (w) => w.top - rise(w.half);
 const naveCeil = (x, z) => VAULT.y + VAULT.h * Math.max(arch(x / FACE), arch(z / B));
 
-// Collects surfaces in one indexed mesh. inf = [kind of stone, ambient occlusion].
-function mesher() {
+// Collects surfaces in one indexed mesh. inf = [kind of surface, a number of its own]: sweeps and posts
+// give the length round their curve, for surfaces that need laying out flat; the nave puts occlusion there.
+export function mesher() {
   const pos = [];
   const nor = [];
   const inf = [];
@@ -91,11 +92,11 @@ function mesher() {
       const b = pos.length / 3;
       for (let i = 0; i <= nu; i++) {
         for (let j = 0; j <= nv; j++) {
-          const [x, y, z, nx, ny, nz] = fn(i / nu, j / nv);
+          const [x, y, z, nx, ny, nz, own = 1] = fn(i / nu, j / nv);
           const l = Math.hypot(nx, ny, nz) || 1;
           pos.push(x, y, z);
           nor.push(nx / l, ny / l, nz / l);
-          inf.push(kind, 1);
+          inf.push(kind, own);
         }
       }
       for (let i = 0; i < nu; i++) {
@@ -119,13 +120,16 @@ function mesher() {
         const s = seg[i], t = seg[i + k];
         return t && s[0] * t[0] + s[1] * t[1] > 0.5 ? [s[0] + t[0], s[1] + t[1]] : s;
       };
+      const run = [0];
+      for (let i = 1; i < path.length; i++) run.push(run[i - 1] + Math.hypot(...path[i].p.map((q, k) => q - path[i - 1].p[k])));
       for (let i = 0; i < seg.length; i++) {
         const n = [soft(i, -1), soft(i, 1)];
         api.grid(path.length - 1, 1, (u, v) => {
-          const { p, o, b } = path[Math.round(u * (path.length - 1))];
+          const at = Math.round(u * (path.length - 1));
+          const { p, o, b } = path[at];
           const [a, c] = profile[i + v];
           const m = n[v];
-          return [p[0] + o[0] * a + b[0] * c, p[1] + o[1] * a + b[1] * c, p[2] + o[2] * a + b[2] * c, o[0] * m[0] + b[0] * m[1], o[1] * m[0] + b[1] * m[1], o[2] * m[0] + b[2] * m[1]];
+          return [p[0] + o[0] * a + b[0] * c, p[1] + o[1] * a + b[1] * c, p[2] + o[2] * a + b[2] * c, o[0] * m[0] + b[0] * m[1], o[1] * m[0] + b[1] * m[1], o[2] * m[0] + b[2] * m[1], run[at]];
         }, kind);
       }
     },
@@ -141,13 +145,14 @@ function mesher() {
         return t && s[0] * t[0] + s[1] * t[1] > 0.6 ? [s[0] + t[0], s[1] + t[1]] : s;
       };
       const rim = Array.from({ length: around + 1 }, (_, i) => outline(a0 + ((a1 - a0) * i) / around));
+      rim[0][4] = Math.hypot(rim[0][0], rim[0][1]);
       for (let i = 0; i < seg.length; i++) {
         const n = [soft(i, -1), soft(i, 1)];
         api.grid(around, 1, (u, v) => {
           const [x, z, nx, nz] = rim[Math.round(u * around)];
           const [y, w] = steps[i + v];
           const l = Math.hypot(x, z) || 1;
-          return [cx + x + (x / l) * w, y, cz + z + (z / l) * w, nx * n[v][0], n[v][1], nz * n[v][0]];
+          return [cx + x + (x / l) * w, y, cz + z + (z / l) * w, nx * n[v][0], n[v][1], nz * n[v][0], u * (a1 - a0) * rim[0][4]];
         }, kind);
       }
     },
@@ -183,7 +188,7 @@ function mesher() {
   return api;
 }
 
-const circleArc = (cx, cy, r, a0, a1, n) => Array.from({ length: n + 1 }, (_, i) => {
+export const circleArc = (cx, cy, r, a0, a1, n) => Array.from({ length: n + 1 }, (_, i) => {
   const a = a0 + ((a1 - a0) * i) / n;
   return [cx + Math.cos(a) * r, cy + Math.sin(a) * r, Math.cos(a), Math.sin(a)];
 });
