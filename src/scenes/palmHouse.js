@@ -1172,7 +1172,8 @@ void main() {
     float toward = max(dot(rd, L), 0.0);
     vec3 milk = uAmb * 1.0 + uSun * (0.08 + 1.0 * pow(toward, 6.0)) * (1.0 - uRainy * 0.6);
     float fogged = dsFbm(g * vec2(1.4, 2.2) + cell * 3.0);
-    if (k < uMist) c = mix(sky, milk, 0.3 + 0.2 * fogged);
+    if (uRainy > 0.5) c = mix(sky, milk, 0.35 + 0.15 * fogged + 0.08 * step(k, uMist));
+    else if (k < uMist) c = mix(sky, milk, 0.3 + 0.2 * fogged);
     else if (k > 0.92) c *= vec3(0.6, 0.86, 0.64);
     else c = mix(c, milk, 0.05 + 0.12 * fogged * fogged);
     // condensation beads

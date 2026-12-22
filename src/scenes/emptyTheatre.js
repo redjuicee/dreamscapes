@@ -29,7 +29,7 @@ const VELVET = 0, GOLD = 1, CREAM = 2, WALL = 3, CARPET = 4, BOARDS = 5, DARK = 
 
 const MOODS = {
   spot: {
-    house: 0.3, chand: 0.22, spot: 22, ghost: 0.0, washes: [], ambient: ['#1a2440', 0.1], haze: ['#2a2a34', 0.012], dust: 0.55,
+    house: 0.3, chand: 0.22, spot: 22, ghost: 1.6, washes: [], ambient: ['#1a2440', 0.1], haze: ['#2a2a34', 0.012], dust: 0.55,
     spotCol: '#fff1dc', curtain: 'open',
     post: { exposure: 1.05, bloom: [0.5, 0.65, 0.85], vignette: 0.55, grade: { contrast: 1.08, saturation: 1.08, lift: '#030306', gain: '#fffaf2' } },
   },
@@ -411,6 +411,16 @@ function stage(G, rng) {
   for (const s of [-1, 1]) G.grid(8, 8, (u, v) => [s * 9, lerp(STAGE, 16, v), lerp(-12, 0, u), -s, 0, 0]);
   G.pen({ kind: DARK, color: [0.05, 0.05, 0.06], occ: 0.4 });
   G.grid(6, 6, (u, v) => [lerp(-9, 9, u), 16, lerp(-12, 0, v), 0, -1, 0]);
+  // scenery flats leaning on the back wall: canvas backs on wooden battens
+  for (const [x, w, h, lean] of [[-6.4, 1.6, 5.2, 0.35], [-4.6, 1.4, 4.6, 0.3], [4.8, 1.8, 5.6, 0.4], [6.7, 1.2, 4.2, 0.3]]) {
+    const z0 = -11.95 + lean;
+    const P = (dx, y) => [x + dx, STAGE + y, z0 - (lean * y) / h];
+    G.pen({ kind: CREAM, color: [0.62, 0.58, 0.5], occ: 0.7 });
+    G.quad(P(-w / 2, 0), P(w / 2, 0), P(w / 2, h), P(-w / 2, h), [0, lean / h, 1]);
+    G.pen({ kind: WOOD, color: [0.42, 0.3, 0.18], occ: 0.7 });
+    for (const y of [0.05, h * 0.5, h - 0.05]) G.box(x, STAGE + y, z0 - (lean * y) / h + 0.03, w, 0.07, 0.04);
+    for (const dx of [-w / 2 + 0.04, w / 2 - 0.04]) G.tube([[x + dx, STAGE, z0 + 0.03], [x + dx, STAGE + h, z0 - lean + 0.03]], 0.035, 4);
+  }
   // fly bars with a few lanterns
   G.pen({ kind: IRON, color: [0.12, 0.12, 0.12] });
   for (const z of [-1.2, -4.2, -7.2]) {
@@ -628,7 +638,7 @@ void main() {
       // gilding: carved relief catches the light in small bright points
       float relief = dsNoise3(vP * 13.0);
       float bead = sin(uv.x * 40.0) * sin(uv.y * 47.0);
-      base = vec3(0.95, 0.66, 0.28) * (0.88 + 0.12 * relief + 0.06 * bead);
+      base = vec3(0.92, 0.58, 0.2) * (0.88 + 0.12 * relief + 0.06 * bead);
       metal = 1.0;
       rough = 0.3 + 0.15 * relief;
       n = normalize(n + (vec3(dsNoise3(vP * 21.0), dsNoise3(vP * 21.0 + 4.0), dsNoise3(vP * 21.0 + 9.0)) - 0.5) * 0.12);
@@ -743,7 +753,7 @@ void main() {
     // gold mirrors the warm room, and the lights' highlights
     // what it mirrors: bright above (lamps, the lit ceiling), dark red below
     vec3 rr = reflect(rd, n);
-    vec3 env = (vH * uHouse * 1.5 + uAmb * 0.7 + uChand * 0.025) * mix(0.25, 1.5, smoothstep(-0.5, 0.7, rr.y)) * (0.8 + 0.4 * smoothstep(0.2, 0.9, abs(rr.x)));
+    vec3 env = (vH * uHouse * 1.2 + uAmb * 0.7 + uChand * 0.025) * mix(0.25, 1.5, smoothstep(-0.5, 0.7, rr.y)) * (0.8 + 0.4 * smoothstep(0.2, 0.9, abs(rr.x)));
     col += base * metal * (env * occ + E * 0.15);
     vec3 spec = uChand * ggx(n, v, lc, rough) / (1.2 + dot(CHAND - vP, CHAND - vP)) + uGhost * ggx(n, v, lg, rough) / (0.02 + dot(uGhostPos - vP, uGhostPos - vP)) + b * ggx(n, v, lb, rough);
     col += spec * mix(vec3(0.04), base, metal) * 0.8;
