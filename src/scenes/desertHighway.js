@@ -201,9 +201,9 @@ function groundMaterial(atmo, shared) {
           float wa = fwidth(cr) * 1.2 + 0.002;
           float wb = fwidth(cr2) * 1.2 + 0.002;
           float snake = max(1.0 - smoothstep(wa * 0.5, wa, cr), 1.0 - smoothstep(wb * 0.5, wb, cr2)) * (1.0 - smoothstep(60.0, 300.0, dist));
-          float jf = 1.0 - smoothstep(120.0, 500.0, dist);
+          float jf = 1.0 - smoothstep(60.0, 240.0, dist);
           float joint = max(1.0 - smoothstep(0.022, 0.03 + fwidth(j1) * 2.0, j1), 1.0 - smoothstep(0.02, 0.028 + fwidth(j2) * 2.0, j2));
-          joint = max(joint * 0.9, (1.0 - smoothstep(0.016, 0.024 + fwidth(tr) * 1.5, tr)) * 0.8);
+          joint = max(joint * 0.9, (1.0 - smoothstep(0.016, 0.024 + fwidth(tr) * 1.5, tr)) * 0.8 * (1.0 - smoothstep(20.0, 70.0, dist)));
           snake = max(snake, joint * jf);
           alb = mix(alb, vec3(0.02), snake * 0.7);
           gloss = 0.45 + snake * 0.5;
