@@ -495,6 +495,7 @@ export default {
     const mood = rng.pick(['dusk', 'night', 'fog', 'rain']);
     const P = MOODS[mood];
     const small = makeRng(Math.floor(rng.next() * 1e6)); // details draw from here
+    const unseen = []; // left out of the wet field's mirror
     const narrow = 1 - clamp((camera.aspect - 0.5) / 0.9, 0, 1);
 
     // -------------------------------------------------------------- sky
@@ -1024,6 +1025,7 @@ export default {
         const trees = plant(g, leafMat, spots[i], () => 0, { sink: 0 });
         trees.frustumCulled = false;
         scene.add(trees);
+        unseen.push(trees);
       });
     }
 
@@ -1069,6 +1071,7 @@ export default {
       const grass = createStalks({ atmo, spots: blades, kind: 'grass', foot: col(P.grass[0], 0.5), sun: tone(warm, 0.35 * P.pool), sky: amb, segments: 2, gust: [1, 0.3, 0.08, 0.6], glow: 1.5, facing: 0.6 });
       scene.add(grass.object);
       addUpdater(grass.update);
+      unseen.push(grass.object);
     }
 
     // -------------------------------------------------------------- the field
@@ -1084,6 +1087,13 @@ export default {
       const g = groundShader(atmo, shared, P, true);
       for (const key in g.uniforms) if (key !== 'tDiffuse' && key !== 'textureMatrix') ground.material.uniforms[key] = g.uniforms[key];
       ground.material.defines = { WET: 1 }; // Reflector copies the shader but not its defines
+      // the far hedgerow and the grass would cost a lot in the puddles and hardly show there
+      const mirror = ground.onBeforeRender;
+      ground.onBeforeRender = function (...args) {
+        for (const o of unseen) o.visible = false;
+        mirror.apply(this, args);
+        for (const o of unseen) o.visible = true;
+      };
       ground.rotation.x = -Math.PI / 2;
       scene.add(ground);
     } else {
