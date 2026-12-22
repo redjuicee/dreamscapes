@@ -18,13 +18,23 @@ import crystalSpires from './crystalSpires.js';
 import autumnValley from './autumnValley.js';
 import bambooGrove from './bambooGrove.js';
 import wildflowerMeadow from './wildflowerMeadow.js';
+import slotCanyon from './slotCanyon.js';
+import acaciaPlains from './acaciaPlains.js';
 import waterfallGorge from './waterfallGorge.js';
 import lanternRiver from './lanternRiver.js';
 import lighthouse from './lighthouse.js';
+import iceCave from './iceCave.js';
+import glowingTide from './glowingTide.js';
 import eventHorizon from './eventHorizon.js';
 import orbitDawn from './orbitDawn.js';
+import totality from './totality.js';
+import galaxyRise from './galaxyRise.js';
 import worldTree from './worldTree.js';
+import floatingArchive from './floatingArchive.js';
+import moonDoors from './moonDoors.js';
 import harbourLights from './harbourLights.js';
+import neonAlley from './neonAlley.js';
+import calderaTown from './calderaTown.js';
 import stormFront from './stormFront.js';
 import jellyfishBloom from './jellyfishBloom.js';
 import balloonMorning from './balloonMorning.js';
@@ -51,13 +61,23 @@ export const SCENES = [
   autumnValley,
   bambooGrove,
   wildflowerMeadow,
+  slotCanyon,
+  acaciaPlains,
   waterfallGorge,
   lanternRiver,
   lighthouse,
+  iceCave,
+  glowingTide,
   eventHorizon,
   orbitDawn,
+  totality,
+  galaxyRise,
   worldTree,
+  floatingArchive,
+  moonDoors,
   harbourLights,
+  neonAlley,
+  calderaTown,
   stormFront,
   jellyfishBloom,
   balloonMorning,
