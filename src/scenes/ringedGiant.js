@@ -318,7 +318,7 @@ export default {
   swatch: ['#e6c08a', '#120f2a'],
   seed: 13,
 
-  build({ scene, atmo, rng, noise }) {
+  build({ scene, atmo, rng, noise, camera, addUpdater }) {
     const P = rng.pick(PALETTES);
     const look = rng.range(-12, 12);
     const planetAz = look + rng.range(-10, 10);
@@ -376,8 +376,7 @@ export default {
 
     // The space sky covers the whole shared sky, so that one need not be drawn at all.
     for (const o of scene.children) if (o.material?.name === 'Sky') o.visible = false;
-    scene.add(
-      spaceSky(atmo, {
+    const sky = spaceSky(atmo, {
         palette: P,
         milkyAxis,
         planetDir,
@@ -388,10 +387,15 @@ export default {
         storm,
         ring: [rng.range(1.25, 1.4), rng.range(2.1, 2.4)],
         nebAxis: new THREE.Vector3(rng.range(-1, 1), rng.range(0.3, 1), rng.range(-1, 1)).normalize(),
-        nebula: rng.range(0.35, 0.6),
+        nebula: rng.range(1.7, 2.4),
         seed: rng.range(0, 50),
-      }),
-    );
+      });
+    scene.add(sky);
+    // On a tall, narrow screen the giant shrinks until its rings fit across the frame.
+    addUpdater(() => {
+      const fit = smoothstep(0.45, 1.25, camera.aspect);
+      sky.material.uniforms.uPlanetR.value = Math.sin(ang * (0.42 + 0.58 * fit));
+    });
 
     // --- The moon's surface: craters of every size, a big basin ahead, a curved horizon.
     const fwd = heading(look);
@@ -446,7 +450,7 @@ export default {
     const light = {
       sunDir,
       sun: lin('#fff4e6', 4.2),
-      sky: lin(P.shine, 0.075), // giant-shine: the planet fills the shadows with its own colour
+      sky: lin(P.shine, 0.12), // giant-shine: the planet fills the shadows with its own colour
       ground: [0.002, 0.002, 0.0025],
     };
     const terrain = buildTerrain({

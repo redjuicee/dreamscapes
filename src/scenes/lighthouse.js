@@ -5,6 +5,7 @@ import { createBirds } from '../birds.js';
 import { paint } from '../natureKit.js';
 import { createOcean } from '../ocean.js';
 import { createParticles } from '../particles.js';
+import { addRockDetail } from '../rock.js';
 import { buildTerrain } from '../terrain.js';
 import { DEG, fbm2, heading, lerp, lin, mix3, smoothstep, sunDirection } from '../util.js';
 
@@ -132,38 +133,6 @@ function stationGeometry(P, rng, toSun) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Per-pixel bedding, cracks and turf on top of the terrain's baked light.
-function rockDetail(material) {
-  const base = material.onBeforeCompile;
-  material.onBeforeCompile = (shader) => {
-    base(shader);
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vRock;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRock = position;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('varying vec3 vAtmoView;', 'varying vec3 vAtmoView;\nvarying vec3 vRock;')
-      .replace(
-        'gl_FragColor.rgb = atmoFog(',
-        /* glsl */ `{
-          vec3 g = cross(dFdx(vRock), dFdy(vRock));
-          float steep = 1.0 - smoothstep(0.55, 0.85, abs(g.y) / max(length(g), 1e-6));
-          float fade = 1.0 - smoothstep(0.5, 2.5, max(length(dFdx(vRock)), length(dFdy(vRock))));
-          float warp = dsNoise3(vRock * 0.09) * 5.0;
-          float beds = dsNoise(vec2(vRock.y * 1.15 + warp, dot(vRock.xz, vec2(0.02, 0.03))));
-          float cracks = dsNoise3(vRock * vec3(0.55, 0.16, 0.55) + 9.0);
-          float grain = dsNoise3(vRock * 1.7);
-          float cliff = 0.5 + 0.75 * beds;
-          cliff *= mix(0.42, 1.0, smoothstep(0.2, 0.42, cracks));
-          cliff *= 0.75 + 0.5 * grain;
-          float turf = 0.72 + 0.56 * dsNoise3(vRock * vec3(1.3, 0.4, 1.3));
-          gl_FragColor.rgb *= mix(1.0, mix(turf, cliff * 1.25, steep), fade);
-        }
-        gl_FragColor.rgb = atmoFog(`,
-      );
-  };
-  material.customProgramCacheKey = () => 'dreamscapes-atmosphere-headland';
-}
-
 // ---------------------------------------------------------------------------------------------
 // The beams: two long cones of lit mist, drawn as open additive shells that are brightest where you
 // look through the most of them.
@@ -357,7 +326,7 @@ export default {
       aoStrength: 0.05,
       aoRadius: 3,
     });
-    rockDetail(terrain.mesh.material);
+    addRockDetail(terrain.mesh.material);
     scene.add(terrain.mesh);
 
     // ---------------------------------------------------------------- the lighthouse

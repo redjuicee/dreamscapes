@@ -270,6 +270,7 @@ export default {
       const meshes = geos.map((g) => {
         const m = new THREE.InstancedMesh(g, material, count);
         m.frustumCulled = false;
+        m.setColorAt(0, new THREE.Color(1, 1, 1)); // so the first compile already knows about tints
         scene.add(m);
         return m;
       });
@@ -281,6 +282,7 @@ export default {
       const X = new THREE.Vector3();
       const Y = new THREE.Vector3();
       const Z = new THREE.Vector3();
+      const tone = new THREE.Color();
       const spot = (d) => {
         const u = u0 + way * d;
         const v = v0 + 26 * Math.sin(u * 0.011) + u * 0.08;
@@ -322,8 +324,14 @@ export default {
           const rider = i === 0 || i === 4 || i === 7 ? 2 : 0;
           const pose = Math.floor(t * 0.7 + i * 0.37) % 2;
           meshes.forEach((m, k) => m.setMatrixAt(i, k === rider + pose ? mat : none));
+          // they darken as they walk through a dune's shadow
+          const sunlit = 0.4 + 0.6 * terrain.shadowAt(p[0], p[2]);
+          for (const m of meshes) m.setColorAt(i, tone.setRGB(sunlit, sunlit * (0.94 + 0.06 * sunlit), sunlit));
         }
-        for (const m of meshes) m.instanceMatrix.needsUpdate = true;
+        for (const m of meshes) {
+          m.instanceMatrix.needsUpdate = true;
+          m.instanceColor.needsUpdate = true;
+        }
       });
     }
 

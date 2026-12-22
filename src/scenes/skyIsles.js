@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, ATMO_GLSL, withAtmosphere } from '../atmosphere.js';
+import { broadleafGeometry } from '../natureKit.js';
 import { createParticles } from '../particles.js';
-import { pineGeometry, scatterTrees } from '../trees.js';
+import { addRockDetail } from '../rock.js';
+import { firGeometry, scatterTrees } from '../trees.js';
 import { DEG, fbm2, heading, lin, mix3, smoothstep, sunDirection } from '../util.js';
 
 // Floating islands above a sea of clouds. Everything is procedural: the islands are lathed
@@ -198,7 +199,9 @@ function buildIsland({ noise, rng, R, topH, depth, P, light, seed }) {
         kind[v] = 0;
       } else {
         const t = (j - TOP) / BOT; // 0 just under the lip .. 1 the tip
-        const jag = 1 + (0.22 * noise.noise(c * 2.2 + s * 0.7 + seed * 3, t * 3.5) + 0.12 * noise.noise(a * 3.0, t * 9 + seed)) * (0.35 + 0.65 * smoothstep(0, 0.3, t));
+        // buttresses that run down the rock, broken into ledges; every term wraps round without a seam
+        const ledge = Math.sin(t * 26 + 3 * noise.noise(c * 1.7 + seed, s * 1.7)) * 0.035;
+        const jag = 1 + (0.2 * noise.noise(c * 2.6 + seed * 3, s * 2.6 + t * 1.8) + 0.09 * noise.noise(c * 6.5 - seed, s * 6.5 + t * 5) + ledge) * (0.35 + 0.65 * smoothstep(0, 0.3, t));
         const r = re * Math.pow(1 - t, 1.35) * jag * (1 - 0.06 * smoothstep(0, 0.15, t));
         x = c * r;
         z = s * r;
@@ -227,7 +230,7 @@ function buildIsland({ noise, rng, R, topH, depth, P, light, seed }) {
       const b = a + 1;
       const c = a + SEG + 1;
       const d = c + 1;
-      index.push(a, c, b, b, c, d);
+      index.push(a, b, c, b, d, c); // facing outwards
     }
   }
   const geometry = new THREE.BufferGeometry();
@@ -275,7 +278,7 @@ function buildIsland({ noise, rng, R, topH, depth, P, light, seed }) {
       const band = 0.5 + 0.5 * Math.sin(y * (6 / R) * 3 + noise.noise(x / (R * 0.4), z / (R * 0.4)) * 2.5);
       alb = mix3(rock, earth, 0.35 + 0.4 * band);
       alb = mix3(moss, alb, smoothstep(0.0, 0.12, t)); // moss and roots under the lip
-      alb = alb.map((c) => c * (0.3 - 0.08 * t));
+      alb = alb.map((c) => c * (0.38 - 0.08 * t));
       ao = 1 - 0.35 * smoothstep(0.0, 0.08, t) * (1 - t) - 0.15 * t;
     }
     const ndl = Math.max(0, nx * L.x + ny * L.y + nz * L.z);
@@ -283,7 +286,8 @@ function buildIsland({ noise, rng, R, topH, depth, P, light, seed }) {
     const up = ny * 0.5 + 0.5;
     for (let c = 0; c < 3; c++) {
       // Sky light from above, bright bounce light from the cloud sea from below.
-      const amb = light.bounce[c] + (light.sky[c] - light.bounce[c]) * up;
+      // The shaded side is never flat grey: the sun-warmed clouds glow up into it.
+      const amb = light.bounce[c] * (1 + 0.45 * (1 - ndl) * (1 - up)) + (light.sky[c] - light.bounce[c]) * up;
       col[k * 3 + c] = alb[c] * (light.sun[c] * (ndl * 0.85 + wrap * 0.12) + amb * ao);
     }
   }
@@ -301,45 +305,6 @@ function buildIsland({ noise, rng, R, topH, depth, P, light, seed }) {
     return new THREE.Vector3(x, topY(x, z, 0.985), z);
   };
   return { geometry, heightAt, lipAt, edge };
-}
-
-// A round, soft broadleaf tree (or a blossom tree), one unit tall, light baked in.
-function puffTreeGeometry({ rng, dark, bright, trunk, light }) {
-  const parts = [];
-  const t = new THREE.CylinderGeometry(0.03, 0.055, 0.5, 6, 1, true).toNonIndexed();
-  t.translate(0, 0.25, 0);
-  parts.push(paint(t, () => trunk));
-  const blobs = 4 + Math.floor(rng.range(0, 3));
-  for (let i = 0; i < blobs; i++) {
-    const r = rng.range(0.17, 0.27);
-    const g = new THREE.IcosahedronGeometry(r, 1);
-    const cy = 0.55 + rng.range(-0.05, 0.25);
-    g.translate(rng.range(-0.16, 0.16), cy, rng.range(-0.16, 0.16));
-    parts.push(paint(g, (x, y) => mix3(dark, bright, smoothstep(0.35, 0.9, y))));
-  }
-  const geometry = mergeGeometries(parts);
-  parts.forEach((g) => g.dispose());
-  const L = light.sunDir;
-  const nor = geometry.attributes.normal;
-  const col = geometry.attributes.color;
-  for (let i = 0; i < col.count; i++) {
-    const ndl = nor.getX(i) * L.x + nor.getY(i) * L.y + nor.getZ(i) * L.z;
-    const up = nor.getY(i) * 0.5 + 0.5;
-    for (let k = 0; k < 3; k++) {
-      const amb = light.bounce[k] + (light.sky[k] - light.bounce[k]) * up;
-      col.array[i * 3 + k] *= light.sun[k] * (Math.max(0, ndl) * 0.8 + Math.max(0, ndl * 0.5 + 0.5) * 0.2) + amb;
-    }
-  }
-  col.needsUpdate = true;
-  return geometry;
-}
-
-function paint(geometry, fn) {
-  const p = geometry.attributes.position;
-  const c = new Float32Array(p.count * 3);
-  for (let i = 0; i < p.count; i++) c.set(fn(p.getX(i), p.getY(i), p.getZ(i)), i * 3);
-  geometry.setAttribute('color', new THREE.BufferAttribute(c, 3));
-  return geometry;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -575,7 +540,7 @@ export default {
       skyCurve: 0.6,
       sunDir,
       sunColor: [P.sun, 1],
-      glow: [0.8, 5, 60, 0.8],
+      glow: [0.62, 6, 60, 0.8],
       horizonGlow: 0.45,
       // Thin, low-lying haze: the far islands soften into the horizon colour, the near ones stay crisp.
       fog: { density: 0.00016, falloff: 0.0026, base: 0, tint: [P.haze, 0.15] },
@@ -625,7 +590,7 @@ export default {
     };
     // The hero island sits a little below eye level, so we look down onto its meadow.
     const heroAz = look + sunSide * -rng.range(8, 15);
-    place(heroAz, rng.range(950, 1100), rng.range(230, 275), camY - rng.range(95, 130), { hero: true, depthK: rng.range(1.4, 1.75) });
+    place(heroAz, rng.range(950, 1100), rng.range(230, 275), camY - rng.range(135, 165), { hero: true, depthK: rng.range(1.4, 1.75) });
     // The big islands float around the horizon, from a little above eye level to well below it,
     // so none looms over the top corners of the frame.
     for (let tries = 0; tries < 200 && isles.length < 7; tries++) {
@@ -648,19 +613,14 @@ export default {
     });
     scene.add(sea);
 
-    const pine = pineGeometry({
-      rng,
-      leafDark: lin(P.leaf[0], 0.45),
-      leafLight: lin(P.leaf[1], 0.5),
-      trunk: lin('#4a3324', 0.4),
-      light: { ...light, ground: light.bounce },
-      layers: 6,
-      slim: 0.8,
-    });
-    const puff = puffTreeGeometry({ rng, dark: lin(P.leaf[0], 0.4), bright: lin(P.leaf[1], 0.55), trunk: lin('#4a3324', 0.35), light });
-    const bloom = puffTreeGeometry({ rng, dark: lin(P.blossom[0], 0.45), bright: lin(P.blossom[1], 0.6), trunk: lin('#4a3324', 0.35), light });
+    const treeLight = { ...light, ground: light.bounce };
+    const pine = firGeometry({ rng, leafDark: lin(P.leaf[0], 0.45), leafLight: lin(P.leaf[1], 0.55), trunk: lin('#4a3324', 0.4), light: treeLight, tiers: 9, boughs: 8, slim: 1.15 });
+    const crownTree = (dark, bright, spread) =>
+      broadleafGeometry({ rng, light: treeLight, bark: lin('#4a3324', 0.35), leafDark: dark, leafLight: bright, puffs: 12, spread, crown: 0.6, detail: 1, limbSegments: 4, translucency: 0.35, underside: 0.3 });
+    const puff = crownTree(lin(P.leaf[0], 0.42), lin(P.leaf[1], 0.6), 0.44);
+    const bloom = crownTree(lin(P.blossom[0], 0.5), lin(P.blossom[1], 0.65), 0.5);
 
-    const islandMat = withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo);
+    const islandMat = addRockDetail(withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo), { scale: 0.2, strength: 0.85 });
     const falls = [];
     const spray = [];
     const bobbers = [];
@@ -760,7 +720,7 @@ export default {
         bloom: [0.32, 0.5, 1.7],
         godRays: { strength: 0.35, threshold: 2.8, tint: P.sun },
         vignette: 0.3,
-        grade: { contrast: 1.1, saturation: P.saturation, lift: '#0b0a26' },
+        grade: { contrast: 1.1, saturation: P.saturation, lift: '#0b0a26', gain: '#fff2de' },
       },
       cameraAt(t, pos, target) {
         const sway = Math.sin(t * 0.012) * 60;
