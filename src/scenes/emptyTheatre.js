@@ -988,7 +988,7 @@ export default {
           // now and then the eye drifts up to the chandelier and the painted dome
           const up = clamp(Math.sin(t * 0.028 - 1.4) * 1.4 - 0.4, 0, 1);
           const k = up * up * (3 - 2 * up);
-          target.set(0.4 * Math.sin(s * 0.7), lerp(4.6 + tall * 1.4, 13.0, k), lerp(-3, 6.0, k));
+          target.set(0.4 * Math.sin(s * 0.7), lerp(4.6 + tall * 3.6, 13.0, k), lerp(-3, 6.0, k));
         }
       },
     };
