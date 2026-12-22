@@ -57,7 +57,7 @@ const MOODS = {
     fog: { density: 0.004, tint: ['#8a94a4', 0.7] },
     lamp: '#ffc890', windows: ['#ffd8a0', '#e0e8f0', '#ffc070'], windowShare: 0.12, car: '#fff4e0', neon: null,
     facade: '#3a4048', glow: '#a8b0c0', bokeh: 0.7, rain: 0.8, fogGlass: 0.65,
-    room: { lamp: ['#ffc890', 0.0], window: ['#9aa8c0', 1.1], ambient: ['#5a6070', 0.45] },
+    room: { lamp: ['#ffc890', 0.2], window: ['#9aa8c0', 1.1], ambient: ['#5a6070', 0.75] },
     wood: '#f0ece4', wall: '#c8c8c4', mug: '#c86a3a', pot: '#b86a44',
     exposure: 0.95, bloom: [0.55, 0.5, 0.8], grade: { contrast: 1.06, saturation: 0.92, lift: '#14181e', gain: '#f4f6fa' },
   },
@@ -557,6 +557,11 @@ export default {
     glass.dispose = () => {
       sharpRT.dispose();
       bokehRT.dispose();
+      // the city is a scene of its own, which main.js never sees
+      city.traverse((o) => {
+        o.geometry?.dispose();
+        o.material?.dispose();
+      });
     };
     const room = new THREE.Group();
     room.scale.setScalar(S);
