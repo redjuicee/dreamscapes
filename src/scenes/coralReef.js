@@ -67,7 +67,7 @@ function staghornGeometry(rng, [base, tip], light) {
     const b = mid.clone().addScaledVector(up, len * 0.5);
     const tone = (x, y, z) => mix3(lin(base), lin(tip), smoothstep(0.1, 0.95, y) * 0.5 + (depth === 0 ? 0.5 * smoothstep(0, len, Math.hypot(x - a.x, y - a.y, z - a.z)) : 0));
     const r1 = depth === 0 ? r * 0.72 : r * 0.76;
-    parts.push(paint(prep(limb(a, mid, r, (r + r1) / 2, depth ? 5 : 4)), tone), paint(prep(limb(mid, b, (r + r1) / 2, r1, depth ? 5 : 4)), tone));
+    parts.push(paint(prep(limb(a, mid, r, (r + r1) / 2, depth === 2 ? 5 : 4)), tone), paint(prep(limb(mid, b, (r + r1) / 2, r1, depth === 2 ? 5 : 4)), tone));
     if (depth === 0) {
       parts.push(paint(prep(limb(b, b.clone().addScaledVector(up, r * 1.1), r1, r * 0.12, 4)), () => mix3(lin(tip), [1, 1, 1], 0.35)));
       return;
@@ -346,15 +346,15 @@ function withCaustics(material, { add, mul, sand = false }) {
             float lum = dot(gl_FragColor.rgb, vec3(0.3, 0.5, 0.2));
             // lumps lit from the sun's side, so the crusts stand up from the rock
             vec3 q1 = rp + uSunDir * 0.14;
-            float lump1 = dsNoise3(q1 * 2.4) * 0.6 + dsNoise3(q1 * 6.0) * 0.4;
+            float lump1 = keep > 0.0 ? dsNoise3(q1 * 2.4) * 0.6 + dsNoise3(q1 * 6.0) * 0.4 : lump;
             float relief = clamp(1.0 + 3.4 * (lump - lump1) * keep, 0.35, 1.9);
-            float pores = 1.0 - 0.45 * smoothstep(0.62, 0.8, dsNoise3(rp * 15.0)) * keep;
+            float pores = keep > 0.0 ? 1.0 - 0.45 * smoothstep(0.62, 0.8, dsNoise3(rp * 15.0)) * keep : 1.0;
             gl_FragColor.rgb = mix(gl_FragColor.rgb, crust * lum * (1.2 + 2.6 * lump * lump) * relief * pores, reef * 0.9);
           }`
               : `// polyps: a fine nap over every coral, gone before it would shimmer
           float cfw = length(fwidth(vReefWorld));
           float nap = 1.0 - smoothstep(0.02, 0.09, cfw);
-          if (nap > 0.0) gl_FragColor.rgb *= mix(1.0, 0.66 + 0.62 * dsNoise3(vReefWorld * 17.0) + 0.24 * (dsNoise3(vReefWorld * 37.0) - 0.5), nap);`
+          if (nap > 0.0) gl_FragColor.rgb *= mix(1.0, 0.62 + 0.72 * dsNoise3(vReefWorld * 19.0), nap);`
           }
           vec3 cn = cross(dFdx(vReefWorld), dFdy(vReefWorld));
           cn /= max(length(cn), 1e-12);
@@ -639,7 +639,7 @@ export default {
       add({ geometry: tableGeometry(rng, cols, light), material: lit(), count: 120, accept: reefAccept(0.5, 20 + i * 11, 0.15), minScale: 1.8, maxScale: 3.2, tilt: 0.1 }),
     );
     CORALS.staghorn.forEach((cols, i) =>
-      add({ geometry: staghornGeometry(rng, cols, light), material: lit(), count: i === 3 ? 80 : 160, accept: reefAccept(0.35, i * 13, 0.0), minScale: 1.4, maxScale: 2.8, aspect: [0.9, 1.4] }),
+      add({ geometry: staghornGeometry(rng, cols, light), material: lit(), count: i === 3 ? 70 : 140, accept: reefAccept(0.35, i * 13, 0.0), minScale: 1.4, maxScale: 2.8, aspect: [0.9, 1.4] }),
     );
     // Soft corals: billowing bushes of tiny polyps in hot colours, opening and closing in the swell.
     [['#7a1c4e', '#ff6a9a', '#ffd0dc'], ['#8a3a10', '#ff9a3c', '#ffe0a0'], ['#3c2a86', '#9a7cff', '#e0d4ff'], ['#8a5a08', '#ffd23c', '#fff4b0']].forEach(([d, l, t], i) =>
@@ -669,8 +669,8 @@ export default {
     add({
       geometry: tuftGeometry(rng, light, { blades: 9, width: 0.06, height: [0.6, 1.0], lean: [-0.15, 0.15], colors: ['#2f5a2a', '#9cc45e'] }),
       material: swaying(0.22, 1.1, 'reef-grass'),
-      count: 500,
-      accept: atWorld((x, z, u, v) => reefMask(x, z) < 0.4 && rng.next() < near(u, v) && noise.noise(x / 13 + 50, z / 13 + ox) > 0.32 && noise.noise(x / 3, z / 3 + ox) > -0.2),
+      count: 800,
+      accept: atWorld((x, z, u, v) => reefMask(x, z) < 0.4 && rng.next() < near(u, v) && noise.noise(x / 13 + 50, z / 13 + ox) > 0.2 && noise.noise(x / 3, z / 3 + ox) > -0.2),
       minScale: 0.7,
       maxScale: 2.0,
       tilt: 0.15,

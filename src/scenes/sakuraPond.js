@@ -457,7 +457,7 @@ export default {
       scene.add(plant(lilyGeometry({ ...soft, sun: lin(P.sun, 1.8) }, lin('#ffd4e4'), lin('#ffc23c', 1.6)), flat(), blooms, terrain.heightAt, { sink: 0 }));
 
       const reeds = [];
-      for (let i = 0; i < 9000; i++) {
+      for (let i = 0; i < 5500; i++) {
         const v = rng.range(12, 190);
         const s = rng.sign();
         const u = s * (shoreU(v) + rng.range(-1.6, 1.4));
@@ -465,7 +465,7 @@ export default {
         if (e < 0.95 || e > 1.035 || noise.noise(u / 9 + ox, v / 9) < 0.12) continue;
         const [x, z] = toWorld(u, v);
         const a = rng.range(0, 6.283);
-        reeds.push({ x, y: Math.max(terrain.heightAt(x, z), -0.25) - 0.03, z, seed: rng.next(), lx: Math.cos(a) * 0.22, lz: Math.sin(a) * 0.22, h: rng.range(0.7, 1.9), w: 0.026, c: mix3(lin('#4e6a38'), lin('#a89858'), rng.next()) });
+        reeds.push({ x, y: Math.max(terrain.heightAt(x, z), -0.25) - 0.03, z, seed: rng.next(), lx: Math.cos(a) * 0.22, lz: Math.sin(a) * 0.22, h: rng.range(0.7, 1.9), w: 0.032, c: mix3(lin('#4e6a38'), lin('#a89858'), rng.next()) });
       }
       const blades = createStalks({ atmo, spots: reeds, kind: 'grass', foot: lin('#26361f'), sun: lin(P.sun, 2.0), sky: lin(P.fill, 0.6), segments: 2, gust: [0.5, 0.3, 0.1, 0.7], facing: 0.6 });
       scene.add(blades.object);

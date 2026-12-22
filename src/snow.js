@@ -38,6 +38,7 @@ export function addSnowDetail(material, { windAngle = 0, shade = [0.62, 0.72, 1.
           float a = 0.55;
           float f = 1.0;
           for (int i = 0; i < 3; i++) {
+            if (px * f > 0.9) break;
             float r = 1.0 - abs(dsNoise3(q * f * vec3(1.0, 0.42, 1.0) + float(i) * 7.3) * 2.0 - 1.0);
             h += a * r * r * (1.0 - smoothstep(0.3, 0.9, px * f));
             f *= 2.35;

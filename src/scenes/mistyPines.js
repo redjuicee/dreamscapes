@@ -228,7 +228,7 @@ export default {
     scene.add(addTreeRim(old, rimColor, 1.5));
     const near = scatterTrees({
       atmo,
-      geometry: pine(7, 7),
+      geometry: pine(6, 6),
       count: 2000,
       rng,
       area: [-900, 900, -560, 560],
@@ -261,22 +261,22 @@ export default {
         return [x, z];
       };
       const shrubs = [[], []];
-      for (let i = 0; i < 1500 && shrubs[0].length + shrubs[1].length < 330; i++) {
+      for (let i = 0; i < 1500 && shrubs[0].length + shrubs[1].length < 210; i++) {
         const [x, z] = lookout(170);
         if (noise.noise(x / 26 + ox, z / 26) < 0.02) continue;
         shrubs[rng.next() < 0.6 ? 0 : 1].push({ x, z, k: rng.range(2.2, 5.5), w: rng.range(1, 1.5), yaw: rng.range(-0.6, 0.6), tint: rng.range(0.55, 1.0) });
       }
-      const bush = { rng, light: { ...pineLight, sun: lin(P.sun, 1.1) }, cards: 74, cardSize: 0.3, puffs: 5, tall: 0.12 };
+      const bush = { rng, light: { ...pineLight, sun: lin(P.sun, 1.1) }, cards: 52, cardSize: 0.34, puffs: 5, tall: 0.12 };
       const leaves = () => foliageMaterial(atmo, { shape: 'leaf', cells: 4, glow: lin(P.sun, 0.8) });
       scene.add(plant(leafyShrub({ ...bush, dark: lin('#141f16'), leaf: lin('#40552f'), tip: lin('#8a8048') }), leaves(), shrubs[0], terrain.heightAt, { rng }));
       scene.add(plant(leafyShrub({ ...bush, dark: lin('#1e1520'), leaf: lin('#553650'), tip: lin('#94688a') }), leaves(), shrubs[1], terrain.heightAt, { rng }));
       const grass = [];
-      for (let i = 0; i < 15000; i++) {
+      for (let i = 0; i < 8500; i++) {
         const [x, z] = lookout(120);
         const g = noise.noise(x / 17 + ox, z / 17 + 5);
         if (g < -0.25 + rng.next() * 0.3) continue;
         const a = rng.range(0, 6.283);
-        grass.push({ x, y: terrain.heightAt(x, z) - 0.05, z, seed: rng.next(), lx: Math.cos(a) * 0.35, lz: Math.sin(a) * 0.35, h: rng.range(0.9, 2.4) * (0.8 + 0.5 * g), w: 0.035, c: mix3(lin('#6a7a3c'), lin('#c8a860'), rng.next()) });
+        grass.push({ x, y: terrain.heightAt(x, z) - 0.05, z, seed: rng.next(), lx: Math.cos(a) * 0.35, lz: Math.sin(a) * 0.35, h: rng.range(1.0, 2.6) * (0.8 + 0.5 * g), w: 0.045, c: mix3(lin('#6a7a3c'), lin('#c8a860'), rng.next()) });
       }
       const blades = createStalks({ atmo, spots: grass, kind: 'grass', foot: lin('#26301e'), sun: lin(P.sun, 2.6), sky: lin(P.zenith, 0.8), segments: 2, gust: [0.6, 0.3, 0.16, 0.8], facing: 0.6 });
       scene.add(blades.object);

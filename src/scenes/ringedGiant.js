@@ -155,7 +155,7 @@ function spaceSky(atmo, opts) {
         // eddies curl along the seams between the bands, where neighbouring winds shear past each other
         float shear = abs(cos(lat * 7.5 * 3.14159));
         vec3 sp = vec3(l.x * 9.0, lat * 30.0, l.z * 9.0) + uSeed;
-        float curl = dsNoise3(sp + 1.6 * vec3(dsNoise3(sp * 0.7 + 3.0), dsNoise3(sp * 0.7 + 17.0), 0.0)) - 0.5;
+        float curl = dsNoise3(sp + vec3(3.2 * w, 9.0 * w2, 0.0)) - 0.5;
         float v = lat * 7.5 + w * 0.8 + w2 * 0.22 + curl * 0.42 * shear;
         float b1 = 0.5 + 0.5 * sin(v * 3.14159);
         float b2 = 0.5 + 0.5 * sin(v * 7.3 + 1.7);
@@ -278,18 +278,18 @@ function addRegolith(material) {
           float g = 0.0;
           float f = 0.12;
           float a = 0.5;
-          for (int i = 0; i < 4; i++) {
+          for (int i = 0; i < 3; i++) {
             g += a * (dsNoise(w * f + float(i) * 17.0) - 0.5) * (1.0 - smoothstep(0.25, 0.7, px * f));
             f *= 2.7;
             a *= 0.7;
           }
           gl_FragColor.rgb *= 1.0 + 0.55 * g;
-          // Pits too small for the terrain grid: every cell of four sizes may hold one crater, a bowl
+          // Pits too small for the terrain grid: every cell of three sizes may hold one crater, a bowl
           // with a raised lip, lit by the same low sun. Old ones are worn shallow.
           float rake = 0.0;
           vec2 toSun = normalize(uSunDir.xz);
           float cell = 150.0;
-          for (int i = 0; i < 4; i++) {
+          for (int i = 0; i < 3; i++) {
             float keep = 1.0 - smoothstep(0.05, 0.3, px / cell);
             if (keep > 0.0) {
               vec2 id = floor(w / cell + float(i) * 3.3);
@@ -298,14 +298,14 @@ function addRegolith(material) {
                 float R = 0.13 + 0.24 * fract(h * 7.7);
                 vec2 at = vec2(dsHash12(id + 3.1), dsHash12(id + 8.7)) * (1.0 - 2.4 * R) + 1.2 * R;
                 vec2 d = fract(w / cell + float(i) * 3.3) - at;
-                d += (vec2(dsNoise(w * 5.0 / cell), dsNoise(w * 5.0 / cell + 9.0)) - 0.5) * R * 0.25;
                 float q = length(d) / R;
+                q *= 1.0 + 0.13 * sin(d.x / R * 2.7 + h * 60.0) * sin(d.y / R * 3.1 + h * 90.0); // never quite round
                 // height falls inwards inside the lip and outwards beyond it
                 float slope = q < 1.0 ? -1.5 * q * (1.0 - smoothstep(0.86, 1.0, q)) : 0.9 * exp(-(q - 1.0) * 9.0) * smoothstep(1.0, 1.05, q);
                 rake += dot(d / max(length(d), 1e-4), toSun) * slope * keep * (0.35 + 0.65 * fract(h * 31.0));
               }
             }
-            cell *= 0.3;
+            cell *= 0.27;
           }
           gl_FragColor.rgb *= clamp(1.0 + 1.1 * rake, 0.12, 2.0);
         }

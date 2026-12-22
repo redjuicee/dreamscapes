@@ -88,6 +88,21 @@ function disposeScene(scene) {
   });
 }
 
+// Skies are big shaders, and in most scenes hills, trees or water cover half of them. Draw the sky
+// after everything solid, pinned to the far plane, so only the pixels you can see are worked out.
+// (Glows, water spray and other see-through things still come later, on top of it.)
+function drawSkyLast(scene) {
+  const skies = scene.children.filter((o) => o.visible && o.renderOrder <= -999 && o.material?.side === THREE.BackSide && !o.material.depthTest);
+  const top = skies.reduce((a, b) => (!a || b.renderOrder >= a.renderOrder ? b : a), null);
+  if (!top) return;
+  const put = /(gl_Position = projectionMatrix \* [^;]+;)/;
+  if (!put.test(top.material.vertexShader ?? '')) return;
+  for (const o of skies) if (o !== top) o.visible = false; // painted over completely by a scene's own sky
+  top.material.vertexShader = top.material.vertexShader.replace(put, '$1\n        gl_Position.z = gl_Position.w;');
+  top.material.depthTest = true;
+  top.renderOrder = 1000;
+}
+
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function loadScene(id, seed, fallbackFrom) {
@@ -129,6 +144,8 @@ async function loadScene(id, seed, fallbackFrom) {
     return;
   }
 
+  drawSkyLast(scene);
+
   const p = world.post || {};
   renderer.toneMappingExposure = p.exposure ?? 1;
   const [bs, br, bt] = p.bloom || [0.5, 0.5, 0.9];
@@ -151,7 +168,13 @@ async function loadScene(id, seed, fallbackFrom) {
   clock.time = 0;
   placeCamera(0);
   try {
-    await renderer.compileAsync(scene, camera);
+    // Compile for the target the frames are really drawn into: three builds a different version of every
+    // shader for the screen itself, which would never be used.
+    const before = renderer.getRenderTarget();
+    renderer.setRenderTarget(composer.readBuffer);
+    const ready = renderer.compileAsync(scene, camera);
+    renderer.setRenderTarget(before);
+    await ready;
   } catch {
     // compileAsync is only a head start; rendering compiles anything left over
   }

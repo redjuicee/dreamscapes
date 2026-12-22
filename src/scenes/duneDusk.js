@@ -34,23 +34,27 @@ function addSandRipples(material, wind) {
         'gl_FragColor.rgb = atmoFog(',
         /* glsl */ `{
           vec2 w = vSand.xz;
-          float warp = dsNoise(w * 0.045) * 2.2 + dsNoise(w * 0.17) * 0.6;
-          float ph = dot(w, uRippleDir) / 1.7 + warp;
-          float fw = fwidth(ph);
-          float r = sin(ph * 6.2832) + 0.35 * sin(ph * 12.566 + 1.0);
-          float lum = dot(gl_FragColor.rgb, vec3(0.3, 0.55, 0.15));
-          float amp = 0.16 * (1.0 - smoothstep(0.12, 0.45, fw)) * mix(0.45, 1.0, smoothstep(0.02, 0.25, lum));
-          gl_FragColor.rgb *= 1.0 + amp * r * (0.55 + 0.45 * dsNoise(w * 0.08 + 3.0));
-          // broad, faint undulations and drifts of coarser, darker grain keep the big slopes from looking airbrushed
-          float drift = dsNoise(vec2(dot(w, uRippleDir) * 0.05, dot(w, vec2(-uRippleDir.y, uRippleDir.x)) * 0.012) + 5.0);
           float px = max(fwidth(w.x), fwidth(w.y));
-          float grain = dsHash12(floor(w * 7.0)) - 0.5;
-          gl_FragColor.rgb *= 0.9 + 0.2 * drift + 0.14 * grain * (1.0 - smoothstep(0.05, 0.14, px));
-          // a few grains of mica flash as you pass
-          float mica = dsHash12(floor(w * 9.0) + 71.0);
-          vec3 vd = normalize(vAtmoView);
-          float flash = step(0.9975, mica) * smoothstep(0.9, 1.0, fract(mica * 731.0 + dot(vd, vec3(31.0, 17.0, 23.0))));
-          gl_FragColor.rgb += gl_FragColor.rgb * flash * 9.0 * (1.0 - smoothstep(0.03, 0.1, px));
+          // broad, faint undulations keep the big slopes from looking airbrushed
+          float along = dot(w, uRippleDir);
+          float drift = dsNoise(vec2(along * 0.05, dot(w, vec2(-uRippleDir.y, uRippleDir.x)) * 0.012) + 5.0);
+          gl_FragColor.rgb *= 0.9 + 0.2 * drift;
+          float ph = along / 1.7;
+          float fw = fwidth(ph);
+          if (px < 0.9) {
+            ph += dsNoise(w * 0.045) * 2.2 + dsNoise(w * 0.17) * 0.6;
+            float r = sin(ph * 6.2832) + 0.35 * sin(ph * 12.566 + 1.0);
+            float lum = dot(gl_FragColor.rgb, vec3(0.3, 0.55, 0.15));
+            float amp = 0.16 * (1.0 - smoothstep(0.12, 0.45, fw)) * mix(0.45, 1.0, smoothstep(0.02, 0.25, lum));
+            gl_FragColor.rgb *= 1.0 + amp * r * (0.6 + 0.4 * drift);
+          }
+          if (px < 0.14) {
+            // up close, single grains, and a few of mica that flash as you pass
+            float grain = dsHash12(floor(w * 7.0)) - 0.5;
+            float mica = dsHash12(floor(w * 9.0) + 71.0);
+            float flash = step(0.9975, mica) * smoothstep(0.9, 1.0, fract(mica * 731.0 + dot(normalize(vAtmoView), vec3(31.0, 17.0, 23.0))));
+            gl_FragColor.rgb *= 1.0 + (0.14 * grain + 9.0 * flash) * (1.0 - smoothstep(0.05, 0.14, px));
+          }
         }
         gl_FragColor.rgb = atmoFog(`,
       );

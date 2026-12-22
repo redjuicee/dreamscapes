@@ -85,8 +85,8 @@ function nightSky(atmo, { look, milkyAxis, strength, low, high, distance }) {
         float jitter = dsHash12(gl_FragCoord.xy);
         float t = uTime * 0.05;
         vec3 acc = vec3(0.0);
-        for (int i = 0; i < 24; i++) {
-          float fi = (float(i) + jitter) / 24.0;
+        for (int i = 0; i < 22; i++) {
+          float fi = (float(i) + jitter) / 22.0;
           float h = 1.0 + fi * 1.7;
           vec2 p = q * (h / rd.y);
           float w1 = sin(p.x * 0.42 + t * 1.7) * 0.9 + (dsNoise(vec2(p.x * 0.33 + t, 1.7)) - 0.5) * 4.4 + (dsNoise(vec2(p.x * 1.3 - t, 8.1)) - 0.5) * 0.9;
@@ -103,7 +103,7 @@ function nightSky(atmo, { look, milkyAxis, strength, low, high, distance }) {
           vec3 c = mix(uAurLow, uAurHigh, smoothstep(0.2, 0.9, fi));
           acc += c * curtain * rays * fade;
         }
-        acc *= uAur * 0.3;
+        acc *= uAur * 0.327;
         return (1.0 - exp(-acc * 1.6)) * 1.4 * smoothstep(0.015, 0.14, rd.y);
       }
 

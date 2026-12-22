@@ -103,13 +103,17 @@ function createCloudSea(atmo, { lit, shade, height, drift, isles }) {
       // heaped little domes on top of the broad swells; each size melts away before it gets too fine
       float detailField(vec2 p, float e) {
         vec2 q = p + uDrift * uTime * 900.0;
-        q += 40.0 * vec2(dsNoise(q * 0.006), dsNoise(q * 0.006 + 13.0));
-        float h = seaField(p) + (dsNoise(q * 0.011) - 0.5) * 0.09;
+        float n = dsNoise(q * 0.011);
+        float h = seaField(p) + (n - 0.5) * 0.09;
+        if (e > 60.0) return h;
+        q += 40.0 * vec2(n, 1.0 - n);
         float b1 = 1.0 - abs(dsNoise(q * 0.0085) * 2.0 - 1.0);
-        float b2 = 1.0 - abs(dsNoise(q * 0.021 + 3.0) * 2.0 - 1.0);
-        float b3 = 1.0 - abs(dsNoise(q * 0.055 + 8.0) * 2.0 - 1.0);
         h += 0.085 * (sqrt(max(b1, 0.0)) - 0.6) * (1.0 - smoothstep(25.0, 60.0, e));
+        if (e > 28.0) return h;
+        float b2 = 1.0 - abs(dsNoise(q * 0.021 + 3.0) * 2.0 - 1.0);
         h += 0.04 * (sqrt(max(b2, 0.0)) - 0.6) * (1.0 - smoothstep(12.0, 28.0, e));
+        if (e > 11.0) return h;
+        float b3 = 1.0 - abs(dsNoise(q * 0.055 + 8.0) * 2.0 - 1.0);
         return h + 0.018 * (sqrt(max(b3, 0.0)) - 0.6) * (1.0 - smoothstep(5.0, 11.0, e));
       }
 
@@ -713,7 +717,7 @@ export default {
           return u > minU && u < maxU;
         };
         const hAt = (x, z) => built.heightAt(x, z).y;
-        const density = (isle.R * isle.R) / 400;
+        const density = (isle.R * isle.R) / 480;
         const kinds = [
           [pine, 0.45, (x, z) => ok(x, z) && noise.noise(x / 60 + isle.x, z / 60) > 0.05],
           [puff, 0.4, (x, z) => ok(x, z) && noise.noise(x / 60 + isle.x, z / 60) < 0.15],
