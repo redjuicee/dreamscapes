@@ -45,10 +45,10 @@ const PALETTES = [
   },
   {
     // the moon behind indigo glass, and candles
-    sun: ['#b8ccff', 11], side: ['#a8c4ff', 5], sky: ['#c4d4ff', 1.5], stone: '#a6a4b0', ambient: ['#4c60b4', 0.42], bounce: ['#5c70d0', 0.42], haze: ['#222c60', 0.16], air: 0.85,
-    glass: { field: '#1420a8', petal: '#3c6cff', heart: '#e8f0ff', edge: '#b0d8ff', round: '#5a24c8', flower: '#4cc8ff', band: '#a058ff', outer: '#0c3c98', leaf: '#18a0b8' },
+    sun: ['#d8e2ff', 13], side: ['#c4d6ff', 6], sky: ['#dce6ff', 1.7], stone: '#aeaab0', ambient: ['#5c6cb0', 0.5], bounce: ['#6c74c8', 0.5], haze: ['#222c60', 0.16], air: 0.85,
+    glass: { field: '#1822a8', petal: '#8a4cff', heart: '#f4f6ff', edge: '#d4ecff', round: '#0c6cc0', flower: '#58e0ff', band: '#c46cff', outer: '#1440a0', leaf: '#18b8b0' },
     pale: ['#c8dcff', '#8cb4ff', '#9a78ff', '#58d0f0'],
-    candle: 2.2, grade: { contrast: 1.08, saturation: 1.08, lift: '#04061a' },
+    candle: 3.6, grade: { contrast: 1.08, saturation: 1.08, lift: '#04061a' },
   },
   {
     // the roof long gone: a clear morning, ivy and grass
@@ -1114,7 +1114,7 @@ void main() {
   float relief = clamp(1.0 + slope.y * 1.1 + slope.x * 0.4, 0.3, 1.7) * ao * (1.0 - 0.35 * seam);
   if (kind > 5.5) {
     vec3 v = normalize(cameraPosition * vec3(uFlip, 1.0, 1.0) - vP);
-    float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+    float rim = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
     vec3 c = kind < 6.5 ? vec3(0.012) * (1.0 + 30.0 * vL.rgb) + (vL.rgb * 0.25 + vec3(0.12, 0.05, 0.015) * uFire) * rim + vec3(0.02, 0.009, 0.003) * uFire
                         : vec3(0.9, 0.42, 0.14) * uFire * (0.12 + 0.7 * smoothstep(2.0, 2.3, vP.y)) + vL.rgb * 0.5;
     gl_FragColor = vec4(roomAir(c, vP), 1.0);
@@ -1188,7 +1188,7 @@ void main() {
     vec3 nr = normalize(n + vec3(slope.x, 0.0, slope.y) * 0.05 + vec3(tip.x, 0.0, tip.y) * 0.8);
     vec3 r = reflect(-v, nr);
     r.y = max(r.y, 0.01);
-    float fres = 0.045 + 0.955 * pow(1.0 - max(dot(v, nr), 0.0), 5.0);
+    float fres = 0.045 + 0.955 * pow(1.0 - clamp(dot(v, nr), 0.0, 1.0), 5.0);
     fres *= mix(0.4, 0.95, worn) * (1.0 - gap) * polish;
     float t = (vP.z + 0.36) / max(-r.z, 0.05);
     vec3 e = vP + r * t;

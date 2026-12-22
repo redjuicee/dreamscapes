@@ -24,7 +24,7 @@ const LITE = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coa
 const PALETTES = [
   {
     // white and aqua, a little after noon
-    sun: ['#fff0d8', 2.2], el: 50, az: -58, fill: 2.5, sky: [['#b4dcf4', 1.0], ['#3f92dc', 0.85]], cloud: ['#ffffff', 1.25],
+    sun: ['#fff0d8', 2.2], el: 50, az: -58, fill: 3.1, sky: [['#b4dcf4', 1.0], ['#3f92dc', 0.85]], cloud: ['#ffffff', 1.25],
     tile: '#f3f4f0', grout: '#c3cfcf', band: '#2fa6b8', plaster: '#f8f5ee', water: [0.44, 0.05, 0.035], tint: ['#25b4c8', 0.42],
     foliage: { leaf: ['#4a8a34', '#6aa83c', '#357a3a', '#86b84a'], size: 1, fruit: '#ff8a1c' }, ball: ['#e8261c', 0.8], ring: ['#ffb81c', 0.9],
     grade: { contrast: 1.08, saturation: 1.14, lift: '#02090c' },
@@ -33,7 +33,7 @@ const PALETTES = [
     // blush tiles, evening
     sun: ['#ffb27c', 3.0], el: 27, az: -62, fill: 2.3, sky: [['#ffc8a4', 1.0], ['#9c98dc', 0.8]], cloud: ['#ffd4c0', 1.15],
     tile: '#f5d3cb', grout: '#dcaea8', band: '#d0646c', plaster: '#fae4da', water: [0.4, 0.05, 0.04], tint: ['#48bcc4', 0.42], poolTile: '#f6efe6',
-    foliage: { leaf: ['#ffd0dc', '#ffb0c8', '#fff0f0', '#ff98b8'], size: 0.9 }, ball: ['#f4f0e8', 0.9], ring: ['#e8504c', 0.8],
+    foliage: { leaf: ['#ffd0dc', '#ffb0c8', '#fff0f0', '#ff98b8'], size: 0.9 }, ball: ['#ffb81c', 0.9], ring: ['#e8504c', 0.8],
     grade: { contrast: 1.08, saturation: 1.12, lift: '#0c0508' },
   },
   {
@@ -368,8 +368,8 @@ float sunAt(vec3 p) {
 const BAKE_GLSL = LIGHT_GLSL + planGlsl() + /* glsl */ `
 uniform sampler2D uProbes;
 uniform float uBounced;     // 0 on the first round, when there is nothing to bounce yet
-uniform vec3 uSkyLow;
-uniform vec3 uSkyHigh;
+uniform vec3 uFillLow;
+uniform vec3 uFillHigh;
 uniform vec3 uTileAlb;
 uniform vec3 uWaterAlb;
 uniform vec3 uPool;
@@ -383,7 +383,7 @@ vec3 probes(vec3 p) {
 // Light arriving along a ray; a holds how much of it came up off sunlit water.
 vec4 arriving(vec3 ro, vec3 rd) {
   trace(ro, rd);
-  if (gK == 0) return vec4(rd.y > 0.0 ? mix(uSkyLow, uSkyHigh, sqrt(rd.y)) : uSkyLow * vec3(0.55, 0.7, 0.75), 0.0);
+  if (gK == 0) return vec4(rd.y > 0.0 ? mix(uFillLow, uFillHigh, sqrt(rd.y)) : uFillLow * vec3(0.55, 0.7, 0.75), 0.0);
   vec3 p = ro + rd * gT;
   vec3 e = probes(p + gN * 0.5) * uBounced;
   float d = max(dot(gN, uSunDir), 0.0);
@@ -759,7 +759,7 @@ void main() {
   col += alb * vE.a * 0.32 * (caustic(q * 0.5 + n.xz * 3.0, 2.2) - 0.9);
   // glaze: a faint mirror of the bright room, and a spark of sun
   vec3 v = normalize(eye - p);
-  float fr = 0.04 + 0.96 * pow(1.0 - max(dot(nn, v), 0.0), 5.0);
+  float fr = 0.04 + 0.96 * pow(1.0 - clamp(dot(nn, v), 0.0, 1.0), 5.0);
   vec3 r = reflect(-v, nn);
   if (kind > 6.5) {
     float s = 0.5 + 0.5 * r.y;
@@ -829,11 +829,11 @@ void main() {
   vec3 col = alb * (uSun * max(dot(n, uSunDir), 0.0) * lit + up);
   if (uWhat > 0.5) {
     vec3 r = reflect(-v, n);
-    float fr = 0.04 + 0.96 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+    float fr = 0.04 + 0.96 * pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 5.0);
     col += uAmb * fr * (0.5 + 0.6 * smoothstep(0.0, 0.8, r.y)) + uSun * lit * pow(max(dot(r, uSunDir), 0.0), 220.0) * 1.5;
   }
   if (uWhat > 2.5) col = uBallGlow * (0.75 + 1.1 * pow(max(dot(n, v), 0.0), 2.0));
-  if (vP.y < 0.0) col = col * exp(uAbsorb * vP.y * 3.0) * 0.85 + uTint * 0.2 * (1.0 - exp(vP.y * 3.0));
+  if (vP.y < 0.0) col = col * exp(uAbsorb * vP.y * 5.0) * 0.7;
   gl_FragColor = vec4(roomAir(col, vP), 1.0);
 }`;
 
@@ -863,7 +863,7 @@ const WATER = {
       // ripples finer than a pixel melt away with distance
       vec2 s = slopeAt(vW.xz, log2(1.0 + dist * dist * 0.012));
       vec3 n = normalize(vec3(-s.x, 1.0, -s.y));
-      float c = max(dot(n, v), 0.0);
+      float c = clamp(dot(n, v), 0.0, 1.0);
       float fr = 0.02 + 0.98 * pow(1.0 - c, 5.0);
       vec2 uv = vUvR.xy / max(vUvR.w, 1e-4);
       uv += vec2(-s.x * uFlip, abs(s.y) * 0.4 - s.y) * vec2(0.55, 1.1) / (1.0 + dist * 0.09);
@@ -894,7 +894,7 @@ void main() {
   float n = dsFbm(q + dsFbm(q * 2.0) * 0.4);
   float c = smoothstep(0.5, 0.8, n);
   float lit = clamp(0.55 + (n - dsFbm(q + uSunDir.xz * 0.12)) * 4.0, 0.0, 1.0);
-  col = mix(col, uCloud * mix(0.62, 1.0, lit), c * 0.9);
+  col = mix(col, uCloud * mix(0.8, 1.05, lit), c * 0.9);
   if (rd.y < 0.0) col = mix(col, uSkyLow * vec3(0.6, 0.82, 0.88), 0.45 * smoothstep(0.0, -0.05, rd.y));
   else if (uStars > 0.0) {
     vec3 p = rd * 130.0;
@@ -1017,6 +1017,9 @@ export default {
       // colour builds up with every bounce, so the bounced light sees greyer tiles than the eye does
       uTileAlb: { value: grey(new THREE.Color(P.tile), 0.7).multiplyScalar(0.92) },
       uWaterAlb: { value: grey(new THREE.Color(P.poolTile ?? P.tile).multiply(new THREE.Color(...P.water.map((a) => Math.exp(-a * 2)))), 0.35).multiplyScalar(0.85) },
+      // and the eye gets used to a blue sky, so what it lends the white walls is paler than itself
+      uFillLow: { value: grey(color(P.sky[0]), P.night ? 0 : 0.45) },
+      uFillHigh: { value: grey(color(P.sky[1]), P.night ? 0 : 0.45) },
       uFill: { value: P.fill },
       uHaze: { value: new THREE.Vector4(...color(P.sky[0]).multiplyScalar(0.8), P.night ? 0.003 : 0.0035) },
       uBeam: { value: color(P.sun).multiplyScalar(0.0045) },
