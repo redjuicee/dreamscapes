@@ -4,6 +4,7 @@ import { NOISE_GLSL, ATMO_GLSL, withAtmosphere } from '../atmosphere.js';
 import { buildTerrain } from '../terrain.js';
 import { createParticles } from '../particles.js';
 import { bakeLight, limb, paint, puff, scatterInstances, withSway } from '../natureKit.js';
+import { boulder, foliageMaterial, leafyShrub } from '../flora.js';
 import { fbm2, heading, lin, mix3, ridged2, smoothstep, sunDirection } from '../util.js';
 
 // Underwater, the shared "sky" becomes the water around you: bright overhead, fading to deep
@@ -18,6 +19,7 @@ const CORALS = {
   staghorn: [
     ['#7a3aa8', '#f4c0ff'],
     ['#c4503a', '#ffd2a2'],
+    ['#b8861e', '#fff2b0'],
     ['#2c9c92', '#c8fff2'],
   ],
   table: [
@@ -60,20 +62,20 @@ function staghornGeometry(rng, [base, tip], light) {
   const parts = [];
   const grow = (a, dir, len, r, depth) => {
     const b = a.clone().addScaledVector(dir, len);
-    const g = prep(limb(a, b, r, depth === 0 ? r * 0.55 : r * 0.72, 3));
-    parts.push(paint(g, (x, y) => mix3(lin(base), lin(tip), smoothstep(0.15, 0.9, y) * 0.75 + (depth === 0 ? 0.25 : 0))));
+    const g = prep(limb(a, b, r, depth === 0 ? r * 0.5 : r * 0.74, depth === 0 ? 3 : 4));
+    parts.push(paint(g, (x, y, z) => mix3(lin(base), lin(tip), smoothstep(0.1, 0.95, y) * 0.55 + (depth === 0 ? 0.45 * smoothstep(0, len, Math.hypot(x - a.x, y - a.y, z - a.z)) : 0))));
     if (depth === 0) return;
-    const n = 2 + (rng.next() < 0.3 ? 1 : 0);
+    const n = 2 + (rng.next() < 0.45 ? 1 : 0);
     for (let i = 0; i < n; i++) {
       const d = dir.clone().add(new THREE.Vector3(rng.range(-0.7, 0.7), rng.range(0.1, 0.5), rng.range(-0.7, 0.7))).normalize();
       grow(b, d, len * rng.range(0.6, 0.8), r * 0.72, depth - 1);
     }
   };
-  const stems = 3 + Math.floor(rng.next() * 3);
+  const stems = 5 + Math.floor(rng.next() * 3);
   for (let i = 0; i < stems; i++) {
     const az = rng.range(0, Math.PI * 2);
     const dir = new THREE.Vector3(Math.cos(az) * 0.6, 1, Math.sin(az) * 0.6).normalize();
-    grow(new THREE.Vector3(Math.cos(az) * 0.05, 0, Math.sin(az) * 0.05), dir, rng.range(0.3, 0.4), 0.05, 2);
+    grow(new THREE.Vector3(Math.cos(az) * 0.05, 0, Math.sin(az) * 0.05), dir, rng.range(0.28, 0.38), 0.042, 2);
   }
   return bakeLight(merge(parts), light, { translucency: 0.2 });
 }
@@ -85,7 +87,7 @@ function tableGeometry(rng, [base, rim], light) {
   for (let i = 0; i < tiers; i++) {
     const R = rng.range(0.42, 0.62) * (1 - i * 0.22);
     const y = 0.3 + i * rng.range(0.1, 0.16);
-    const g = new THREE.CylinderGeometry(R, R * 0.8, 0.05, 16, 1, false);
+    const g = new THREE.CylinderGeometry(R, R * 0.8, 0.045, 26, 1, false);
     const pos = g.attributes.position;
     const ox = rng.range(-0.12, 0.12);
     const oz = rng.range(-0.12, 0.12);
@@ -94,7 +96,7 @@ function tableGeometry(rng, [base, rim], light) {
       const x = pos.getX(v);
       const z = pos.getZ(v);
       const r = Math.hypot(x, z) / R;
-      pos.setXYZ(v, x + ox, pos.getY(v) + y + Math.sin(Math.atan2(z, x) * 5 + ph) * 0.035 * r - r * r * 0.05, z + oz);
+      pos.setXYZ(v, x + ox, pos.getY(v) + y + (Math.sin(Math.atan2(z, x || 1e-6) * 5 + ph) * 0.035 + Math.sin(Math.atan2(z, x || 1e-6) * 11 + ph) * 0.012) * r - r * r * 0.05, z + oz);
     }
     g.computeVertexNormals();
     parts.push(
@@ -110,7 +112,7 @@ function tableGeometry(rng, [base, rim], light) {
 
 // Brain coral: a round dome with winding grooves painted on.
 function brainGeometry(rng, [dark, bright], light) {
-  const g = prep(puff(new THREE.Vector3(0, 0.15, 0), 0.5, 0.72, 2, 0.05));
+  const g = prep(puff(new THREE.Vector3(0, 0.15, 0), 0.5, 0.72, 3, 0.05));
   const pos = g.attributes.position;
   for (let i = 0; i < pos.count; i++) if (pos.getY(i) < 0) pos.setY(i, pos.getY(i) * 0.2);
   const k = rng.range(9, 12);
@@ -192,19 +194,67 @@ function tuftGeometry(rng, light, { blades, width, height, lean, colors: [base, 
   return bakeLight(merge(parts), light, { translucency });
 }
 
-function rockGeometry(rng, light) {
-  const parts = [];
-  for (let i = 0; i < 3; i++) {
-    const c = new THREE.Vector3(rng.range(-0.25, 0.25), rng.range(0.05, 0.2), rng.range(-0.25, 0.25));
-    const g = prep(puff(c, rng.range(0.3, 0.45), rng.range(0.5, 0.7), 1, 0.25));
-    paint(g, (x, y, z) => {
-      const crust = smoothstep(0.05, 0.35, y) * (0.5 + 0.5 * Math.sin(x * 23 + z * 17));
-      const algae = 0.5 + 0.5 * Math.sin(x * 9 - z * 13 + y * 7);
-      return mix3(mix3(lin('#5a5046'), lin('#b0607a'), crust * 0.7), lin('#5e8a4a'), algae * 0.3 * smoothstep(0.1, 0.3, y));
-    });
-    parts.push(g);
+// Reef rock: a weathered lump grown over with pink and violet crusts and green algae.
+function rockGeometry(rng, light, noise) {
+  const g = boulder({ rng, noise, light: { ...light, sun: [1, 1, 1], sky: [0, 0, 0], ground: [0, 0, 0] }, stone: [1, 1, 1], stoneDark: [1, 1, 1], detail: 5, squash: 0.8, rough: 0.26, cuts: 4 });
+  const o = rng.range(0, 90);
+  paint(g, (x, y, z, nx, ny) => {
+    const a = noise.noise3d(x * 2.6 + o, y * 2.6, z * 2.6) * 0.5 + 0.5;
+    const b = noise.noise3d(x * 9, y * 9 + o, z * 9) * 0.5 + 0.5;
+    let c = mix3(lin('#4e443e'), lin('#8a7462'), b);
+    c = mix3(c, lin('#c25a86'), smoothstep(0.52, 0.75, a) * 0.6);
+    c = mix3(c, lin('#7a4ea8'), smoothstep(0.42, 0.25, a) * 0.5);
+    return mix3(c, lin('#7a9a4a'), smoothstep(0.62, 0.75, b) * smoothstep(0.2, 0.8, ny) * 0.7);
+  });
+  return bakeLight(g, light, { translucency: 0 });
+}
+
+// A green turtle facing +Z, about one unit long: the shell and head in one piece, flippers apart so
+// they can row.
+function turtleParts(light) {
+  const shellTop = lin('#5a4a2c', 0.7);
+  const seam = lin('#94946a', 0.8);
+  const skin = lin('#6c8474', 0.75);
+  const pale = lin('#c4ccaa', 0.75);
+  const shell = new THREE.SphereGeometry(0.5, 26, 16);
+  shell.scale(0.78, 0.36, 1);
+  const pos = shell.attributes.position;
+  for (let i = 0; i < pos.count; i++) if (pos.getY(i) < 0) pos.setY(i, pos.getY(i) * 0.45);
+  shell.computeVertexNormals();
+  const cell = (x, z) => {
+    // plates: distance to the nearest edge of a stretched hexagonal grid
+    const q = [x / 0.24, z / 0.28];
+    let d1 = 9;
+    let d2 = 9;
+    for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) {
+      const d = Math.hypot(q[0] - (i + (j & 1) * 0.5), q[1] - j * 0.86);
+      if (d < d1) [d1, d2] = [d, d1];
+      else if (d < d2) d2 = d;
+    }
+    return d2 - d1;
+  };
+  const body = [paint(prep(shell), (x, y, z) => (y < -0.01 ? pale : mix3(seam, shellTop, smoothstep(0.03, 0.16, cell(x, z)))))];
+  const head = new THREE.SphereGeometry(0.13, 12, 9);
+  head.scale(0.85, 0.8, 1.25);
+  head.translate(0, 0.03, 0.62);
+  body.push(paint(prep(head), (x, y, z) => (y < -0.02 ? pale : Math.abs(x) > 0.085 && z > 0.64 && z < 0.7 && y > 0.03 ? [0.01, 0.01, 0.01] : skin)));
+  for (const s of [-1, 1]) {
+    const back = new THREE.SphereGeometry(0.13, 8, 6);
+    back.scale(0.7, 0.16, 1.4);
+    back.rotateY(s * -0.6);
+    back.translate(s * 0.27, -0.03, -0.48);
+    body.push(paint(prep(back), () => skin));
   }
-  return bakeLight(merge(parts), light, { translucency: 0 });
+  const flipper = new THREE.SphereGeometry(0.5, 12, 6);
+  flipper.scale(0.62, 0.05, 0.2);
+  flipper.translate(0.3, 0, 0);
+  const fp = flipper.attributes.position;
+  for (let i = 0; i < fp.count; i++) fp.setZ(i, fp.getZ(i) - 0.55 * fp.getX(i) ** 2); // swept back
+  flipper.computeVertexNormals();
+  return {
+    body: bakeLight(merge(body), light, { translucency: 0.1 }),
+    flipper: bakeLight(paint(prep(flipper), (x, y, z, nx, ny) => (ny < -0.2 ? pale : skin)), light, { translucency: 0.2 }),
+  };
 }
 
 // A small fish facing +Z, about one unit long.
@@ -215,7 +265,10 @@ function fishGeometry([back, belly, stripe], light) {
   tail.rotateX(Math.PI / 2);
   tail.scale(0.25, 1, 1);
   tail.translate(0, 0, -0.62);
-  const parts = [prep(body), prep(tail)].map((g) =>
+  const fin = new THREE.ConeGeometry(0.2, 0.3, 3, 1);
+  fin.scale(0.12, 1, 1.3);
+  fin.translate(0, 0.24, -0.06);
+  const parts = [prep(body), prep(tail), prep(fin)].map((g) =>
     paint(g, (x, y, z) => {
       let c = mix3(lin(belly), lin(back), smoothstep(-0.12, 0.12, y));
       if (stripe && Math.abs(z - 0.05) < 0.09) c = lin(stripe);
@@ -241,14 +294,14 @@ const CAUSTICS_GLSL = /* glsl */ `
 `;
 
 // add: sunlight added on top (bright sand), mul: how much the surface's own colour is lifted.
-function withCaustics(material, { add, mul }) {
+function withCaustics(material, { add, mul, sand = false }) {
   const prev = material.onBeforeCompile;
   const key = material.customProgramCacheKey();
   material.onBeforeCompile = (shader) => {
     prev(shader);
     shader.uniforms.uCaustic = { value: new THREE.Vector2(add, mul) };
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vReefWorld;')
+      .replace('#include <common>', `#include <common>\nvarying vec3 vReefWorld;${sand ? '\nattribute float aReef;\nvarying float vReef;' : ''}`)
       .replace(
         'vAtmoView = mvPosition.xyz;',
         `vAtmoView = mvPosition.xyz;
@@ -256,13 +309,38 @@ function withCaustics(material, { add, mul }) {
         #ifdef USE_INSTANCING
           reefW = instanceMatrix * reefW;
         #endif
-        vReefWorld = (modelMatrix * reefW).xyz;`,
+        vReefWorld = (modelMatrix * reefW).xyz;${sand ? 'vReef = aReef;' : ''}`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vReefWorld;\nuniform vec2 uCaustic;')
+      .replace('#include <common>', `#include <common>\nvarying vec3 vReefWorld;\nuniform vec2 uCaustic;${sand ? '\nvarying float vReef;' : ''}`)
       .replace(
         'gl_FragColor.rgb = atmoFog(',
         `{
+          ${
+            sand
+              ? `// ripple marks and scattered shell grit in the sand
+          vec2 sp = vReefWorld.xz;
+          float sfw = max(fwidth(sp.x), fwidth(sp.y));
+          float rp = sp.x * 0.8 + sp.y * 0.5 + 1.7 * dsNoise(sp * 0.35) + 0.5 * dsNoise(sp * 1.3);
+          float marks = 0.5 + 0.5 * sin(rp * 7.0);
+          float grit = dsNoise(sp * 9.0);
+          float keep = 1.0 - smoothstep(0.06, 0.3, sfw);
+          float reef = smoothstep(0.35, 0.8, vReef);
+          gl_FragColor.rgb *= mix(1.0, (mix(0.74, 0.92, reef) + mix(0.4, 0.12, reef) * marks) * (0.86 + 0.28 * grit), keep) * (0.78 + 0.4 * dsNoise(sp * 0.16));
+          if (reef > 0.0) {
+            // living rock: crusts of pink, violet, ochre and moss-green, lumpy and full of small holes
+            vec3 rp = vReefWorld;
+            float a1 = dsNoise3(rp * 0.75);
+            float a2 = dsNoise3(rp * 0.55 + 31.0);
+            float lump = dsNoise3(rp * 2.4) * 0.6 + dsNoise3(rp * 6.0) * 0.4;
+            vec3 crust = mix(vec3(0.42, 0.3, 0.2), vec3(0.78, 0.26, 0.42), smoothstep(0.45, 0.68, a1));
+            crust = mix(crust, vec3(0.42, 0.3, 0.74), smoothstep(0.55, 0.75, a2));
+            crust = mix(crust, vec3(0.5, 0.56, 0.24), smoothstep(0.45, 0.28, a2) * 0.7);
+            float lum = dot(gl_FragColor.rgb, vec3(0.3, 0.5, 0.2));
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, crust * lum * (1.1 + 2.6 * lump * lump), reef * 0.85);
+          }`
+              : ''
+          }
           vec3 cn = normalize(cross(dFdx(vReefWorld), dFdy(vReefWorld)));
           float c = reefCaustics(vReefWorld) * smoothstep(0.3, 0.8, abs(cn.y));
           gl_FragColor.rgb += (uSunColor * uCaustic.x + gl_FragColor.rgb * uCaustic.y) * c;
@@ -271,7 +349,7 @@ function withCaustics(material, { add, mul }) {
       )
       .replace('vec3 atmoFog(', CAUSTICS_GLSL + '\nvec3 atmoFog(');
   };
-  material.customProgramCacheKey = () => `${key}-caustics`;
+  material.customProgramCacheKey = () => `${key}-caustics${sand ? '-sand' : ''}`;
   return material;
 }
 
@@ -430,8 +508,25 @@ export default {
     const toWorld = (u, v) => [sideV.x * u + fwd.x * v, sideV.z * u + fwd.z * v];
     // A sandy channel winds through the middle, with coral banks rising on both sides.
     const bankOf = (u, v) => smoothstep(2.5, 9, Math.abs(u - pathX(v)));
+    // Coral heads: tall outcrops standing beside the channel, crowded with growth.
+    const heads = [];
+    for (let i = 0; i < 9; i++) {
+      const v = -34 + i * 17 + rng.range(-4, 4);
+      const s = i % 2 ? 1 : -1;
+      const r = rng.range(5.5, 9);
+      heads.push({ u: pathX(v) + s * (r + rng.range(6, 10)), v, r, h: rng.range(5, 10) });
+    }
+    const headAt = (u, v) => {
+      let h = 0;
+      for (const b of heads) {
+        const d = Math.hypot(u - b.u, v - b.v) / b.r + 0.3 * noise.noise(u / 5 + ox, v / 5) + 0.12 * noise.noise(u / 1.9, v / 1.9 + ox);
+        if (d < 1.6) h = Math.max(h, b.h * (1 - smoothstep(0.05, 1.55, d)) * (0.9 + 0.14 * noise.noise(u / 2.4 + 9, v / 2.4)));
+      }
+      return h;
+    };
     const reefMask = (x, z) => {
       const [u, v] = toLocal(x, z);
+      if (headAt(u, v) > 0.8) return 1;
       const patches = smoothstep(-0.25, 0.2, fbm2(noise, x / 70 + ox, z / 70, 3));
       return bankOf(u, v) * (0.55 + 0.45 * patches) * (1 - smoothstep(60, 110, Math.abs(u)) * (1 - patches));
     };
@@ -445,12 +540,12 @@ export default {
       const mounds = Math.pow(ridged2(noise, x / 32 + ox, z / 32, 4), 1.5) * 3.5 * reef;
       const banks = 2.4 * bankOf(u, v) * (0.6 + 0.4 * fbm2(noise, u / 40, v / 40 + ox, 2));
       const drop = smoothstep(110, 220, Math.abs(u)) * 18 + smoothstep(220, 330, v) * 10;
-      return ripples * (1 - reef) + dunes + mounds + banks + drop - 2;
+      return ripples * (1 - reef) + dunes + mounds + banks + drop + headAt(u, v) - 2;
     };
 
-    const light = { sunDir, sun: lin('#f2fff8', 1.35), sky: lin('#58aebc', 0.75), ground: lin('#123844', 0.45) };
+    const light = { sunDir, sun: lin('#fff8ea', 1.6), sky: lin('#62b4c0', 0.95), ground: lin('#1c4a54', 0.6) };
     // Sand tinted teal by the water above it, so it reads as seabed rather than glaring white.
-    const sand = mix3(lin(P.sand, 0.5), lin('#4fb4a8', 0.5), 0.25);
+    const sand = mix3(lin(P.sand, 0.36), lin('#3fa49c', 0.36), 0.18);
     const [tcx, tcz] = toWorld(0, 70);
     const terrain = buildTerrain({
       atmo,
@@ -476,25 +571,34 @@ export default {
       aoStrength: 0.08,
       aoRadius: 3,
     });
-    withCaustics(terrain.mesh.material, { add: 0.3, mul: 0.25 });
+    {
+      const pos = terrain.mesh.geometry.attributes.position;
+      const reef = new Float32Array(pos.count);
+      for (let i = 0; i < pos.count; i++) reef[i] = reefMask(pos.getX(i), pos.getZ(i));
+      terrain.mesh.geometry.setAttribute('aReef', new THREE.BufferAttribute(reef, 1));
+    }
+    withCaustics(terrain.mesh.material, { add: 0.17, mul: 0.55, sand: true });
     scene.add(terrain.mesh);
 
     // Coral only where you can see it: thick along the banks of the path, thinning out towards
     // where the water swallows everything. Each kind is scattered in the path's own frame (x = u,
     // z = -v) and the whole batch is turned to face the right way.
     const span = [-55, 25]; // the camera's travel along v
+    let smoothY = null;
+    const camY = () => smoothY ?? 4;
+    const camAlong = (t) => Math.sin(t * 0.0075) * (span[1] - span[0]) * 0.5 + (span[0] + span[1]) * 0.5;
     const area = [-75, 75, -(span[1] + 140), -(span[0] - 15)];
     const near = (u, v) => Math.exp(-Math.max(0, Math.abs(u - pathX(v)) - 3) / 16) * (1 - 0.6 * smoothstep(span[1] + 40, span[1] + 130, v));
     const atWorld = (fn) => (xl, zl) => fn(...toWorld(xl, -zl), xl, -zl);
     const shade = atWorld((x, z) => 0.6 + 0.4 * terrain.shadowAt(x, z));
     const heightAt = atWorld((x, z) => terrain.heightAt(x, z));
-    const reefAccept = (min, extra = 0, clump = 0.1) =>
+    const reefAccept = (min, extra = 0, clump = 0.1, steep = 0.72) =>
       atWorld((x, z, u, v) => {
         const r = reefMask(x, z);
-        if (r < min || rng.next() > near(u, v)) return false;
+        if (r < min || rng.next() > near(u, v) || terrain.normalAt(x, z)[1] < steep) return false;
         return noise.noise(x / 11 + ox + extra, z / 11) > clump - r * 0.7;
       });
-    const lit = (opts) => withCaustics(withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true, ...opts }), atmo), { add: 0.05, mul: 0.45 });
+    const lit = (opts) => withCaustics(withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true, ...opts }), atmo), { add: 0.05, mul: 0.6 });
     const swaying = (amount, speed, key) =>
       withSway(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), atmo, { amount, speed, height: 1, axis: [1, 0.3], key });
     const add = (opts) => {
@@ -504,7 +608,7 @@ export default {
     };
 
     add({
-      geometry: rockGeometry(rng, light),
+      geometry: rockGeometry(rng, light, noise),
       material: lit(),
       count: 180,
       accept: atWorld((x, z, u, v) => reefMask(x, z) > 0.45 && rng.next() < near(u, v) && noise.noise(x / 24, z / 24 + ox) > 0.05),
@@ -516,13 +620,21 @@ export default {
       add({ geometry: brainGeometry(rng, cols, light), material: lit(), count: 110, accept: reefAccept(0.3, 40 + i * 7), minScale: 1.0, maxScale: 2.4, aspect: [1.0, 1.4], sink: 0.08 }),
     );
     CORALS.table.forEach((cols, i) =>
-      add({ geometry: tableGeometry(rng, cols, light), material: lit(), count: 90, accept: reefAccept(0.5, 20 + i * 11, 0.2), minScale: 1.8, maxScale: 3.2, tilt: 0.1 }),
+      add({ geometry: tableGeometry(rng, cols, light), material: lit(), count: 120, accept: reefAccept(0.5, 20 + i * 11, 0.15), minScale: 1.8, maxScale: 3.2, tilt: 0.1 }),
     );
     CORALS.staghorn.forEach((cols, i) =>
-      add({ geometry: staghornGeometry(rng, cols, light), material: lit(), count: 200, accept: reefAccept(0.35, i * 13), minScale: 1.4, maxScale: 2.8, aspect: [0.9, 1.4] }),
+      add({ geometry: staghornGeometry(rng, cols, light), material: lit(), count: i === 3 ? 90 : 190, accept: reefAccept(0.35, i * 13, 0.0), minScale: 1.4, maxScale: 2.8, aspect: [0.9, 1.4] }),
+    );
+    // Soft corals: billowing bushes of tiny polyps in hot colours, opening and closing in the swell.
+    [['#7a1c4e', '#ff6a9a', '#ffd0dc'], ['#8a3a10', '#ff9a3c', '#ffe0a0'], ['#3c2a86', '#9a7cff', '#e0d4ff'], ['#8a5a08', '#ffd23c', '#fff4b0']].forEach(([d, l, t], i) =>
+      add({
+        geometry: leafyShrub({ rng, light: { ...light, sky: lin('#6cc0cc', 0.9) }, dark: lin(d), leaf: lin(l, 0.8), tip: lin(t, 0.9), puffs: 7, spread: 0.26, size: [0.13, 0.22], cards: 130, cardSize: 0.19, tall: 0.4, density: 5 }),
+        material: foliageMaterial(atmo, { shape: 'blossom', cells: 4, base: swaying(0.06, 0.9, `reef-soft${i}`) }),
+        count: 190, accept: reefAccept(0.45, 200 + i * 17, 0.0, 0.3), minScale: 0.9, maxScale: 2.4, spin: false, tilt: 0.15, sink: 0.06,
+      }),
     );
     CORALS.fan.forEach((cols, i) =>
-      add({ geometry: fanGeometry(rng, cols, light), material: swaying(0.07, 0.9, 'reef-fan'), count: 80, accept: reefAccept(0.55, 70 + i * 5), minScale: 1.8, maxScale: 3.2, tilt: 0.12 }),
+      add({ geometry: fanGeometry(rng, cols, light), material: swaying(0.07, 0.9, 'reef-fan'), count: 80, accept: reefAccept(0.55, 70 + i * 5, 0.05, 0.4), minScale: 1.8, maxScale: 3.2, tilt: 0.12 }),
     );
     CORALS.sponge.forEach((cols, i) =>
       add({ geometry: spongeGeometry(rng, cols, light), material: lit({ side: THREE.DoubleSide }), count: 110, accept: reefAccept(0.4, 90 + i * 9, 0.25), minScale: 1.2, maxScale: 2.2 }),
@@ -563,8 +675,8 @@ export default {
 
     // Small schools of fish swimming slow loops through the reef.
     const schools = [
-      { colors: ['#2c5d8a', '#d9e8ef', null], count: 120, radius: 40, speed: 0.045, height: 6, size: 0.55, spread: 5 },
-      { colors: ['#f0c23c', '#fff2b0', '#2a2a40'], count: 50, radius: 26, speed: -0.06, height: 3.5, size: 0.7, spread: 3 },
+      { colors: ['#2c5d8a', '#d9e8ef', null], count: 170, radius: 20, speed: 0.05, height: 8, size: 0.6, spread: 5, ahead: 34 },
+      { colors: ['#f0c23c', '#fff2b0', '#2a2a40'], count: 60, radius: 11, speed: -0.07, height: 3.6, size: 0.62, spread: 2.6, ahead: 16 },
       { colors: ['#ff7a3a', '#ffc49a', null], count: 70, radius: 18, speed: 0.08, height: 2.5, size: 0.35, spread: 2.5 },
     ];
     const m = new THREE.Matrix4();
@@ -587,8 +699,14 @@ export default {
       const [cx, cz] = toWorld(rng.range(-12, 12), rng.range(span[0] + 20, span[1] + 20));
       const pathAt = (t, out) => {
         const a = t * school.speed;
-        const x = cx + Math.cos(a) * school.radius;
-        const z = cz + Math.sin(a) * school.radius * 0.7;
+        // some schools keep to the water ahead of you, the others to their own patch of reef
+        let [ax, az] = [cx, cz];
+        if (school.ahead) {
+          const vv = camAlong(t) + school.ahead;
+          [ax, az] = toWorld(pathX(vv), vv);
+        }
+        const x = ax + Math.cos(a) * school.radius;
+        const z = az + Math.sin(a) * school.radius * 0.7;
         return out.set(x, terrain.heightAt(x, z) + school.height + Math.sin(a * 2.3) * 1.5, z);
       };
       const c0 = new THREE.Vector3();
@@ -611,6 +729,48 @@ export default {
         mesh.instanceMatrix.needsUpdate = true;
       });
       scene.add(mesh);
+    }
+
+    // A green turtle rowing slowly down the channel ahead of you, circling back in its own time.
+    {
+      const parts = turtleParts({ ...light, sky: lin('#6cc0cc', 0.9) });
+      const skinMat = withCaustics(withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo), { add: 0.05, mul: 0.5 });
+      const turtle = new THREE.Group();
+      const flips = [-1, 1].map((s) => {
+        const f = new THREE.Mesh(parts.flipper, skinMat);
+        f.position.set(s * 0.26, -0.02, 0.3);
+        f.scale.x = s;
+        turtle.add(f);
+        return f;
+      });
+      skinMat.side = THREE.DoubleSide; // the left flipper is a mirror image
+      turtle.add(new THREE.Mesh(parts.body, skinMat));
+      turtle.scale.setScalar(2.1);
+      const ph = rng.range(0, 6.28);
+      const at = (t, out) => {
+        const a = t * 0.05 + ph;
+        const vv = camAlong(t) + 11 + 3 * Math.sin(a * 1.3);
+        const uu = pathX(vv) + Math.sin(a) * 3.2;
+        const [x, z] = toWorld(uu, vv);
+        return out.set(x, Math.max(terrain.heightAt(x, z) + 2.2, camY() + 0.9 + 0.8 * Math.sin(a * 1.7 + 1)), z);
+      };
+      const here = new THREE.Vector3();
+      const next = new THREE.Vector3();
+      addUpdater((t) => {
+        at(t, here);
+        at(t + 0.8, next);
+        next.y = here.y + (next.y - here.y) * 0.5;
+        if (next.distanceToSquared(here) < 1e-6) return;
+        turtle.position.copy(here);
+        turtle.lookAt(next);
+        const beat = Math.sin(t * 1.5);
+        flips.forEach((f, i) => {
+          const s = i ? 1 : -1;
+          f.rotation.set(0.25 * Math.cos(t * 1.5), s * (0.15 + 0.2 * Math.cos(t * 1.5)), s * (0.08 + 0.55 * beat));
+        });
+        turtle.rotateZ(0.08 * Math.sin(t * 0.4));
+      });
+      scene.add(turtle);
     }
 
     const snow = createParticles({
@@ -639,7 +799,6 @@ export default {
     addUpdater(snow.update);
     addUpdater(bubbles.update);
 
-    let smoothY = null;
     return {
       post: {
         exposure: 0.9,
@@ -649,7 +808,7 @@ export default {
         grade: { contrast: 1.08, saturation: 1.15, lift: '#00101a' },
       },
       cameraAt(t, pos, target) {
-        const along = Math.sin(t * 0.0075) * (span[1] - span[0]) * 0.5 + (span[0] + span[1]) * 0.5;
+        const along = camAlong(t);
         const across = pathX(along) + Math.sin(t * 0.017) * 2;
         const [x, z] = toWorld(across, along);
         let floor = 0;
