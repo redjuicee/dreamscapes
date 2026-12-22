@@ -276,8 +276,8 @@ function withAutumnGround(material, atmo, u) {
             vec3 stand = st < 0.36 ? uEver : st < 0.5 ? uLeaf0 : st < 0.63 ? uLeaf1 : st < 0.76 ? uLeaf2 : uLeaf3;
             // (3D noise, so that nothing smears down the steep slopes)
             float lump = dsNoise3(vGroundW * vec3(0.2, 0.3, 0.2));
-            float leafy = dsNoise3(vGroundW * 0.75 + 4.0);
             float fine = 1.0 - smoothstep(1.5, 5.0, fw);
+            float leafy = fine > 0.0 ? dsNoise3(vGroundW * 0.75 + 4.0) : 0.5;
             vec3 crowns = mix(stand, st < 0.55 ? uLeaf1 : uLeaf3, lump * 0.5) * mix(0.42, 0.12 + 1.0 * lump * lump * (0.6 + 0.8 * leafy), fine);
             alb = mix(alb, crowns, vAlb.a);
           }
@@ -650,7 +650,7 @@ export default {
     const leaves = (k) => foliageMaterial(atmo, { shape: 'leaf', cells: 3, glow: lin(P.sun, 0.9), base: sway(k) });
     const crown = { rng, light, bark, translucency: 0.6, crown: { y: 0.57, r: 0.36, h: 0.4 }, fork: 0.24, reach: 0.62, up: 0.05, droop: 0.5 };
     const maple = (a, b, tip) => ({
-      near: leafyTree({ ...crown, dark: deep(a), leaf: b, tip, cards: 420, cardSize: 0.155, puffs: 14, puffSize: [0.1, 0.17], density: 5, sides: 4 }),
+      near: leafyTree({ ...crown, dark: deep(a), leaf: b, tip, cards: 350, cardSize: 0.17, puffs: 14, puffSize: [0.1, 0.17], density: 5, sides: 4 }),
       far: leafyTree({ ...crown, dark: deep(a), leaf: b, tip, cards: 46, cardSize: 0.32, limbs: 3, puffs: 7, puffSize: [0.13, 0.19], sides: 3, density: 5 }),
       leafy: true,
       weight: 0.3,
@@ -720,7 +720,7 @@ export default {
         scatterInstances({
           geometry: k.far,
           material: k.leafy ? leaves(`f${i}`) : sway(`f${i}`),
-          count: Math.round(560 * k.weight),
+          count: Math.round(230 * k.weight),
           rng,
           area: box(ax0, az0, ax1, az1),
           heightAt: groundAt,
@@ -741,8 +741,8 @@ export default {
     const undergrowth = [here.mesh]; // left out of the mirror, which looks up from below the bank anyway
     {
       const crowns = [];
-      for (let tries = 0; tries < 60000 && crowns.length < 4600; tries++) {
-        const v = -40 - 1180 * rng.next() ** 1.4;
+      for (let tries = 0; tries < 60000 && crowns.length < 3500; tries++) {
+        const v = -40 - 960 * rng.next() ** 1.3;
         const u = rng.range(-1, 1) * (190 - v * 0.95);
         const [x, z] = toWorld(u, v);
         if (inside(x, z) < 6) continue;
@@ -752,11 +752,13 @@ export default {
         const stand = noise.noise(x / 130 + ox, z / 130) * 0.5 + 0.5 + rng.range(-0.28, 0.28);
         const col = rng.next() < 0.13 ? evergreen : L[Math.min(3, Math.max(0, Math.floor(stand * 4)))];
         const lum = rng.range(0.75, 1.15) * (0.5 + 0.5 * near.shadowAt(x, z));
-        crowns.push({ x, z, y: h - 1, k: rng.range(8, 13), yaw: rng.range(-0.5, 0.5), w: rng.range(0.9, 1.25), tint: col.map((c) => c * lum) });
+        crowns.push({ x, z, y: h - 1, k: rng.range(9, 14), yaw: rng.range(-0.5, 0.5), w: rng.range(0.9, 1.25), tint: col.map((c) => c * lum) });
       }
-      const canopy = leafyShrub({ rng, light, dark: [0.42, 0.36, 0.4], leaf: [1, 1, 1], tip: [1.25, 1.2, 1.05], puffs: 3, spread: 0.2, size: [0.26, 0.34], tall: 0.5, cards: 12, cardSize: 0.58, density: 2.6, translucency: 0.55 });
+      crowns.sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z)); // nearest first, so hidden leaves cost nothing
+      const canopy = leafyShrub({ rng, light, dark: [0.42, 0.36, 0.4], leaf: [1, 1, 1], tip: [1.25, 1.2, 1.05], puffs: 3, spread: 0.2, size: [0.26, 0.34], tall: 0.5, cards: 8, cardSize: 0.68, density: 2.6, translucency: 0.55 });
       const forest = plant(canopy, foliageMaterial(atmo, { shape: 'leaf', cells: 4, glow: lin(P.sun, 0.7) }), crowns, groundAt, { rng, sink: 0 });
       scene.add(forest);
+      for (const land of [far, near, here]) land.mesh.renderOrder = 1; // the ground goes in behind the trees
     }
 
     // Boulders along the waterline.
@@ -831,7 +833,7 @@ export default {
       const green = lin('#74803a', 0.9);
       const straw = lin('#c09a50', 0.9);
       const blades = [];
-      for (let tries = 0; tries < 60000 && blades.length < 13000; tries++) {
+      for (let tries = 0; tries < 60000 && blades.length < 11000; tries++) {
         const a = rng.range(0, Math.PI * 2);
         const d = Math.pow(rng.next(), 1.25) * 24;
         const [x, z] = toWorld(camSide * (riverW(0) * 0.5 + 1.2) + Math.cos(a) * d, -12 + Math.sin(a) * d);
@@ -880,8 +882,8 @@ export default {
     renderer.getDrawingBufferSize(size);
     const water = new Reflector(new THREE.PlaneGeometry(5200, 5200), {
       shader: RiverShader,
-      textureWidth: Math.max(256, Math.floor(size.x * 0.4)),
-      textureHeight: Math.max(256, Math.floor(size.y * 0.4)),
+      textureWidth: Math.max(256, Math.floor(size.x * 0.33)),
+      textureHeight: Math.max(256, Math.floor(size.y * 0.33)),
       color: 0x000000,
       clipBias: 0.002,
       multisample: 0,
