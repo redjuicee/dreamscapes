@@ -187,13 +187,13 @@ function groundMaterial(atmo, shared) {
           alb *= 1.0 - 0.15 * pat * step(abs(fract(p.y / 23.0) - 0.5), 0.3) * step(0.4, fract(p.x / 4.3));
           // tar snakes: the black, glossy seal over the cracks
           float cr = abs(dsNoise(p * vec2(1.1, 0.16) + dsNoise(p * 1.7) * 0.5) - 0.5);
-          float cr2 = abs(dsNoise(p * vec2(0.25, 1.4) + dsNoise(p * 2.3) * 0.4 + 9.0) - 0.5) + 0.6 * smoothstep(0.3, 0.6, dsNoise(p * 0.07));
-          cr += 0.4 * smoothstep(0.45, 0.75, dsNoise(p * 0.05 + 3.0));
+          float cr2 = abs(dsNoise(p * vec2(0.25, 1.4) + dsNoise(p * 2.3) * 0.4 + 9.0) - 0.5) + 0.6 * smoothstep(0.38, 0.6, dsNoise(p * 0.05));
+          cr += 0.4 * smoothstep(0.6, 0.75, dsNoise(p * 0.04 + 3.0));
           float wa = fwidth(cr) * 1.2 + 0.002;
           float wb = fwidth(cr2) * 1.2 + 0.002;
           float snake = max(1.0 - smoothstep(wa * 0.5, wa, cr), 1.0 - smoothstep(wb * 0.5, wb, cr2)) * (1.0 - smoothstep(60.0, 300.0, dist));
           alb = mix(alb, vec3(0.02), snake * 0.7);
-          gloss = 0.25 + snake * 0.6;
+          gloss = 0.45 + snake * 0.5;
           // the paint: a dashed yellow centre line and white edges, both worn thin
           float fade = 0.45 + 0.55 * smoothstep(0.25, 0.7, dsNoise(p * vec2(1.3, 0.4)));
           float pw = 0.002 * dist;
@@ -225,7 +225,7 @@ function groundMaterial(atmo, shared) {
           vec3 H = normalize(uSunDir - rd);
           col += uSunLight * sh * pow(max(H.y, 0.0), 120.0) * gloss * 0.6;
           float fr = pow(1.0 - max(-rd.y, 0.0), 8.0);
-          col += atmoBase(normalize(vec3(rd.x, max(-rd.y, 0.02), rd.z))) * fr * gloss * 0.25;
+          col += atmoBase(normalize(vec3(rd.x, max(-rd.y, 0.02), rd.z))) * fr * gloss * 0.35;
         }
         // the mirage: at grazing angles the hot air bends the sky down onto the road
         if (uHeat > 0.0) {
