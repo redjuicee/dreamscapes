@@ -25,7 +25,7 @@ const LITE = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coa
 const TAU = Math.PI * 2;
 
 // surface kinds, read by the shader
-const VELVET = 0, GOLD = 1, CREAM = 2, WALL = 3, CARPET = 4, BOARDS = 5, DARK = 6, CURTAIN = 7, DOMEK = 8, CEILK = 9, LAMP = 10, BRICK = 11, IRON = 12, PANEL = 13, WOOD = 14, BULB = 15;
+const VELVET = 0, GOLD = 1, CREAM = 2, WALL = 3, CARPET = 4, BOARDS = 5, DARK = 6, CURTAIN = 7, DOMEK = 8, CEILK = 9, LAMP = 10, BRICK = 11, IRON = 12, PANEL = 13, WOOD = 14, BULB = 15, CARVED = 16;
 
 const MOODS = {
   spot: {
@@ -39,7 +39,7 @@ const MOODS = {
     post: { exposure: 1.0, bloom: [0.45, 0.6, 0.88], vignette: 0.45, grade: { contrast: 1.06, saturation: 1.1, lift: '#060302', gain: '#fff8ee' } },
   },
   ghost: {
-    house: 0.0, chand: 0.0, spot: 0, ghost: 5.0, washes: [], ambient: ['#24386c', 0.28], haze: ['#141c30', 0.01], dust: 0.6,
+    house: 0.0, chand: 0.0, spot: 0, ghost: 5.0, washes: [], ambient: ['#24386c', 0.34], haze: ['#141c30', 0.01], dust: 0.6, bounce: ['#ff5c44', 3.0],
     curtain: 'closed',
     post: { exposure: 1.3, bloom: [0.6, 0.7, 0.8], vignette: 0.55, grade: { contrast: 1.08, saturation: 1.0, lift: '#020410', gain: '#fffaf0' } },
   },
@@ -108,6 +108,9 @@ function along(path, step, start = step / 2) {
 
 // Drag a profile along frames {p, a, b}: profile points [along a, along b, kind of the segment that
 // starts here (negative: leave it out)]. uv = (distance along the path, distance along the profile).
+// Gilt mouldings become carved work (CARVED), and they and the panels get uv.y = 10 x the segment's
+// number + the distance across it, with the segment's width in the 'phase', for the shader to lay out
+// its ornament by.
 function sweep(G, frames, profile) {
   const run = [0];
   for (let i = 1; i < frames.length; i++) run.push(run[i - 1] + Math.hypot(...frames[i].p.map((q, k) => q - frames[i - 1].p[k])));
@@ -121,7 +124,10 @@ function sweep(G, frames, profile) {
   for (let j = 0; j < profile.length - 1; j++) {
     const kind = profile[j][2];
     if (kind < 0) continue;
-    G.st.kind = kind;
+    const carved = kind === GOLD || kind === PANEL;
+    G.st.kind = kind === GOLD ? CARVED : kind;
+    const phase = G.st.phase;
+    if (carved) G.st.phase = arc[j + 1] - arc[j];
     const du = profile[j + 1][0] - profile[j][0], dv = profile[j + 1][1] - profile[j][1];
     const nrm = (k) => {
       const { a, b } = frames[k];
@@ -131,9 +137,10 @@ function sweep(G, frames, profile) {
       const q = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]];
       for (const k of [0, 1, 2, 0, 2, 3]) {
         const [ii, jj] = q[k];
-        G.vert(at(ii, jj), nrm(ii), run[ii], arc[jj]);
+        G.vert(at(ii, jj), nrm(ii), run[ii], carved ? j * 10 + arc[jj] - arc[j] : arc[jj]);
       }
     }
+    G.st.phase = phase;
   }
 }
 const planFrames = (path, y) => {
@@ -186,7 +193,7 @@ function house(G, P, rng, lamps) {
     return [x, rake(z), z, 0, 1, 0, x, z];
   });
   // --- the wall all round, red, above a dado of dark wood
-  sweep(G, planFrames(wallPath(0), 0), [[0, 0, WOOD], [0, 1.1, GOLD], [0.04, 1.16, GOLD], [0, 1.22, WALL], [0, CEIL, -1]]);
+  sweep(G, planFrames(wallPath(0), 0), [[0, 0, WOOD], [0, 1.1, GOLD], [0.04, 1.16, GOLD], [0, 1.22, WALL], [0, 2.6, WALL], ...TIERS.flatMap((t) => [[0, t.y - 0.9, WALL], [0, t.y - 0.42, WALL], [0, t.y + 1.2, WALL]]), [0, CEIL, -1]]);
   // --- ceiling with a ring of coffers, and the painted dome
   G.pen({ kind: CEILK, color: [0.9, 0.84, 0.72] });
   G.grid(64, 6, (u, v) => {
@@ -589,6 +596,7 @@ uniform vec4 uHaze;
 uniform sampler2D uAirTex;
 uniform vec2 uRes;
 uniform float uClosed;
+uniform vec3 uBounce;      // the lit curtain's glow, thrown back into the dark house
 varying vec3 vP;
 varying vec3 vN;
 varying vec3 vC;
@@ -604,6 +612,61 @@ vec3 point(vec3 p, vec3 n, vec3 at, vec3 c, float soft, float wrap, out vec3 l) 
   float d2 = dot(d, d);
   l = d * inversesqrt(d2 + 1e-4);
   return c * clamp(dot(n, l) * (1.0 - wrap) + wrap, 0.0, 1.0) / (soft + d2);
+}
+
+// Carved gilding, as a height (0 to 1) on a moulding: x along it, t across it and w its width (m),
+// k which segment of the moulding. Narrow ones are beads; wide ones alternate egg-and-dart and leaves.
+float carving(float x, float t, float w, float k) {
+  float u = clamp(t / max(w, 1e-3), 0.0, 1.0);
+  float across = sin(3.14159 * u);
+  if (w < 0.08) {
+    float c = fract(x / 0.045) - 0.5;
+    float bead = sqrt(max(1.0 - sq(c / 0.34) - sq(u - 0.5) * 4.0, 0.0));
+    float reel = sqrt(max(1.0 - sq((abs(c) - 0.43) / 0.07), 0.0)) * 0.55 * across;
+    return max(bead, reel);
+  }
+  if (mod(k, 2.0) < 1.0) {
+    // egg and dart
+    float c = (fract(x / 0.12) - 0.5) * 0.12;
+    float y = (u - 0.52) * w;
+    float egg = 1.0 - sq(c / 0.04) - sq(y / (w * 0.36));
+    float shell = 1.0 - smoothstep(0.0, 0.12, abs(1.0 - sq(c / 0.05) - sq(y / (w * 0.44))));
+    float dart = (1.0 - smoothstep(0.002, 0.006, abs(abs(c) - 0.06) - max(0.4 - u, 0.0) * 0.02)) * smoothstep(0.1, 0.4, u) * (1.0 - smoothstep(0.7, 0.85, u));
+    return max(max(sqrt(max(egg, 0.0)), shell * 0.6), dart * 0.8) * (0.3 + 0.7 * across) + 0.15 * across;
+  }
+  // a run of acanthus leaves, leaning along the moulding, each with a vein down its middle
+  float c = fract(x / 0.1 + u * 0.35) - 0.5;
+  float leaf = max(1.0 - sq(c / 0.42), 0.0) * pow(across, 0.6);
+  float vein = 1.0 - smoothstep(0.0, 0.05, abs(c));
+  float lobes = 0.75 + 0.25 * cos(u * 18.0 + c * 6.0);
+  return leaf * lobes * (1.0 - 0.35 * vein);
+}
+
+// The frieze on the front of a balcony: moulded panels, each framed by a bead, with a garland swung
+// between two rosettes. x along, t up from the bottom, w the frieze's height (m).
+float frieze(float x, float t, float w) {
+  float c = (fract(x / 1.05) - 0.5) * 1.05;
+  float d = max(abs(c) - 0.46, max(0.06 - t, t - (w - 0.06)));
+  float frame = sqrt(max(1.0 - sq((d + 0.016) / 0.012), 0.0));
+  float top = w - min(0.12, w * 0.25);
+  float s = clamp((c + 0.36) / 0.72, 0.0, 1.0);
+  float ys = top - w * 0.42 * sin(3.14159 * s);
+  float thick = (0.018 + 0.02 * sin(3.14159 * s)) * step(abs(c), 0.36);
+  float gar = sqrt(max(1.0 - sq((t - ys) / max(thick, 1e-3)), 0.0)) * (0.78 + 0.22 * sin(s * 80.0 + t * 40.0));
+  vec2 ro = vec2(abs(c) - 0.39, t - top);
+  float r = length(ro);
+  float rose = sqrt(max(1.0 - sq(r / 0.04), 0.0)) * (0.7 + 0.3 * cos((r < 1e-4 ? 0.0 : atan(ro.y, ro.x)) * 8.0));
+  return max(max(frame, gar), rose);
+}
+
+// tilt the normal by a height painted on the surface (bump mapping from screen derivatives)
+vec3 bump(vec3 n, float h) {
+  vec3 dpx = dFdx(vP), dpy = dFdy(vP);
+  float hx = dFdx(h), hy = dFdy(h);
+  vec3 r1 = cross(dpy, n), r2 = cross(n, dpx);
+  float det = dot(dpx, r1);
+  vec3 m = abs(det) * n - (hx * r1 + hy * r2) * sign(det);
+  return dot(m, m) > 1e-24 ? normalize(m) : n;
 }
 
 float ggx(vec3 n, vec3 v, vec3 l, float rough) {
@@ -628,21 +691,41 @@ void main() {
   float sheen = 0.0;
   vec2 uv = vU;
   vec3 col;
+  // carved relief: its height, and the tilt it gives the normal (worked out here, outside the
+  // branches, where screen derivatives hold)
+  float fw = fwidth(uv.x) + 1e-5;
+  float seg = floor(uv.y / 10.0 + 1e-3);
+  float acr = uv.y - seg * 10.0;
+  float h = 0.0;
+  float fade = 0.0;
+  float depth = 0.0;
+  if (kind == ${CARVED}) {
+    h = carving(uv.x, acr, vI.w, seg);
+    fade = 1.0 - smoothstep(0.006, 0.02, fw);
+    depth = 0.012;
+  } else if (kind == ${PANEL}) {
+    h = frieze(uv.x, acr, vI.w);
+    fade = 1.0 - smoothstep(0.008, 0.03, fw);
+    depth = 0.01;
+  }
+  n = bump(n, h * fade * depth);
 
   if (kind == ${LAMP}) {
     col = base * (uHouse * 5.0 + 0.05);
   } else if (kind == ${BULB}) {
     col = uGhost * 4.0 + base * 0.05;
   } else {
-    if (kind == ${GOLD}) {
-      // gilding: carved relief catches the light in small bright points
-      float relief = dsNoise3(vP * 13.0);
-      float bead = sin(uv.x * 40.0) * sin(uv.y * 47.0);
-      base = vec3(0.92, 0.58, 0.2) * (0.88 + 0.12 * relief + 0.06 * bead);
+    if (kind == ${GOLD} || kind == ${CARVED}) {
+      // gilding: burnished, worn a little here and there; carved work is dark in its hollows
+      float wear = dsNoise3(vP * 1.7);
+      base = vec3(0.92, 0.58, 0.2) * (0.9 + 0.1 * wear) * (0.96 + 0.08 * dsNoise3(vP * 60.0));
       metal = 1.0;
-      rough = 0.3 + 0.15 * relief;
-      n = normalize(n + (vec3(dsNoise3(vP * 21.0), dsNoise3(vP * 21.0 + 4.0), dsNoise3(vP * 21.0 + 9.0)) - 0.5) * 0.12);
-      occ *= 0.8 + 0.25 * relief;
+      rough = 0.32 + 0.1 * wear;
+      if (kind == ${CARVED}) {
+        base *= mix(1.0, 0.45 + 0.6 * h, fade);
+        occ *= mix(1.0, 0.55 + 0.45 * h, fade);
+        rough = mix(rough, 0.22 + 0.25 * (1.0 - h), fade);
+      }
     } else if (kind == ${VELVET} || kind == ${CURTAIN}) {
       base *= 0.85 + 0.25 * dsNoise3(vP * 31.0);
       if (kind == ${CURTAIN}) {
@@ -652,13 +735,11 @@ void main() {
       sheen = 1.0;
       rough = 0.9;
     } else if (kind == ${PANEL}) {
-      // cream panels with gilt beads and swags in relief
-      float swag = abs(sin(uv.x * 2.4)) * 0.3;
-      float line = 1.0 - smoothstep(0.0, 0.03, abs(uv.y - 0.15 - swag));
-      float dots = 1.0 - smoothstep(0.03, 0.05, length(vec2(fract(uv.x * 4.0) - 0.5, (uv.y - 0.1) * 4.0)) * 0.25);
-      metal = max(line, dots * step(uv.y, 0.2));
-      base = mix(vec3(0.72, 0.62, 0.48), vec3(0.95, 0.68, 0.3), metal);
-      rough = mix(0.7, 0.35, metal);
+      // cream panels framed by gilt beads, with garlands and rosettes in relief
+      metal = smoothstep(0.02, 0.2, h);
+      base = mix(vec3(0.72, 0.62, 0.48) * (0.9 + 0.1 * dsNoise3(vP * 3.0)), vec3(0.92, 0.58, 0.2) * (0.5 + 0.55 * h), metal);
+      occ *= 0.75 + 0.25 * mix(1.0, h, metal);
+      rough = mix(0.7, 0.3, metal);
     } else if (kind == ${WALL}) {
       // red silk damask: a repeating flower in a lattice, a shade off the ground
       vec2 g = abs(vN.z) > 0.9 ? vP.xy * 1.6 : vec2(atan(vP.x, vP.z - 9.0) * 6.0, vP.y * 1.6);
@@ -737,13 +818,16 @@ void main() {
     }
 
     // ---- light: the house lamps (added up at load), the chandelier, the ghost light and the beams
-    vec3 E = uAmb * (0.5 + 0.5 * n.y) * occ + vH * uHouse * occ;
+    float under = vI.z; // the chandelier's light, past the balconies
+    vec3 E = uAmb * (0.5 + 0.5 * n.y) * occ * mix(0.55, 1.0, under) + vH * uHouse * occ;
     vec3 lc, lg;
     vec3 chand = point(vP, n, CHAND, uChand, 1.2, 0.2, lc);
     vec3 ghost = point(vP, n, uGhostPos, uGhost, 0.02, 0.05, lg);
     // the closed curtain hides the stage from the house, and the other way round
     float side = uClosed > 0.5 ? step(-0.75, vP.z) : 1.0;
-    E += (chand * occ + ghost) * side;
+    E += (chand * occ * under + ghost) * side;
+    vec3 lt;
+    E += point(vP, n, vec3(0.3, 3.4, 0.2), uBounce, 6.0, 0.45, lt) * occ * step(0.0, vP.z) * mix(0.6, 1.0, under);
     vec3 b = beams(vP + n * 0.05, 0.0);
     vec3 lb = normalize(uSpotPos - vP);
     E += b * max(dot(n, lb), 0.0);
@@ -755,7 +839,7 @@ void main() {
     vec3 rr = reflect(rd, n);
     vec3 env = (vH * uHouse * 1.2 + uAmb * 0.7 + uChand * 0.025) * mix(0.25, 1.5, smoothstep(-0.5, 0.7, rr.y)) * (0.8 + 0.4 * smoothstep(0.2, 0.9, abs(rr.x)));
     col += base * metal * (env * occ + E * 0.15);
-    vec3 spec = uChand * ggx(n, v, lc, rough) / (1.2 + dot(CHAND - vP, CHAND - vP)) + uGhost * ggx(n, v, lg, rough) / (0.02 + dot(uGhostPos - vP, uGhostPos - vP)) + b * ggx(n, v, lb, rough);
+    vec3 spec = uChand * under * ggx(n, v, lc, rough) / (1.2 + dot(CHAND - vP, CHAND - vP)) + uGhost * ggx(n, v, lg, rough) / (0.02 + dot(uGhostPos - vP, uGhostPos - vP)) + b * ggx(n, v, lb, rough);
     col += spec * mix(vec3(0.04), base, metal) * 0.8;
   }
 
@@ -862,26 +946,48 @@ export default {
     const eye = view === 'box' ? [-7.95, TIERS[1].y + 1.8, 3.62] : [0, 2.4, 16.5];
     const geometry = G.geometry({ eye, back: (k) => (k === CEILK || k === DOMEK ? 500 : k === CARPET || k === BOARDS ? 200 : 0) });
 
-    // add up the house lamps at every corner, once: each lamp and the chandelier, soft, no shadows
+    // add up the house lamps at every corner, once: each lamp and the chandelier, soft; the only
+    // shadows are the balconies', for whatever lies under them (the chandelier's goes in aInfo.z)
     {
       const pos = geometry.attributes.position.array;
       const nor = geometry.attributes.normal.array;
+      const info = geometry.attributes.aInfo.array;
       const out = new Float32Array(pos.length);
       const warm = lin('#ffc27a');
       const L = [...lamps, ...Array.from({ length: 6 }, (_, i) => [CHAND[0] + Math.cos((i / 6) * TAU) * 1.2, CHAND[1] + 0.2, CHAND[2] + Math.sin((i / 6) * TAU) * 1.2, 2.2])];
-      for (let v = 0; v < pos.length; v += 3) {
+      // how far in from the wall a point of the plan is (large where no balcony runs)
+      const inFrom = (x, z) => {
+        if (z < 4.6) return 99;
+        if (z <= 11) return halfWidth(z) - Math.abs(x);
+        return (1 - Math.hypot(x / 10.5, (z - 11) / (BACK - 11))) * 10.25;
+      };
+      const soffits = TIERS.map((t) => [t.y - 0.42, t.d]);
+      const top = soffits[soffits.length - 1][0];
+      const lit = (x, y, z, lx, ly, lz) => {
+        let vis = 1;
+        for (const [ys, d] of soffits) {
+          if (y > ys - 0.02 || ly < ys) continue;
+          const k = (ys - y) / (ly - y);
+          const w = inFrom(x + (lx - x) * k, z + (lz - z) * k);
+          vis *= 1 - 0.85 * smoothstep(d + 0.3, d - 0.4, w) * smoothstep(-0.6, -0.1, w);
+        }
+        return vis;
+      };
+      for (let v = 0, i = 0; v < pos.length; v += 3, i += 4) {
         const x = pos[v], y = pos[v + 1], z = pos[v + 2];
+        const under = y < top && inFrom(x, z) < TIERS[0].d + 0.6;
         let e = 0;
         for (const [lx, ly, lz, k] of L) {
           const dx = lx - x, dy = ly - y, dz = lz - z;
           const d2 = dx * dx + dy * dy + dz * dz;
           const dn = Math.abs(dx * nor[v] + dy * nor[v + 1] + dz * nor[v + 2]) / Math.sqrt(d2 + 1e-4);
-          e += (k * (0.25 + 0.75 * dn)) / (0.25 + d2);
+          e += ((k * (0.25 + 0.75 * dn)) / (0.25 + d2)) * (under ? lit(x, y, z, lx, ly, lz) : 1);
         }
         e *= 0.55;
         out[v] = e * warm[0];
         out[v + 1] = e * warm[1];
         out[v + 2] = e * warm[2];
+        info[i + 2] = under ? lit(x, y, z, ...CHAND) : 1;
       }
       geometry.setAttribute('aHouse', new THREE.BufferAttribute(out, 3));
     }
@@ -912,6 +1018,7 @@ export default {
       uHaze: { value: new THREE.Vector4(...lin(P.haze[0]), P.haze[1]) },
       uDust: { value: P.dust },
       uClosed: { value: P.curtain === 'closed' ? 1 : 0 },
+      uBounce: { value: new THREE.Color(...lin(...(P.bounce ?? ['#000000', 0]))) },
     };
     const air = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
     uniforms.uAirTex = { value: air.texture };
