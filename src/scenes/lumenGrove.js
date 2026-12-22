@@ -4,7 +4,9 @@ import { Reflector } from 'three/addons/objects/Reflector.js';
 import { NOISE_GLSL, ATMO_GLSL } from '../atmosphere.js';
 import { buildTerrain } from '../terrain.js';
 import { createParticles } from '../particles.js';
-import { DEG, fbm2, heading, lin, smoothstep, sunDirection } from '../util.js';
+import { createStalks, foliageMaterial, frondPlant, plant as plantLeaves, withSurface } from '../flora.js';
+import { withSway } from '../natureKit.js';
+import { DEG, fbm2, heading, lin, mix3, smoothstep, sunDirection } from '../util.js';
 
 // An alien forest at night: giant glowing mushrooms, reeds tipped with light, glowing moss,
 // drifting spores and a still pond that mirrors it all, under a crescent moon.
@@ -412,6 +414,34 @@ export default {
       shadowSoftness: 8,
       aoStrength: 0.02,
     });
+    // Threads of light run through the soil, with slow pulses travelling along them.
+    const [threadA, threadB] = glowColors(P);
+    terrain.mesh.material.dispose();
+    terrain.mesh.material = withSurface(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, {
+      key: 'lumen-ground',
+      uniforms: { uThreadA: { value: threadA }, uThreadB: { value: threadB } },
+      pars: 'uniform vec3 uThreadA;\nuniform vec3 uThreadB;',
+      code: /* glsl */ `
+      {
+        vec2 p = vWPos.xz;
+        float d = length(vWPos - cameraPosition);
+        float fw = max(max(fwidth(p.x), fwidth(p.y)), 1e-4);
+        diffuseColor.rgb *= 0.6 + 0.8 * dsNoise(p * 0.7) * (0.6 + 0.8 * dsNoise(p * 2.9));
+        float keep = 1.0 - smoothstep(110.0, 260.0, d);
+        if (keep > 0.0) {
+          vec2 q = p * 0.055 + 0.35 * vec2(dsNoise(p * 0.11), dsNoise(p * 0.11 + 7.0));
+          float a = abs(dsNoise(q) - 0.5);
+          float b = abs(dsNoise(q * 2.3 + 11.0) - 0.5);
+          float wa = 0.006 + fw * 0.03;
+          float wb = 0.009 + fw * 0.07;
+          float net = (1.0 - smoothstep(0.0, wa, a)) * 0.006 / wa + 0.6 * (1.0 - smoothstep(0.0, wb, b)) * 0.009 / wb;
+          float halo = exp(-a * 60.0) * 0.12 + exp(-b * 45.0) * 0.06;
+          float pulse = 0.3 + 1.5 * pow(0.5 + 0.5 * sin(dsNoise(p * 0.03) * 24.0 + (p.x + p.y) * 0.05 - uTime * 0.7), 5.0);
+          vec3 hue = mix(uThreadA, uThreadB, smoothstep(0.35, 0.65, dsNoise(p * 0.021 + 3.0)));
+          diffuseColor.rgb += hue * (net * 0.8 + halo) * pulse * keep * smoothstep(0.25, 0.55, dsNoise(p * 0.035 + 19.0));
+        }
+      }`,
+    });
     scene.add(terrain.mesh);
 
     // --- Flora: three mushroom shapes, each in three sizes (and levels of detail), plus reeds.
@@ -502,6 +532,71 @@ export default {
         if (cls !== 'small') spots.forEach((p) => pools.push({ ...p, r: p.k * (cls === 'giant' ? 1.4 : 1.1), w: cls === 'giant' ? 0.4 : 0.22 }));
         else spots.forEach((p) => pools.push({ ...p, r: p.k * 3.5, w: 0.06 }));
       }
+    }
+
+    // A closer cast along the way you drift: groups of mushrooms a few times your height on both sides.
+    for (let v = 0; v < 3; v++) {
+      const spots = [];
+      for (let i = 0; i < 9; i++) {
+        const a = -96 + (i * 3 + v) * 8.5 + rng.range(-4, 4);
+        const c = ((i + v) % 2 ? 1 : -1) * rng.range(17, 46);
+        const n = 1 + Math.floor(rng.next() * 3);
+        const seed = rng.next();
+        for (let j = 0; j < n; j++) {
+          const ca = c + rng.range(-5, 5) * Math.min(j, 1);
+          const aa = a + rng.range(-5, 5) * Math.min(j, 1);
+          const x = fwd.x * aa + side.x * ca;
+          const z = fwd.z * aa + side.z * ca;
+          const k = rng.range(6.5, 13) * (j ? 0.55 : 1);
+          if (inPond(x, z) || Math.abs(ca) < k * 0.5 + 9) continue;
+          spots.push({ x, z, k, seed });
+        }
+      }
+      const mesh = plant({ geometry: mushroom(shapes[v], 28), material, spots, rng, heightAt: terrain.heightAt });
+      scene.add(mesh);
+      unreflected.push(mesh);
+      spots.forEach((p) => pools.push({ ...p, r: p.k * 1.8, w: 0.13 }));
+    }
+
+    // Undergrowth lit from within: ferns with glowing tips, and a sward of fine glowing grass that
+    // moves in the night air.
+    glowColors(P).forEach((g, i) => {
+      const glow = [g.r, g.g, g.b];
+      const inner = { sunDir: new THREE.Vector3(0, 1, 0), sun: glow.map((q) => q * 0.12), sky: glow.map((q) => q * 0.7), ground: glow.map((q) => q * 0.08) };
+      const fern = frondPlant({ rng, light: inner, dark: mix3(lin(P.soil, 0.25), [0, 0, 0], 0.3), leaf: [0.6, 0.6, 0.6], fronds: 15, rings: 3, width: 0.12, steps: 6, rise: [0.4, 0.95], arch: 1.7 });
+      const spots = [];
+      for (let tries = 0; tries < 2600 && spots.length < 230; tries++) {
+        const a = rng.range(-105, 60);
+        const c = rng.sign() * (7 + 78 * rng.next() ** 1.6);
+        const x = fwd.x * a + side.x * c;
+        const z = fwd.z * a + side.z * c;
+        if (inPond(x, z) || noise.noise(x / 26 + ox + i * 31, z / 26) < 0.02) continue;
+        spots.push({ x, z, k: rng.range(1.6, 4.6), yaw: rng.range(0, 6.28), tint: rng.range(0.25, 0.9) });
+      }
+      const mesh = plantLeaves(fern, foliageMaterial(atmo, { shape: 'spray', cells: 1, teeth: 15, base: withSway(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, { amount: 0.04, speed: 0.7, height: 1, key: `lumen-fern${i}` }) }), spots, terrain.heightAt, { rng, tilt: 0.12 });
+      scene.add(mesh);
+      unreflected.push(mesh);
+      spots.forEach((p) => pools.push({ x: p.x, z: p.z, k: p.k, seed: i ? 0.9 : 0.1, r: p.k * 1.4, w: 0.012 }));
+    });
+    {
+      const [gA, gB] = glowColors(P).map((c) => [c.r, c.g, c.b]);
+      const spots = [];
+      for (let tries = 0; tries < 90000 && spots.length < 34000; tries++) {
+        const a = rng.range(-112, 45);
+        const c = rng.sign() * 95 * rng.next() ** 1.7;
+        const x = fwd.x * a + side.x * c;
+        const z = fwd.z * a + side.z * c;
+        const n = noise.noise(x / 24 + ox, z / 24 - 8);
+        if (n < -0.18 + rng.range(-0.2, 0.2) || inPond(x, z)) continue;
+        const an = rng.range(0, 6.283);
+        const hue = smoothstep(-0.35, 0.35, noise.noise(x / 44 - ox, z / 44));
+        const k = rng.range(0.05, 0.36) * (rng.next() < 0.05 ? 3 : 1);
+        spots.push({ x, y: terrain.heightAt(x, z) - 0.03, z, seed: rng.next(), lx: Math.cos(an) * 0.4, lz: Math.sin(an) * 0.4, h: rng.range(0.5, 1.5) * (0.8 + 0.5 * n), w: 0.03, c: mix3(gA, gB, hue).map((q) => q * k) });
+      }
+      const grass = createStalks({ atmo, spots, kind: 'grass', foot: lin(P.soil, 0.3), sun: [0, 0, 0], sky: [1, 1, 1], segments: 2, gust: [side.x, side.z, 0.22, 0.6], facing: 0.7 });
+      scene.add(grass.object);
+      unreflected.push(grass.object);
+      addUpdater(grass.update);
     }
 
     const reedSpots = pickSpots({
