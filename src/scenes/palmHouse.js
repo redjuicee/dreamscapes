@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { ATMO_GLSL, NOISE_GLSL, SKY_GLSL } from '../atmosphere.js';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { createFlutter } from '../flora.js';
-import { DEG, lerp, lin, smoothstep, sunDirection } from '../util.js';
+import { DEG, clamp, lerp, lin, smoothstep, sunDirection } from '../util.js';
 
 // Inside a Victorian palm house: white iron ribs, a curved roof of many small panes, palms, ferns and
 // a pool of giant lily pads. Everything is one mesh drawn by one shader, and the light is worked out
@@ -328,7 +328,7 @@ function hall(G, P) {
     for (const y of [SILL, SPRING]) {
       runZ(s * (COL - 0.05), y + 0.22, 0.24, 0.08);
       runZ(s * (COL - 0.05), y - 0.22, 0.24, 0.08);
-      for (let z = Z0 + RIB * 0.1; z < Z1; z += RIB / 5) hoop(G, s * (COL - 0.05), y, z, 0.17, 0.025, 10);
+      for (let z = Z0 + RIB * 0.1; z < Z1; z += RIB / 5) hoop(G, s * (COL - 0.05), y, z, 0.17, 0.025, z < -16 ? 6 : 10);
     }
     runZ(s * (W - 0.1), WALL, 0.22, 0.16);
     // brick dwarf wall and its stone cap
@@ -368,18 +368,18 @@ function hall(G, P) {
     G.pen({ kind: IRON, color: ironC });
     G.grid(1, 64, (u, v) => [s * lerp(COL + 0.05, GALLERY.x0, u), GALLERY.y - 0.36, lerp(Z1, Z0, v), 0, -1, 0]);
     G.grid(1, 64, (u, v) => [s * GALLERY.x0, GALLERY.y - 0.36 * (1 - u), lerp(Z1, Z0, v), -s, 0, 0]);
-    for (let z = Z0 + 0.2; z < Z1; z += 0.4) hoop(G, s * (GALLERY.x0 - 0.01), GALLERY.y - 0.18, z, 0.15, 0.016, 10);
+    for (let z = Z0 + 0.2; z < Z1; z += 0.4) hoop(G, s * (GALLERY.x0 - 0.01), GALLERY.y - 0.18, z, 0.15, 0.016, z < -16 ? 6 : 10);
     const rx = s * (GALLERY.x0 + 0.04);
     const gap = (z) => s < 0 && Math.abs(z - STAIR.z) < 0.6;
     G.box(rx, GALLERY.y + 1.02, (Z0 + Z1) / 2, 0.07, 0.05, Z1 - Z0);
     G.box(rx, GALLERY.y + 0.12, (Z0 + Z1) / 2, 0.04, 0.04, Z1 - Z0);
     G.box(rx, GALLERY.y + 0.62, (Z0 + Z1) / 2, 0.03, 0.03, Z1 - Z0);
     for (let z = Z0 + 0.06; z < Z1; z += 0.13) {
-      if (gap(z)) continue;
+      if (gap(z) || (z < -16 && Math.round((z - Z0) / 0.13) % 2)) continue;
       G.quad([rx, GALLERY.y + 0.12, z - 0.011], [rx, GALLERY.y + 0.12, z + 0.011], [rx, GALLERY.y + 0.62, z + 0.011], [rx, GALLERY.y + 0.62, z - 0.011], [1, 0, 0]);
       G.quad([rx - 0.011, GALLERY.y + 0.12, z], [rx + 0.011, GALLERY.y + 0.12, z], [rx + 0.011, GALLERY.y + 0.62, z], [rx - 0.011, GALLERY.y + 0.62, z], [0, 0, 1]);
     }
-    for (let z = Z0 + 0.2; z < Z1; z += 0.4) if (!gap(z)) hoop(G, rx, GALLERY.y + 0.82, z, 0.17, 0.013, 12);
+    for (let z = Z0 + 0.2; z < Z1; z += 0.4) if (!gap(z)) hoop(G, rx, GALLERY.y + 0.82, z, 0.17, 0.013, z < -16 ? 6 : 12);
   }
   // lamps on posts along the railings
   const lamps = [];
@@ -490,7 +490,14 @@ function hall(G, P) {
 const green = (rng, base, spread = 0.12) => base.map((c) => c * (1 + rng.range(-spread, spread)));
 
 // One pinnate frond: a spine that arches up and over, with leaflets down both sides.
-function frond(G, rng, { base, az, rise, len, droop, stations, leaflet, width, color, tip, sway, phase, curl = 0, hang = 0.5 }) {
+// The eye stays near here, so far plants get fewer, wider leaflets: tiny triangles cost a lot to draw.
+const EYE = [0, 2.6, 9.6];
+const detail = (p) => clamp(13 / Math.hypot(p[0] - EYE[0], p[1] - EYE[1], p[2] - EYE[2]), 0.3, 1);
+
+function frond(G, rng, { base, az, rise, len, droop, stations: full, leaflet, width: thin, color, tip, sway, phase, curl = 0, hang = 0.5 }) {
+  const k = detail(base);
+  const stations = Math.max(5, Math.round(full * k));
+  const width = (thin * full) / stations;
   const dir = [Math.cos(az), 0, Math.sin(az)];
   const across = [-dir[2], 0, dir[0]];
   const pts = [];
@@ -557,7 +564,7 @@ function fanLeaf(G, rng, { base, az, rise, stalk, radius, color, sway, phase }) 
   const tilt = rise * 0.9 + 0.25 + rng.range(-0.2, 0.2);
   const plane = [fwd[0] * Math.cos(tilt), Math.sin(tilt), fwd[2] * Math.cos(tilt)];
   const nrm = [-fwd[0] * Math.sin(tilt), Math.cos(tilt), -fwd[2] * Math.sin(tilt)];
-  const segs = 26;
+  const segs = Math.max(10, Math.round(26 * detail(base)));
   G.pen({ kind: LEAF, color, phase });
   const pt = (kk, r) => {
     const ph = lerp(-1.5, 1.5, kk / segs);
@@ -1108,13 +1115,13 @@ vec3 lamps(vec3 p, vec3 n, float wrap) {
 }
 
 // The sky without the parts this scene never shows (aurora), so the shader stays small.
-vec3 skyView(vec3 rd, float fine) {
+vec3 skyView(vec3 rd, float fine, float disc) {
   vec3 col = atmoBase(rd);
 #ifdef NIGHT
   col += skyStars(rd) * uStars * smoothstep(-0.01, 0.06, rd.y);
   col += skyMoon(rd);
 #else
-  col += uSunColor * uSunGlow.z * smoothstep(uSunGlow.w, uSunGlow.w + 0.00004, dot(rd, uSunDir)) * fine;
+  col += uSunColor * uSunGlow.z * smoothstep(uSunGlow.w, uSunGlow.w + 0.00004, dot(rd, uSunDir)) * disc;
 #endif
   return skyCloudsAt(rd, col, fine);
 }
@@ -1126,7 +1133,7 @@ vec3 skyThrough(vec3 p, vec3 d) {
   float t = roofHit(p, d, h);
   vec3 g = glassAt(h, t, 0.006 * t);
   float open = dot(g, vec3(0.333)) / 0.93;
-  vec3 sky = skyView(d, 0.0);
+  vec3 sky = skyView(d, 0.0, 0.0);
   vec3 c = mix(uIron * (uAmb * 0.5 + uBounce), sky * g / 0.93, smoothstep(0.0, 0.6, open));
   c = mix(c, uAmb * 1.3 + uSun * 0.2, step(g.r, 0.59) * step(0.57, g.r) * 0.7);
   float cv = canopy(p, d);
@@ -1159,7 +1166,7 @@ void main() {
     bool end = vU.y > 3.5;
     vec2 g = end ? vP.xy : vec2(vP.z, vU.x);
     float part = end ? 4.0 : floor(vU.y + 0.5);
-    vec3 sky = skyView(rd, 1.0);
+    vec3 sky = skyView(rd, 0.0, 1.0); // old glass softens the sky's finest detail anyway
     // the garden outside, through the low glass and the ends
     float az = atan(rd.x, rd.z);
     float tree = 0.03 + 0.09 * dsNoise(vec2(az * 9.0, 1.0)) + 0.05 * dsNoise(vec2(az * 31.0, 2.0));
@@ -1171,7 +1178,7 @@ void main() {
     vec3 c = sky;
     float toward = max(dot(rd, L), 0.0);
     vec3 milk = uAmb * 1.0 + uSun * (0.08 + 1.0 * pow(toward, 6.0)) * (1.0 - uRainy * 0.6);
-    float fogged = dsFbm(g * vec2(1.4, 2.2) + cell * 3.0);
+    float fogged = 0.65 * dsNoise(g * vec2(1.4, 2.2) + cell * 3.0) + 0.35 * dsNoise(g * vec2(4.1, 6.3) - cell);
     if (uRainy > 0.5) c = mix(sky, milk, 0.35 + 0.15 * fogged + 0.08 * step(k, uMist));
     else if (k < uMist) c = mix(sky, milk, 0.3 + 0.2 * fogged);
     else if (k > 0.92) c *= vec3(0.6, 0.86, 0.64);
@@ -1208,11 +1215,6 @@ void main() {
     vec3 ironCol = uIron * (uAmb * 0.55 + uBounce * 1.2 + lamps(vP, n, 0.5) * 0.4);
     c = mix(c, ironCol, bar);
     c = mix(c, c * 0.7 + milk * 0.15, lap);
-#ifdef NIGHT
-    // the lamps caught in the glass
-    vec3 rr = reflect(rd, n);
-    for (int i = 0; i < uN.y; i++) c += uLamp * 0.06 * pow(max(dot(rr, normalize(uLampPos[i] - vP)), 0.0), 8000.0);
-#endif
     col = c;
   } else if (kind == ${LAMP}) {
 #ifdef NIGHT
