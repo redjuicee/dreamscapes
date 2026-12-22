@@ -141,8 +141,12 @@ function stormSky(atmo, u) {
         if (present < 1.0 || hgt > top * 0.65) col = skyClouds(rd, col);
         float lip = uShelfH * (1.0 + (dsNoise(vec2(u * 0.3 + uSeed, 7.7)) - 0.5) * 0.45 + (fbm3(vec2(u * 2.2 + uSeed, 1.9)) - 0.5) * 0.18);
         // the edge is torn cloud, not a line: small lobes and shreds, finer and finer
-        float shred = fbm3(vec2(u * 5.0 - uSeed + uTime * 0.006, hgt * 7.0 - uTime * 0.01)) - 0.5;
-        float shred2 = fbm3(vec2(u * 17.0 + uSeed, hgt * 26.0 + uTime * 0.02)) - 0.5;
+        float shred = 0.0;
+        float shred2 = 0.0;
+        if (hgt < uBaseH * 2.6) {
+          shred = fbm3(vec2(u * 5.0 - uSeed + uTime * 0.006, hgt * 7.0 - uTime * 0.01)) - 0.5;
+          shred2 = fbm3(vec2(u * 17.0 + uSeed, hgt * 26.0 + uTime * 0.02)) - 0.5;
+        }
         lip += shred * 0.16 + shred2 * 0.05;
 
         vec3 c = col;
