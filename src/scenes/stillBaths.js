@@ -385,7 +385,7 @@ uniform highp sampler2DShadow uShadow;
 uniform mat4 uShadowM;
 uniform vec4 uBall;         // the thing afloat: where, and how big
 uniform vec3 uBallGlow;     // at night it is a lantern
-float sunTap(vec3 s, vec2 o) { return textureLod(uShadow, vec3(s.xy + o, s.z), 0.0); }
+float sunTap(vec3 s, vec2 o) { return texture(uShadow, vec3(s.xy + o, s.z)); }
 float sunAt(vec3 p) {
   vec3 s = (uShadowM * vec4(p, 1.0)).xyz * 0.5 + 0.5;
   s.z -= 0.0007;
@@ -422,15 +422,20 @@ vec4 arriving(vec3 ro, vec3 rd) {
   vec3 p = ro + rd * gT;
   vec3 e = probes(p + gN * 0.5) * uBounced;
   float d = max(dot(gN, uSunDir), 0.0);
-  vec3 s = d > 0.0 ? uSun * d * sunAt(p + gN * 0.03) : vec3(0.0);
+  vec3 s = vec3(0.0);
+  int met = gK;
+  if (d > 0.0) { // a second ray, to see whether the sun gets here
+    trace(p + gN * 0.03, uSunDir);
+    if (gK == 0) s = uSun * d;
+  }
   vec3 warm = uBallGlow * 0.55 * smoothstep(-34.0, -42.0, p.z); // after dark somebody left a light on at the far end
-  if (gK == 2) {
+  if (met == 2) {
     // the lamps are in the deep basin and round the island; the shallows between them only pass it on
     vec2 b = max(abs(p.xz - vec2(${f((BASIN.x0 + BASIN.x1) / 2)}, ${f((BASIN.z0 + BASIN.z1) / 2)})) - vec2(${f((BASIN.x1 - BASIN.x0) / 2)}, ${f((BASIN.z1 - BASIN.z0) / 2)}), 0.0);
     float lamp = 1.7 * exp(-dot(b, b) * 0.6) + 1.2 * exp(-pow(length(p.xz - vec2(${f(ISLAND.x)}, ${f(ISLAND.z)})) * 0.2, 4.0)) + 0.22;
     return vec4(uWaterAlb * (s + e) + uPool * lamp + warm, dot(s, vec3(0.3333)));
   }
-  if (gK == 3) return vec4(vec3(0.1, 0.17, 0.05) * (s + e), 0.0);
+  if (met == 3) return vec4(vec3(0.1, 0.17, 0.05) * (s + e), 0.0);
   return vec4(uTileAlb * (s + e) + warm, 0.0);
 }
 vec2 spiral(int i, float n) { return vec2((float(i) + 0.5) / n, float(i) * 2.39996323); }
