@@ -711,6 +711,9 @@ export function createFlutter({ rng, count, box, colors, size, velocity = [0, -0
 }
 
 // ---------------------------------------------------------------------------------------------
+// Phones and tablets get half the stalks, each a little wider.
+const LITE = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+
 // Meadows and crops: tens of thousands of single stalks and flower heads, each one a small strip
 // that turns to face you, drawn in one call and leaning together as gusts of wind cross the field.
 
@@ -741,7 +744,9 @@ const STALKS = {
     vec3 c = mix(uFoot * mix(0.45, 1.0, vT * 2.0), bloom, step(0.02, f));`,
 };
 
-export function createStalks({ atmo, spots, kind = 'grass', foot, sun, sky, segments = 2, gust = [1, 0, 0.12, 1], glow = 1, facing = 1 }) {
+export function createStalks({ atmo, spots: all, kind = 'grass', foot, sun, sky, segments = 2, gust = [1, 0, 0.12, 1], glow = 1, facing = 1 }) {
+  const thin = LITE && all.length > 4000;
+  const spots = thin ? all.filter((_, i) => i % 2 === 0).map((o) => ({ ...o, w: o.w * 1.35 })) : all;
   const n = spots.length;
   const strip = new THREE.PlaneGeometry(2, 1, 1, segments);
   strip.translate(0, 0.5, 0);
