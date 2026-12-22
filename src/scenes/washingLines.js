@@ -505,7 +505,8 @@ export default {
 
     const wind = {
       uWind: { value: P.wind },
-      uWindDir: { value: new THREE.Vector2(S * 0.8, -0.6).normalize() },
+      // on a tall screen the wind blows more out to sea, so the sheets beside us swing less across the view
+      uWindDir: { value: new THREE.Vector2(S * lerp(0.8, 0.35, narrow), -0.6).normalize() },
     };
 
     const b = builder();
@@ -797,7 +798,7 @@ export default {
     for (let x = -10.4; x < 10.4; ) {
       const near = Math.abs(x - camX) < 4;
       const r = near ? rng.range(0.12, 0.2) : rng.range(0.14, 0.24);
-      const under = narrow > 0.5 && Math.abs(x - camX) < 0.6;
+      const under = narrow > 0.5 && Math.abs(x - camX) < 0.95;
       if (!under && rng.next() < (near ? 0.8 : 0.5)) pot(x, ROOF + 0.67, -9.85, r, true, near ? 2.6 : 0.8);
       x += r * 2 + rng.range(0.15, near ? 0.5 : 1.4);
     }
@@ -824,12 +825,12 @@ export default {
 
     // Our washing. Lines hang high (2.2 m) so we look out under them.
     const lineY = ROOF + 2.2;
-    const lat = lerp(1.9, 1.2, narrow);
+    const lat = lerp(1.9, 1.45, narrow);
     const far0 = -18.5;
     const ours = [
       // out over the street, to poles on the next roofs
-      { A: [camX - S * lat, lineY, -9.7], B: [camX - S * (lat + 0.9), lineY, far0], o: { sag: 0.18 } },
-      { A: [camX + S * (lat + 0.2), lineY - 0.05, -9.7], B: [camX + S * (lat + 2.2), lineY - 0.05, far0 + 1.5], o: { sag: 0.2 } },
+      { A: [camX - S * lat, lineY, -9.7], B: [camX - S * (lat + 0.9), lineY, far0], o: { sag: 0.18, small: narrow > 0.5 } },
+      { A: [camX + S * (lat + 0.2), lineY - 0.05, -9.7], B: [camX + S * (lat + 2.2), lineY - 0.05, far0 + 1.5], o: { sag: 0.2, small: narrow > 0.5 } },
       { A: [camX - S * (lat + 2.6), lineY - 0.1, -9.7], B: [camX - S * (lat + 5.2), lineY - 0.1, far0 + 0.5], o: { sag: 0.2, fill: 0.7 } },
       // and across, just above the parapet, with the middle left open to look through
       { A: [-10.6, lineY + 0.05, -9.6], B: [10.6, lineY + 0.05, -9.6], o: { sag: 0.14, gap: [camX - 1.15, camX + 1.15], small: true, fill: 0.9 } },
