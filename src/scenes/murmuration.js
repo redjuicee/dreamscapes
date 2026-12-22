@@ -1,11 +1,12 @@
 import * as THREE from 'three';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { ATMO_GLSL, NOISE_GLSL } from '../atmosphere.js';
 import { builder } from '../builder.js';
 import { DEG, clamp, lerp, lin, mix3, sunDirection } from '../util.js';
 
 // Tens of thousands of starlings over a winter marsh. No bird is moved by the processor: each one
-// has a place in a simple swirling disc, and the vertex shader folds that disc through a chain of
+// has a place in a simple swirling disc, and a small shader folds that disc through a chain of
 // slow shearing waves. Shearing never bunches the birds up or thins them out in space, exactly like
 // a real flock; the dark folds and pale veils appear by themselves where you look through the
 // sheet edge-on or face-on.
@@ -130,6 +131,8 @@ function pearlSky(atmo, P, seed) {
 // The flock
 
 const WAVES = 8;
+const ROW = 256;
+const PACK = 80; // birds to an instance: graphics cards dislike very small ones
 
 const FLOCK_GLSL = /* glsl */ `
   uniform float uTime;
@@ -184,9 +187,11 @@ function createFlock(atmo, P, rng, camera, { count, span, near = false, folds = 
     index.splice(6, 6, 1, 7, 4, 7, 5, 4, 2, 4, 8, 8, 4, 6);
   }
   const geometry = new THREE.InstancedBufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(verts.flat(), 3));
-  geometry.setIndex(index);
-  const place = new Float32Array(count * 4);
+  const pack = [...Array(PACK).keys()];
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(pack.flatMap(() => verts.flat()), 3));
+  geometry.setIndex(pack.flatMap((b) => index.map((i) => i + b * verts.length)));
+  const rows = Math.ceil(count / ROW);
+  const place = new Float32Array(ROW * rows * 4);
   for (let i = 0; i < count; i++) {
     // two thirds fly in a thin, dense sheet; the rest fill a loose cloud round it
     const sheet = rng.next() < 0.62;
@@ -197,8 +202,8 @@ function createFlock(atmo, P, rng, camera, { count, span, near = false, folds = 
     place[i * 4 + 2] = g * (sheet ? 0.15 : 1.0 * (1.08 - r));
     place[i * 4 + 3] = rng.next();
   }
-  geometry.setAttribute('aPlace', new THREE.InstancedBufferAttribute(place, 4));
-  geometry.instanceCount = count;
+  const packs = count / PACK;
+  geometry.instanceCount = packs;
 
   // a chain of shearing waves, long and slow first, short and quick last
   const K = [];
@@ -237,10 +242,11 @@ function createFlock(atmo, P, rng, camera, { count, span, near = false, folds = 
   const material = new THREE.ShaderMaterial({
     name: 'Starlings',
     uniforms,
-    vertexShader:
-      FLOCK_GLSL +
-      /* glsl */ `
-      attribute vec4 aPlace;
+    vertexShader: /* glsl */ `
+      uniform highp sampler2D uWhere;
+      uniform highp sampler2D uWay;
+      uniform float uTime;
+      uniform vec3 uCentre;
       uniform float uSize;
       uniform float uPx;
       uniform float uFloor;
@@ -248,18 +254,15 @@ function createFlock(atmo, P, rng, camera, { count, span, near = false, folds = 
       varying float vCover;
       varying vec3 vViewPos;
       void main() {
-        float seed = aPlace.w;
-        vec3 f;
-        vec3 here = fold(aPlace, uTime, f);
-        f += uCentreVel;
-        f = f / max(length(f), 1e-3) + vec3(1e-3, 0.0, 0.0);
-        f = normalize(f);
-
-        // waves of darkness: a ripple of birds rolling their wings flat to you, passed on neighbour to neighbour
-        float run = here.x * 0.052 + here.y * 0.06 + sin(uTime * 0.13) * 2.0;
-        float w1 = 0.5 + 0.5 * sin(run - uTime * 1.25);
-        float w2 = 0.5 + 0.5 * sin(here.x * 0.031 - here.y * 0.085 + uTime * 0.83 + 2.0);
-        float dark = w1 * w1 * w1 * w1 + 0.6 * w2 * w2 * w2 * w2 * w2;
+        int bird = gl_InstanceID * ${PACK} + gl_VertexID / ${verts.length};
+        ivec2 at = ivec2(bird % ${ROW}, bird / ${ROW});
+        vec4 where = texelFetch(uWhere, at, 0);
+        vec3 here = where.xyz;
+        float dark = where.w;
+        vec4 way = texelFetch(uWay, at, 0);
+        float seed = way.w;
+        vec3 f = way.xyz;
+        f /= max(length(f), 1e-3);
 
         vec3 world = uCentre + here;
         // birds skimming the marsh level out above the reeds instead of diving through them
@@ -311,10 +314,56 @@ function createFlock(atmo, P, rng, camera, { count, span, near = false, folds = 
   const mesh = new THREE.Mesh(geometry, material);
   mesh.frustumCulled = false;
   mesh.renderOrder = 1010;
+
+  // Where each bird is and which way it flies is worked out once a frame, one pixel to a bird, and
+  // then shared by all the corners of the bird and by its mirror image.
+  const start = new THREE.DataTexture(place, ROW, rows, THREE.RGBAFormat, THREE.FloatType);
+  start.needsUpdate = true;
+  const state = new THREE.WebGLRenderTarget(ROW, rows, { count: 2, type: THREE.HalfFloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthBuffer: false });
+  const steer = new THREE.ShaderMaterial({
+    name: 'StarlingFlight',
+    glslVersion: THREE.GLSL3,
+    uniforms: { ...uniforms, uStart: { value: start } },
+    vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: FLOCK_GLSL + /* glsl */ `
+      uniform highp sampler2D uStart;
+      layout(location = 0) out vec4 outWhere;
+      layout(location = 1) out vec4 outWay;
+      void main() {
+        vec3 f;
+        vec4 bird = texelFetch(uStart, ivec2(gl_FragCoord.xy), 0);
+        vec3 here = fold(bird, uTime, f);
+        f += uCentreVel;
+        f = f / max(length(f), 1e-3) + vec3(1e-3, 0.0, 0.0);
+        // waves of darkness: a ripple of birds rolling their wings flat to you, passed on neighbour to neighbour
+        float run = here.x * 0.052 + here.y * 0.06 + sin(uTime * 0.13) * 2.0;
+        float w1 = 0.5 + 0.5 * sin(run - uTime * 1.25);
+        float w2 = 0.5 + 0.5 * sin(here.x * 0.031 - here.y * 0.085 + uTime * 0.83 + 2.0);
+        outWhere = vec4(here, w1 * w1 * w1 * w1 + 0.6 * w2 * w2 * w2 * w2 * w2);
+        outWay = vec4(f, bird.w);
+      }`,
+    depthTest: false,
+    depthWrite: false,
+    blending: THREE.NoBlending,
+  });
+  const quad = new FullScreenQuad(steer);
+  uniforms.uWhere = { value: state.textures[0] };
+  uniforms.uWay = { value: state.textures[1] };
+  let done = -1;
+  mesh.dispose = () => {
+    for (const x of [start, state, steer, quad]) x.dispose();
+  };
   // the water needs only half of the birds, drawn a little larger, to show the same cloud
   mesh.onBeforeRender = (renderer, scene, viewer) => {
+    if (done !== uniforms.uTime.value) {
+      done = uniforms.uTime.value;
+      const into = renderer.getRenderTarget();
+      renderer.setRenderTarget(state);
+      quad.render(renderer);
+      renderer.setRenderTarget(into);
+    }
     const mirror = viewer !== camera;
-    geometry.instanceCount = mirror ? Math.floor(count * 0.5) : count;
+    geometry.instanceCount = mirror ? Math.ceil(packs * 0.5) : packs;
     uniforms.uSize.value = mirror ? 0.64 : 0.48;
     material.uniformsNeedUpdate = true;
   };
@@ -990,7 +1039,7 @@ export default {
     return {
       post: { exposure: P.exposure, bloom: [0.14, 0.6, 1.1], vignette: 0.2, grade: P.grade },
       cameraAt(t, pos, target) {
-        const x = Math.sin(t * 0.021) * 0.8;
+        const x = Math.sin(t * 0.021) * lerp(0.8, 0.2, narrow); // close reeds would sweep right across a tall screen
         pos.set(x, 1.75 + Math.sin(t * 0.033) * 0.12, 1.5 + Math.sin(t * 0.017) * 0.3);
         centreAt(t, c1);
         // follow the birds a little, the way your eyes would
