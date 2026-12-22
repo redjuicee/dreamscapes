@@ -547,8 +547,9 @@ function frond(G, rng, { base, az, rise, len, droop, stations: full, leaflet, wi
       G.st.color = c;
       G.st.occ = 0.45 + 0.55 * smoothstep(0, 0.6, t);
       G.st.sway = sway * t * t;
-      G.vert(a, nrm, t, -1); G.vert(b, nrm, t, -1); G.vert(m, nrm, t, 0.3);
-      G.vert(a, nrm, t, -1); G.vert(m, nrm, t, 0.3); G.vert(e, nrm, t, 1);
+      // uv: along the leaflet, and across it (midrib at 0), as on every other leaf
+      G.vert(a, nrm, 0, -1); G.vert(b, nrm, 0, 1); G.vert(m, nrm, 0.45, 1);
+      G.vert(a, nrm, 0, -1); G.vert(m, nrm, 0.45, 1); G.vert(e, nrm, 1, 0);
     }
   }
 }
@@ -1183,7 +1184,7 @@ void main() {
     vec3 milk = uAmb * 1.0 + uSun * (0.08 + 1.0 * pow(toward, 6.0)) * (1.0 - uRainy * 0.6);
     float fogged = 0.65 * dsNoise(g * vec2(1.4, 2.2) + cell * 3.0) + 0.35 * dsNoise(g * vec2(4.1, 6.3) - cell);
     if (uRainy > 0.5) c = mix(sky, milk, 0.35 + 0.15 * fogged + 0.08 * step(k, uMist));
-    else if (k < uMist) c = mix(sky, milk, 0.3 + 0.2 * fogged);
+    else if (k < uMist) c = mix(sky, milk, 0.22 + 0.2 * fogged);
     else if (k > 0.92) c *= vec3(0.6, 0.86, 0.64);
     else c = mix(c, milk, 0.05 + 0.12 * fogged * fogged);
     // condensation beads
@@ -1215,7 +1216,7 @@ void main() {
     float dy = abs(fract((g.y - (end ? 0.9 : 0.0)) / by + 0.5) - 0.5) * by;
     float bar = (1.0 - smoothstep(0.022 - pxz, 0.022 + pxz, dz)) * min(1.0, 0.03 / pxz);
     float lap = (1.0 - smoothstep(0.004, 0.004 + pxy * 1.5, dy)) * 0.4 * min(1.0, 0.01 / pxy);
-    vec3 ironCol = uIron * (uAmb * 0.55 + uBounce * 1.2 + lamps(vP, n, 0.5) * 0.4);
+    vec3 ironCol = uIron * (uAmb * 0.3 + uBounce * 0.9 + lamps(vP, n, 0.5) * 0.4);
     c = mix(c, ironCol, bar);
     c = mix(c, c * 0.7 + milk * 0.15, lap);
     col = c;
@@ -1256,6 +1257,7 @@ void main() {
 #endif
   } else {
     vec2 uv = vU;
+    float veins = 0.0;
 #if defined(G_BUILT)
     if (kind == ${IRON}) {
       base = uIron * uIron * (0.94 + 0.06 * dsNoise(vP.xz * 3.0 + vP.y * 2.0));
@@ -1332,10 +1334,22 @@ void main() {
       base *= (0.45 + 1.2 * hair) * (1.0 - 0.35 * scar);
       rough = 1.0;
     } else if (kind == ${LEAF}) {
-      float rib = 1.0 - smoothstep(0.0, 0.08 + fwidth(uv.y) * 1.5, abs(uv.y));
-      base *= 1.0 + 0.3 * rib;
-      base *= 0.86 + 0.24 * dsNoise(vec2(uv.x * 40.0, uv.y * 3.0) + vI.w);
-      trans = 0.65;
+      // a midrib, side veins running out from it towards the tip (faded out where they would shimmer),
+      // mottling, paler edges and, on some old leaves, a dry brown tip
+      float ay = abs(uv.y);
+      float rib = 1.0 - smoothstep(0.04, 0.04 + (fwidth(uv.y) + 1e-4) * 1.5, ay);
+      float vx = uv.x * 24.0 - ay * 6.0;
+      float vw = fwidth(vx) + 1e-4;
+      float vd = abs(fract(vx) - 0.5);
+      float vein = smoothstep(0.44 - vw, 0.44 + vw, vd) * (1.0 - smoothstep(0.12, 0.4, vw)) * (1.0 - rib) * smoothstep(0.02, 0.2, ay);
+      float mott = dsNoise(vP.xz * 3.1 + vP.y * 2.3 + vI.w) * 0.6 + dsNoise(vec2(uv.x * 9.0, uv.y * 2.0) + vI.w * 3.0) * 0.4;
+      base *= 0.78 + 0.38 * mott;
+      base *= (1.0 + 0.45 * rib + 0.16 * vein) * (0.95 + 0.1 * vd);
+      base = mix(base, base * vec3(1.25, 1.15, 0.6), smoothstep(0.7, 1.0, ay) * 0.35);
+      float dry = smoothstep(0.9, 1.0, uv.x + 0.1 * dsNoise(vP.xz * 9.0 + vP.y * 4.0)) * step(0.8, dsHash12(floor(vP.xz * 1.7) + vI.w));
+      base = mix(base, vec3(0.3, 0.19, 0.06), dry * 0.6);
+      veins = max(rib, vein * 0.7);
+      trans = 0.8 * (1.0 - dry * 0.7);
       rough = 0.45;
       spec = 0.05;
     } else if (kind == ${PAD}) {
@@ -1372,7 +1386,8 @@ void main() {
     if (trans > 0.0) {
       float back = max(-ndl, 0.0);
       float look = pow(max(dot(rd, L), 0.0), 2.0);
-      col += base * vec3(1.15, 1.25, 0.55) * uSun * sv * back * trans * (0.35 + 1.4 * look);
+      // the veins stand dark in the glow, the blade between them lights up yellow-green
+      col += base * vec3(1.2, 1.3, 0.5) * uSun * sv * back * trans * (0.35 + 1.8 * look) * (1.0 - 0.6 * veins);
     }
 #endif
     vec3 hv = normalize(L + v);
@@ -1398,7 +1413,9 @@ void main() {
     // the shafts, from the small picture of the air; it was marched to the glass, so only take the
     // part of it in front of whatever is here
     vec4 a = texture2D(uAirTex, gl_FragCoord.xy / uRes);
-    col += a.rgb * clamp(dist / max(a.a * 100.0, 0.5), 0.0, 1.0);
+    // (less of it looking straight up, and the brightest beams eased off, so the vault keeps its panes)
+    vec3 sh = a.rgb * clamp(dist / max(a.a * 100.0, 0.5), 0.0, 1.0) * (1.0 - 0.45 * smoothstep(0.25, 0.8, rd.y));
+    col += sh / (1.0 + dot(sh, vec3(0.3, 0.55, 0.15)) * 2.5);
   }
 #ifdef NIGHT
   // a glow in the air round each lamp
@@ -1442,7 +1459,7 @@ void main() {
     sum += lit * drift * exp(-t * uHaze.a * 0.8);
   }
   float fwd = max(dot(rd, uL), 0.0);
-  float phase = 0.35 + 1.6 * pow(fwd, 5.0) + 0.6 * fwd * fwd;
+  float phase = 0.4 + 1.1 * pow(fwd, 5.0) + 0.5 * fwd * fwd;
   gl_FragColor = vec4(uSun * uAir * sum * dt * phase * 0.025, far / 100.0);
 }`;
 
@@ -1597,8 +1614,10 @@ export default {
         [x0, z0, x1, z1] = [Math.min(x0, x - c.r), Math.min(z0, z - c.r), Math.max(x1, x + c.r), Math.max(z1, z + c.r)];
       }
       const box = new THREE.Vector4(x0, z0, 1 / (x1 - x0), 1 / (z1 - z0));
+      // the longer side gets 1024 texels (512 on a phone), about 5 cm each; the shade is soft anyway
       const n = LITE ? 512 : 1024;
-      const rt = new THREE.WebGLRenderTarget(n, Math.round(n * Math.min(2, Math.max(0.5, (z1 - z0) / (x1 - x0)))), { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+      const aspect = (z1 - z0) / (x1 - x0);
+      const rt = new THREE.WebGLRenderTarget(Math.round(n * Math.min(1, 1 / aspect)), Math.round(n * Math.min(1, aspect)), { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
       const quad = new FullScreenQuad(new THREE.ShaderMaterial({
         uniforms: { uL: uniforms.uL, uCrown: uniforms.uCrown, uCrownS: uniforms.uCrownS, uN: uniforms.uN, uShadeBox: { value: box } },
         defines,
