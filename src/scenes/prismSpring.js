@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { ATMO_GLSL, NOISE_GLSL } from '../atmosphere.js';
 import { buildTerrain } from '../terrain.js';
-import { firGeometry, pineGeometry, scatterTrees } from '../trees.js';
+import { addTreeRim, firGeometry, pineGeometry, scatterTrees } from '../trees.js';
 import { builder } from '../builder.js';
 import { createBirds } from '../birds.js';
 import { clamp, fbm2, lerp, lin, mix3, ridged2, smoothstep, sunDirection } from '../util.js';
@@ -19,16 +19,16 @@ const PALETTES = [
     sky: ['#a8ccf4', 0.52], bounce: ['#8a7a62', 0.35], glow: [0.1, 12, 30, 0.6], horizonGlow: 0.05, skyCurve: 0.5,
     clouds: { cover: 0.46, lit: ['#ffffff', 1.0], shade: '#8ea4c4', scale: 0.8 }, cloudShade: 0.55, glitter: 1, shine: 1.0,
     fog: 0.00022, fogTint: ['#bcd4ea', 0.5],
-    crust: '#d2c8b8', crust2: '#9c8c78', turf: '#6c6a3c', steam: 0.55, steamLit: 0.5, deep: '#0a52b8', wind: 1, snow: 0, wet: 0, exposure: 0.82,
+    crust: '#d2c8b8', crust2: '#9c8c78', turf: '#6c6a3c', steam: 0.55, steamLit: 0.5, deep: '#0a52b8', wind: 1, snow: 0, wet: 0, exposure: 0.9,
     grade: { contrast: 1.1, saturation: 1.16, lift: '#00040e', gain: '#fffdf8' },
   },
   {
     // cold morning: the sun low behind the steam, everything breathing gold
-    zenith: '#3a6cb0', horizon: '#f6dcb4', ground: '#6c6058', sun: '#ffcf98', sunI: 1.95, az: [-26, 26], el: [15, 19],
+    zenith: '#3a6cb0', horizon: '#f4d8b8', ground: '#6c6058', sun: '#ffcf98', sunI: 1.95, az: [-26, 26], el: [15, 19],
     sky: ['#86aee8', 0.6], bounce: ['#6a5a50', 0.3], glow: [0.5, 9, 40, 0.7], horizonGlow: 0.5, skyCurve: 0.42,
     clouds: { cover: 0.34, lit: ['#ffe6c4', 1.1], shade: '#9a94a8', scale: 0.7 }, cloudShade: 0, glitter: 0.9, shine: 1.0,
-    fog: 0.00022, fogTint: ['#f6d8b0', 0.4],
-    crust: '#cfd2da', crust2: '#8e909c', turf: '#87896e', steam: 1.35, steamLit: 1.0, deep: '#0c4a9c', wind: 0.7, snow: 0, wet: 0, exposure: 0.86,
+    fog: 0.0011, fogFall: 0.026, fogTint: ['#eccab4', 0.5], rim: 0.45,
+    crust: '#cfd2da', crust2: '#8e909c', turf: '#87896e', steam: 1.35, steamLit: 1.0, steamSky: 0.5, deep: '#0c4a9c', wind: 0.7, snow: 0, wet: 0, exposure: 0.86,
     grade: { contrast: 1.08, saturation: 1.12, lift: '#04040e', gain: '#fff6ea' },
   },
   {
@@ -46,7 +46,7 @@ const PALETTES = [
     sky: ['#c4d2de', 0.95], bounce: ['#5c5a58', 0.35], glow: [0.55, 5, 0, 0.8], horizonGlow: 0.35, skyCurve: 0.9,
     clouds: { cover: 0.72, lit: ['#eef2f4', 1.0], shade: '#8896a4', scale: 0.55 }, cloudShade: 0.25, glitter: 0.0, shine: 1.9,
     fog: 0.00036, fogTint: ['#c4ced6', 0.7],
-    crust: '#8c8278', crust2: '#4e4844', turf: '#4c5434', steam: 1.0, steamLit: 0.35, deep: '#0a4296', wind: 1.2, snow: 0, wet: 1, exposure: 0.92,
+    crust: '#8c8278', crust2: '#4e4844', turf: '#4c5434', steam: 0.8, steamLit: 0.35, deep: '#0a4296', wind: 1.2, snow: 0, wet: 1, exposure: 0.92,
     grade: { contrast: 1.14, saturation: 1.2, lift: '#02060c', gain: '#fafcff' },
   },
 ];
@@ -88,7 +88,8 @@ const FIELD_GLSL = /* glsl */ `
     float big = dsFbm(s * 0.03) - 0.48;
     float mid = dsFbm(s * 0.17 + 9.0) - 0.48;
     float rim = uR * (1.0 + dot(uRim, cos(vec4(2.0, 3.0, 4.0, 5.0) * a + uRimPh)));
-    float d = r - rim + big * 9.0 + mid * 1.3;
+    float bay = 1.0 - abs(dsNoise(s * 0.11 + 57.0) * 2.0 - 1.0);
+    float d = r - rim + big * 10.0 + mid * 2.4 + bay * 2.0 + 0.7 * (1.0 - abs(dsNoise(s * 0.36 + 7.0) * 2.0 - 1.0)) - 1.6;
 
     // streamers: everything outside the water is combed outwards by the flow
     vec2 uw = u + 0.05 * vec2(dsNoise(s * 0.045) - 0.5, dsNoise(s * 0.045 + 31.0) - 0.5) + 0.012 * vec2(dsNoise(s * 0.2) - 0.5, dsNoise(s * 0.2 + 17.0) - 0.5);
@@ -123,7 +124,7 @@ const FIELD_GLSL = /* glsl */ `
 
     float h;
     if (d > 0.0) {
-      h = 0.05 * (fibre - 0.5) + patchy * (0.05 * terrace - 0.10 * (floor(st) + smoothstep(0.0, 0.1, fr) - d * 0.34));
+      h = 0.05 * (fibre - 0.5) + patchy * (0.05 * terrace - 0.07 * (floor(st) + smoothstep(0.0, 0.1, fr) - d * 0.34));
       h += 0.12 * mid * smoothstep(20.0, 45.0, heat) - 0.10 * run;
       h += 0.05 * smoothstep(0.0, 1.0, d) * (1.0 - smoothstep(1.0, 3.5, d)); // the lip that holds the pool in
     } else {
@@ -285,8 +286,11 @@ function paintBasin(renderer, uniforms, casters, sun) {
         // water: the pale bed seen through more and more blue
         float depth = -f.b;
         vec3 bed = mix(vec3(0.62, 0.62, 0.30), vec3(0.80, 0.78, 0.62), smoothstep(0.3, 1.6, depth));
-        bed = mix(bed, uMats[1], 0.75 * (1.0 - smoothstep(0.12, 0.65, depth)));
-        bed *= 0.72 + 0.5 * dsFbm(s * 0.35) + 0.18 * (grain - 0.5);
+        // weed and mats reach in over the lip in tongues, thinning as the water gets too hot
+        float reach = dsNoise(s * 0.21 + 3.0) * 0.6 + dsNoise(s * 0.8 + 13.0) * 0.4;
+        bed = mix(bed, mix(uMats[1], uMats[0] * 0.8, smoothstep(0.35, 0.7, dsNoise(s * 0.6 + 70.0))), 0.9 * (1.0 - smoothstep(0.0, 0.42, depth - 0.10 - 0.55 * max(reach - 0.35, 0.0))));
+        bed = mix(bed, vec3(0.86, 0.82, 0.66), 0.55 * smoothstep(0.55, 0.75, dsFbm(s * 0.5 + 90.0)) * smoothstep(0.2, 0.5, depth));
+        bed *= 0.58 + 0.8 * dsFbm(s * 0.35) + 0.25 * (grain - 0.5);
         vec3 T = exp(-vec3(0.62, 0.115, 0.062) * depth * 1.9);
         col = bed * T + uDeep * vec3(1.0, 1.15, 1.0) * (1.0 - exp(-depth * 0.32));
         col += vec3(0.0, 0.16, 0.13) * exp(-depth * 0.35) * (1.0 - exp(-depth * 1.4)); // turquoise shelf
@@ -315,6 +319,7 @@ function paintBasin(renderer, uniforms, casters, sun) {
         float turf = smoothstep(0.50, 0.62, dsFbm(s * 0.05 + 33.0) + 0.0042 * (f.r - 70.0)) * smoothstep(38.0, 52.0, f.g);
         float tuft = smoothstep(0.35, 0.75, dsNoise(s * 1.1 + 8.0) * 0.6 + grain * 0.4);
         crust = mix(crust, uTurf * (0.45 + 0.9 * grain), turf * (0.35 + 0.65 * tuft));
+        crust *= mix(vec3(0.50, 0.40, 0.33), vec3(1.0), smoothstep(30.0, 46.0, m + 8.0 * (mott2 - 0.5))); // still damp and stained
         float dry = smoothstep(29.0, 36.0, m);
         col = mix(col, crust, dry);
         // white rims on the terraces
@@ -378,7 +383,7 @@ const AIR_GLSL = /* glsl */ `
     return 1.0 - uCloudDark * smoothstep(0.50, 0.62, n);
   }
   float steamHome(vec3 q) {
-    return (1.0 - smoothstep(uSteam.y * 0.5, uSteam.y + 14.0, length(q.xz - uSteam.zw * q.y * 0.9))) * (1.0 - smoothstep(0.45, 1.0, q.y / 22.0));
+    return (1.0 - smoothstep(uSteam.y * 0.5, uSteam.y + 14.0, length(q.xz - uSteam.zw * q.y * 0.9))) * (1.0 - smoothstep(0.45, 1.0, q.y / 16.0));
   }
   float steamSoft(vec3 q) {
     vec2 w = q.xz * 0.0068 - uSteam.zw * uTime * 0.0085;
@@ -389,14 +394,14 @@ const AIR_GLSL = /* glsl */ `
   float steamAt(vec3 q) {
     float home = steamHome(q);
     if (home <= 0.0) return 0.0;
-    vec4 a = textureLod(uTile, q.xz * 0.0068 - uSteam.zw * uTime * 0.0085, 1.0);
+    vec4 a = textureLod(uTile, q.xz * 0.0068 - uSteam.zw * uTime * 0.0085, 2.0);
     vec3 d = q - vec3(uSteam.z, 0.0, uSteam.w) * uTime * 1.6;
     d.xz += (a.rg - 0.5) * 16.0;
     float up = d.y - uTime * 0.9;
-    float b = textureLod(uTile, vec2(d.x + 0.6 * d.z, up) * 0.0125, 1.0).b;
-    float c = textureLod(uTile, vec2(d.z - 0.5 * d.x, up + 0.35 * d.x) * vec2(0.021, 0.027) + 0.31, 0.0).b;
+    float b = textureLod(uTile, vec2(d.x + 0.6 * d.z, up) * 0.0125, 3.0).b;
+    float c = textureLod(uTile, vec2(d.z - 0.5 * d.x, up + 0.35 * d.x) * vec2(0.021, 0.027) + 0.31, 3.0).b;
     float n = a.a * 0.46 + b * 0.34 + c * 0.22;
-    return smoothstep(0.0, 0.20, n - 0.62 + 0.115 * uSteam.x - 0.0065 * q.y) * home;
+    return smoothstep(0.0, 0.20, n - 0.62 + 0.115 * uSteam.x - 0.008 * q.y) * home;
   }`;
 
 function createGround(terrain, uniforms, P) {
@@ -435,7 +440,7 @@ function createGround(terrain, uniforms, P) {
         vec3 col = atmoBase(r);
         vec2 uv = r.xz / (r.y + 0.3) * 0.11 + uTime * vec2(0.0007, 0.0003);
         float n = texture2D(uTile, uv).b;
-        float c = smoothstep(0.45, 0.62, n);
+        float c = smoothstep(0.46, 0.58, n);
         return mix(col, mix(uCloudShade, uCloudLit, 0.35 + 0.65 * c), c * 0.8);
       }
 
@@ -466,6 +471,14 @@ function createGround(terrain, uniforms, P) {
           float fine = 1.0 - smoothstep(0.12, 0.7, px);
           alb *= 1.0 + (T1.b - 0.5) * 0.9 * fine * (1.0 - water);
 
+          // hair-fine filaments combed outwards from the pool
+          float r = max(length(p), 0.1);
+          float turn = atan(p.x, -p.y + 1e-4) * 0.15915494; // its seam lies behind the pool
+          float lod = max(log2(px / 0.075), 0.0);
+          float hair = textureLod(uTile, vec2(turn * 13.0, r * 0.0055 + 0.03 * T2.b), lod).b * 0.6 + textureLod(uTile, vec2(turn * 29.0, r * 0.013 + 0.02 * T1.b), lod + 1.0).a * 0.4;
+          float matty = smoothstep(0.3, 0.55, wet) * (1.0 - water);
+          alb *= mix(vec3(1.0), mix(vec3(0.42, 0.34, 0.30), vec3(1.34, 1.28, 1.12), smoothstep(0.34, 0.62, hair)), matty * 0.85);
+
           // ground light: the painted relief leans towards or away from the sun
           vec3 N = normalize(vec3(slope.x + (T1.r - 0.5) * 0.35 * fine * (1.0 - water), 1.0, slope.y + (T1.g - 0.5) * 0.35 * fine * (1.0 - water)));
           float steamShade = exp(-0.8 * steamSoft(vec3(p + uSunDir.xz / max(uSunDir.y, 0.2) * 5.0, 5.0).xzy));
@@ -475,19 +488,18 @@ function createGround(terrain, uniforms, P) {
           col = alb * light;
           if (water > 0.0 && depth < 4.0) {
             // the net of light on the shallow bed
-            vec2 q = p * 0.055;
+            vec2 q = p * 0.085 + (T1.rg - 0.5) * 0.06;
             float ca = texture2D(uTile, q + uTime * vec2(0.004, 0.002)).a + texture2D(uTile, q * 1.3 - uTime * vec2(0.003, 0.0045) + 0.5).a;
-            float net = 1.0 - smoothstep(0.0, 0.10, abs(ca - 0.98));
-            col += alb * uSunCol * sun * net * 0.55 * water * exp(-depth * 0.8) * (1.0 - smoothstep(0.3, 1.2, px));
+            float net = pow(1.0 - min(abs(ca - 0.98) * 3.2, 1.0), 6.0);
+            col += alb * uSunCol * sun * net * 0.7 * water * exp(-depth * 0.8) * (1.0 - smoothstep(0.3, 1.2, px));
           }
 
           // wet skin: slow ripples on the pool, a quick trickle over the mats
-          float r = max(length(p), 0.1);
           vec2 out2 = p / r;
           vec2 g1 = texture2D(uTile, p * 0.021 + uSteam.zw * uTime * 0.0035).rg - 0.5;
           vec2 g2 = texture2D(uTile, p * 0.075 - out2 * uTime * 0.012 + 0.2).rg - 0.5;
           vec2 g3 = (texture2D(uTile, p * 0.23 - uSteam.zw * uTime * 0.02).rg - 0.5) * (1.0 - smoothstep(0.2, 0.9, px));
-          vec2 rip = water > 0.5 ? g1 * 0.05 + g2 * 0.045 + g3 * 0.06 : slope * 0.55 + g2 * 0.12 + g3 * 0.16;
+          vec2 rip = water > 0.5 ? g1 * 0.07 + g2 * 0.07 + g3 * 0.09 : slope * 0.55 + g2 * 0.12 + g3 * 0.16;
           vec3 W = normalize(vec3(rip.x, 1.0, rip.y));
           float skin = smoothstep(0.12, 0.6, wet);
           float ndv = max(dot(W, V), 0.0);
@@ -496,17 +508,17 @@ function createGround(terrain, uniforms, P) {
           refl.y = abs(refl.y) + 0.01;
           refl = normalize(refl);
           vec3 sky = mirrorSky(refl);
-          float k = skin * fres * mix(uShine.y, 1.45, water);
+          float k = skin * fres * mix(uShine.y, 2.0, water);
           col = mix(col, sky, clamp(k, 0.0, 1.0));
           // glitter: near the mirror image of the sun, single facets of the film keep catching it
           vec3 Hh = normalize(uSunDir + V);
           vec2 miss = Hh.xz / max(Hh.y, 0.1) - rip;
-          float near = exp(-dot(miss, miss) * mix(17.0, 40.0, water));
+          float near = exp(-dot(miss, miss) * mix(22.0, 44.0, water));
           float cell = 1.0 / max(0.16, px);
           vec2 id = floor(p * cell);
           float h1 = dsHash12(id + 3.0);
           float tw = 0.5 + 0.5 * sin(uTime * (1.2 + 3.0 * h1) + h1 * 61.0);
-          float flash = step(0.62, dsHash12(id + 91.0)) * smoothstep(1.0 - 0.16 * near, 1.0, tw);
+          float flash = step(0.72, dsHash12(id + 91.0)) * smoothstep(1.0 - 0.16 * near, 1.0, tw);
           float sheen = exp(-dot(miss, miss) * mix(22.0, 90.0, water));
           col += uSunCol * sun * skin * uShine.x * (flash * near * 3.5 + sheen * mix(0.05, 0.16, water));
           col = mix(far, col, inside);
@@ -522,12 +534,12 @@ function createGround(terrain, uniforms, P) {
 // tinted from below by whatever colour it hangs over.
 function createSteam(uniforms, P) {
   const R = uniforms.uSteam.value;
-  const top = 22;
+  const top = 16;
   const geometry = new THREE.BoxGeometry(R.y * 2 + 80, top, R.y * 2 + 80);
   geometry.translate(R.z * 8, top / 2 + 0.05, R.w * 8);
   const material = new THREE.ShaderMaterial({
     name: 'SpringSteam',
-    uniforms: { ...uniforms, uLitUp: { value: P.steamLit } },
+    uniforms: { ...uniforms, uLitUp: { value: new THREE.Vector2(P.steamLit, P.steamSky ?? 0.85) } },
     vertexShader: /* glsl */ `
       varying vec3 vWorld;
       varying vec3 vViewPos;
@@ -543,7 +555,7 @@ function createSteam(uniforms, P) {
       AIR_GLSL +
       /* glsl */ `
       uniform sampler2D uColour;
-      uniform float uLitUp;
+      uniform vec2 uLitUp; // glow against the sun, share of skylight
       varying vec3 vWorld;
       varying vec3 vViewPos;
       void main() {
@@ -555,7 +567,7 @@ function createSteam(uniforms, P) {
         float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); // an even dither
         vec3 toSun = uSunDir * (4.0 / max(uSunDir.y, 0.35));
         float mu = dot(rd, uSunDir);
-        float phase = 0.35 + 1.5 * uLitUp * pow(max(mu * 0.5 + 0.5, 0.0), 5.0);
+        float phase = 0.35 + 1.5 * uLitUp.x * pow(max(mu * 0.5 + 0.5, 0.0), 5.0);
         float T = 1.0;
         vec3 acc = vec3(0.0);
         for (int i = 0; i < N; i++) {
@@ -565,7 +577,7 @@ function createSteam(uniforms, P) {
           float self = exp(-steamSoft(q + toSun) * 1.6);
           vec3 under = textureLod(uColour, (q.xz - uRect.xy) / uRect.z, 6.0).rgb;
           under *= under;
-          vec3 lit = uSunCol * phase * (0.25 + 0.75 * self) * 0.62 + uSkyCol * 0.8 + under * (uSunCol * 0.35 + uSkyCol * 0.5) * exp(-q.y * 0.16);
+          vec3 lit = uSunCol * phase * (0.25 + 0.75 * self) * 0.78 + uSkyCol * uLitUp.y + under * (uSunCol * 0.4 + uSkyCol * 0.4) * exp(-q.y * 0.16);
           float a = 1.0 - exp(-s * dt * 0.15);
           acc += T * a * lit;
           T *= 1.0 - a;
@@ -864,7 +876,7 @@ export default {
     atmo.set({
       zenith: P.zenith, horizon: P.horizon, ground: P.ground, skyCurve: P.skyCurve,
       sunDir, sunColor: P.sun, glow: P.glow, horizonGlow: P.horizonGlow,
-      fog: { density: P.fog, falloff: 0.0035, base: 0, tint: P.fogTint },
+      fog: { density: P.fog, falloff: P.fogFall ?? 0.0035, base: 0, tint: P.fogTint },
       clouds: { ...P.clouds, height: 0.22, wind: [0.004, 0.001] },
     });
 
@@ -883,7 +895,7 @@ export default {
       return out * (roll * 26 + 3) * (z > 60 ? 0.4 : 1) + smoothstep(420, 1500, r) * back * (20 + ridge * 150);
     };
     const turf = lin(P.turf);
-    const forest = lin(P.snow ? '#5c6a66' : '#263420');
+    const forest = lin(P.snow ? '#5c6a66' : '#22341f');
     const snowC = lin('#dfe8f4');
     const wooded = (x, z) => smoothstep(-0.25, 0.25, fbm2(noise, x / 210 + ox, z / 210 + 40, 3) + smoothstep(170, 420, Math.hypot(x, z)) * 0.55 - 0.2);
     const terrain = buildTerrain({
@@ -960,13 +972,14 @@ export default {
       minScale: 11, maxScale: 23,
     });
     const farTrees = scatterTrees({
-      atmo, geometry: pineGeometry({ rng, ...leaf, trunk, light, layers: 3, segments: 5, slim: 0.6 }), count: 5200, rng, area: [-1300, 1300, -1500, 60], heightAt: terrain.heightAt,
+      atmo, geometry: pineGeometry({ rng, ...leaf, trunk, light, layers: 4, segments: 5, slim: 0.46 }), count: 5200, rng, area: [-1300, 1300, -1500, 60], heightAt: terrain.heightAt,
       accept: (x, z) => {
         const r = Math.hypot(x, z);
         return r > 290 && view(x, z) && rng.next() < 460 / r && rng.next() < 0.04 + wooded(x, z) * (0.35 + 0.65 * smoothstep(-0.3, 0.3, noise.noise(x / 60, z / 60 + ox)));
       },
-      minScale: 11, maxScale: 24, shade: (x, z) => 0.6 + 0.4 * terrain.shadowAt(x, z),
+      minScale: 11, maxScale: 24, shade: (x, z) => 0.5 + 0.5 * terrain.shadowAt(x, z),
     });
+    if (P.rim) for (const m of [near, farTrees]) addTreeRim(m, sun, P.rim);
     scene.add(near, farTrees);
 
     const painted = paintBasin(
