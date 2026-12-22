@@ -1,19 +1,20 @@
 import * as THREE from 'three';
 import { NOISE_GLSL, ATMO_GLSL } from '../atmosphere.js';
 import { buildTerrain } from '../terrain.js';
-import { addTreeRim, pineGeometry, scatterTrees } from '../trees.js';
+import { createBirds } from '../birds.js';
+import { addTreeRim, firGeometry, pineGeometry, scatterTrees } from '../trees.js';
 import { createParticles } from '../particles.js';
 import { fbm2, heading, lin, smoothstep, sunDirection } from '../util.js';
 
 const PALETTES = [
   {
     // golden dawn
-    zenith: '#3f6fb0', horizon: '#ffc583', ground: '#24302c', sun: '#ffcf8c', fogTint: '#ffe8c8',
-    leafDark: '#11261a', leafLight: '#355a36', grade: { lift: '#071420', gain: '#fff6ea' }, exposure: 0.85, halo: 0.6,
+    zenith: '#3f6fb0', horizon: '#ffc583', ground: '#24302c', sun: '#ffcf8c', fogTint: '#e3e6f4',
+    leafDark: '#0f2620', leafLight: '#3a6242', grade: { lift: '#041628', gain: '#fffaf0' }, exposure: 0.85, halo: 0.6,
   },
   {
     // rose dawn
-    zenith: '#4a64ae', horizon: '#ffb39c', ground: '#2a2a38', sun: '#ffbd94', fogTint: '#f6dcd6',
+    zenith: '#4a64ae', horizon: '#ffb39c', ground: '#2a2a38', sun: '#ffbd94', fogTint: '#dcd4e8',
     leafDark: '#13241d', leafLight: '#38553f', grade: { lift: '#0e0c22', gain: '#fff2ee' }, exposure: 0.85, halo: 0.6,
   },
   {
@@ -92,8 +93,8 @@ function valleyFog({ atmo, heightAt, center, size, levels, thickness, opacity })
           vec3 rd = (vWorld - cameraPosition) / dist;
           float sd = max(dot(rd, uSunDir), 0.0);
           vec3 col = atmoBase(normalize(vec3(rd.x, 0.04, rd.z)));
-          col = mix(col, uFogTint.rgb * 1.1, 0.35) + uSunColor * (0.25 * pow(sd, 4.0) + 0.6 * pow(sd, 24.0));
-          col *= 0.85 + 0.3 * n;
+          col = mix(col, uFogTint.rgb * vec3(0.86, 0.95, 1.12), mix(0.86, 0.3, sd * sd * sd)) + uSunColor * (0.25 * pow(sd, 4.0) + 0.6 * pow(sd, 24.0));
+          col *= 1.05 + 0.4 * n;
           col = atmoFog(col, vView);
           gl_FragColor = vec4(col, a);
         }`,
@@ -132,7 +133,7 @@ export default {
       sunColor: [P.sun, 1],
       glow: [P.halo, 12, 45, 0.9],
       horizonGlow: 0.6,
-      fog: { density: 0.0005, falloff: 0.006, base: 0, tint: [P.fogTint, 0.25], noise: [0.4, 0.004, 3, 1.2] },
+      fog: { density: 0.0005, falloff: 0.006, base: 0, tint: [P.fogTint, 0.5], noise: [0.4, 0.004, 3, 1.2] },
       clouds: { cover: rng.range(0.1, 0.28), scale: 1.2, lit: ['#fff1dc', 1.1], shade: '#a3a9bc', opacity: 0.75, height: 0.3 },
     });
 
@@ -194,14 +195,41 @@ export default {
     // the extra layers would be smaller than a pixel.
     const pine = (layers, segments) =>
       pineGeometry({ rng, leafDark: lin(P.leafDark), leafLight: lin(P.leafLight), trunk: lin('#2e2219'), light: pineLight, layers, segments, slim: 0.85 });
+    // The trees you can make out in detail are feathered firs; the rest of the near forest is lighter.
+    const closeBy = (x, z) => Math.hypot(Math.max(Math.abs(x) - 120, 0), z - camZ) < 330;
+    const firs = scatterTrees({
+      atmo,
+      geometry: firGeometry({ rng, leafDark: lin(P.leafDark), leafLight: lin(P.leafLight), trunk: lin('#2e2219'), light: pineLight, slim: 1.0 }),
+      count: 420,
+      rng,
+      area: [-460, 460, camZ - 330, camZ],
+      heightAt: terrain.heightAt,
+      accept: (x, z) => closeBy(x, z) && (z < camZ - 100 || Math.abs(x) > 185) && treeSpot(x, z), // none right in your face
+      minScale: 16,
+      maxScale: 34,
+      shade,
+    });
+    scene.add(addTreeRim(firs, rimColor, 0.9));
+    // Two old firs lean into the frame from either side of the lookout.
+    const old = scatterTrees({ atmo, geometry: firs.geometry, count: 7, rng, area: [-1, 1, -1, 1], heightAt: () => 0, accept: () => true, minScale: 1, maxScale: 1 });
+    {
+      const m = new THREE.Matrix4();
+      [[-168, 188, 38], [-196, 170, 33], [-150, 150, 25], [182, 184, 37], [210, 172, 34], [162, 142, 24], [236, 196, 40]].forEach(([x, z, k], i) => {
+        x += rng.range(-8, 8);
+        m.makeRotationY(rng.range(0, 6)).scale(new THREE.Vector3(k * 0.92, k, k * 0.92)).setPosition(x, terrain.heightAt(x, z) - 1.2, z);
+        old.setMatrixAt(i, m);
+      });
+      old.computeBoundingSphere();
+    }
+    scene.add(addTreeRim(old, rimColor, 0.7));
     const near = scatterTrees({
       atmo,
       geometry: pine(7, 7),
-      count: 2200,
+      count: 2000,
       rng,
       area: [-900, 900, -560, 560],
       heightAt: terrain.heightAt,
-      accept: treeSpot,
+      accept: (x, z) => !closeBy(x, z) && treeSpot(x, z),
       minScale: 15,
       maxScale: 30,
       shade,
@@ -232,6 +260,9 @@ export default {
         opacity: 0.6,
       }),
     );
+
+    const ahead = heading(look);
+    scene.add(createBirds(atmo, { rng, count: 14, center: [ahead.x * 230, camZ + ahead.z * 230], radius: [40, 95], height: [100, 140], span: [2.8, 4.2], speed: [7, 11], color: [0.03, 0.035, 0.05] }));
 
     const dust = createParticles({
       rng,

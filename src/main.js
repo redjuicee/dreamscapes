@@ -78,7 +78,11 @@ function disposeScene(scene) {
     if (obj.geometry) obj.geometry.dispose();
     if (obj.material) {
       const list = Array.isArray(obj.material) ? obj.material : [obj.material];
-      for (const m of list) m.dispose();
+      for (const m of list) {
+        // data textures (height maps and the like) belong to the scene too
+        for (const u of Object.values(m.uniforms ?? {})) if (u?.value?.isDataTexture) u.value.dispose();
+        m.dispose();
+      }
     }
     if (typeof obj.dispose === 'function') obj.dispose();
   });

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { buildTerrain } from '../terrain.js';
-import { addTreeRim, pineGeometry, scatterTrees } from '../trees.js';
+import { addTreeRim, firGeometry, pineGeometry, scatterTrees } from '../trees.js';
 import { createParticles } from '../particles.js';
 import { fbm2, heading, lin, ridged2, smoothstep, sunDirection } from '../util.js';
 
@@ -41,6 +41,9 @@ function addSnowDetail(mesh, windAngle) {
           float dist = length(vAtmoView);
           float snow = smoothstep(0.03, 0.12, dot(gl_FragColor.rgb, vec3(0.3333)));
           float k = snow * (1.0 - smoothstep(200.0, 1100.0, dist));
+          // cracks and gullies on the bare rock of the peaks
+          float crag = dsNoise3(vSnowWorld * vec3(0.02, 0.006, 0.02)) * 0.6 + dsNoise3(vSnowWorld * vec3(0.07, 0.022, 0.07)) * 0.4;
+          gl_FragColor.rgb *= mix(0.5 + 1.0 * crag, 0.86 + 0.28 * crag, snow);
           if (k > 0.0) {
             vec2 p = vSnowWorld.xz;
             float h0 = snowRelief(p);
@@ -100,9 +103,10 @@ export default {
       const massif = fbm2(noise, x / 3600 + ox, z / 3600 + 5, 3) * 0.5 + 0.5;
       const r = ridged2(noise, x / 1900 + ox, z / 1900, 5);
       const peaks = Math.pow(massif, 1.4) * (0.55 + 0.45 * r) * (2300 * range + 900 * flank);
+      const tall = peaks > 1300 ? 1300 + (peaks - 1300) * 0.35 : peaks; // no lone needles
       const shoulder = 140 * Math.exp(-Math.pow(zf / 700, 2)) * (0.8 + 0.2 * Math.cos(x / 400));
       const rolling = fbm2(noise, x / 650 + ox, z / 650 - 3, 4) * 45;
-      return peaks + shoulder + rolling + 150 * range + 120 * flank;
+      return tall + shoulder + rolling + 150 * range + 120 * flank;
     };
 
     const snow = [0.82, 0.86, 0.93];
@@ -114,10 +118,14 @@ export default {
       segments: 420,
       center: [0, -2600],
       height,
-      albedo: (x, z, h, nx, ny) => {
+      erode: { passes: 70, talus: 1.75 },
+      albedo: (x, z, h, nx, ny, nz, shadow) => {
         const j = noise.noise(x / 70, z / 70) * 0.06 + noise.noise(x / 300, z / 300) * 0.05;
         const s = smoothstep(0.58, 0.7, ny + j + Math.min(h / 4000, 0.06));
-        return [rock[0] + (snow[0] - rock[0]) * s, rock[1] + (snow[1] - rock[1]) * s, rock[2] + (snow[2] - rock[2]) * s];
+        // the glow itself: the higher the snow, the redder the first light that reaches it
+        const g = smoothstep(450, 1250, h) * shadow * smoothstep(0, 0.35, nx * sunDir.x + ny * sunDir.y + nz * sunDir.z);
+        const k = [1 + 0.35 * g, 1 - 0.16 * g, 1 - 0.3 * g];
+        return [0, 1, 2].map((i) => (rock[i] + (snow[i] - rock[i]) * s) * k[i]);
       },
       sunDir,
       sun: light.sun,
@@ -132,13 +140,13 @@ export default {
 
     // Snow-laden firs: a full eight-tier tree near the camera, a four-tier cut further off where
     // the extra tiers would be smaller than a pixel. Both catch a rim of the low sun.
-    const pine = (layers, segments) =>
+    const pine = (layers, segments, frost = 1) =>
       pineGeometry({
         rng,
         leafDark: lin('#17301f'),
         leafLight: lin('#3b5f42'),
         trunk: lin('#2a2019'),
-        snow: lin('#e8eefa'),
+        snow: lin('#e8eefa', frost), // far woods read darker than the snow they stand on
         light: { ...light, sun: lin(P.sun, 2.0), sky: lin(P.sky, 0.75) },
         layers,
         segments,
@@ -150,36 +158,48 @@ export default {
       if (h > 420) return false;
       const [, ny] = terrain.normalAt(x, z);
       if (ny < 0.86) return false;
-      return noise.noise(x / 220 + ox, z / 220) > -0.1;
+      return noise.noise(x / 220 + ox, z / 220) > 0.08 && noise.noise(x / 60, z / 60 + ox) > -0.45; // woods, not a sprinkle
     };
     const shade = (x, z) => 0.5 + 0.5 * terrain.shadowAt(x, z);
     const rim = lin(P.sun, 1.4);
+    const closeBy = (x, z) => Math.hypot(Math.max(Math.abs(x) - 50, 0), z - camZ) < 300;
+    const fir = firGeometry({
+      rng,
+      leafDark: lin('#1a3626'),
+      leafLight: lin('#40684a'),
+      trunk: lin('#2a2019'),
+      snow: lin('#e8eefa'),
+      light: { ...light, sun: lin(P.sun, 2.0), sky: lin(P.sky, 0.75) },
+      slim: 1.0,
+    });
+    const firs = scatterTrees({ atmo, geometry: fir, count: 260, rng, area: [-350, 350, camZ - 300, camZ + 20], heightAt: terrain.heightAt, accept: (x, z) => closeBy(x, z) && noise.noise(x / 70 + ox, z / 70) > -0.05 && Math.hypot(x, z - camZ) > 60, minScale: 10, maxScale: 24, shade });
+    scene.add(addTreeRim(firs, rim));
     const near = scatterTrees({
       atmo,
-      geometry: pine(8, 7),
-      count: 1500,
+      geometry: pine(7, 7),
+      count: 1300,
       rng,
-      area: [-800, 800, -100, 1300],
+      area: [-800, 800, -100, 600],
       heightAt: terrain.heightAt,
-      accept: treeSpot,
-      minScale: 9,
-      maxScale: 20,
+      accept: (x, z) => !closeBy(x, z) && treeSpot(x, z),
+      minScale: 11,
+      maxScale: 22,
       shade,
     });
     scene.add(addTreeRim(near, rim));
     const far = scatterTrees({
       atmo,
-      geometry: pine(4, 5),
-      count: 3000,
+      geometry: pine(4, 5, 0.45),
+      count: 3600,
       rng,
       area: [-1600, 1600, -1400, 1300],
       heightAt: terrain.heightAt,
       accept: (x, z) => (Math.abs(x) > 800 || z < -100) && treeSpot(x, z),
-      minScale: 9,
-      maxScale: 20,
+      minScale: 12,
+      maxScale: 24,
       shade,
     });
-    scene.add(addTreeRim(far, rim, 0.7));
+    scene.add(addTreeRim(far, rim, 0.2));
 
     if (rng.next() < 0.55) {
       const flakes = createParticles({
