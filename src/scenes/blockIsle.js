@@ -522,7 +522,8 @@ export default {
       const d = rng.range(19, 30);
       const x = Math.round(Math.cos(a) * d);
       const z = Math.round(Math.sin(a) * d);
-      const y = Math.round(rng.range(-12, 8));
+      // keep them low, out of the line between the camera and the island
+      const y = Math.round(rng.range(-24, -10));
       const r = rng.range(2.6, 5.2);
       island(x, y, z, r, rng.range(1, 3), r * 2.2, 40 + i * 13);
       islets.push([x, y, z, r]);
