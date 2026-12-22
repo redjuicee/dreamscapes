@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { withAtmosphere } from './atmosphere.js';
+import { ATMO_GLSL, NOISE_GLSL, withAtmosphere } from './atmosphere.js';
 import { limb, paint } from './natureKit.js';
 import { clamp, mix3, smoothstep } from './util.js';
 
@@ -548,6 +548,154 @@ export function createFlutter({ rng, count, box, colors, size, velocity = [0, -0
     update(t, camera) {
       if (center) material.uniforms.uCenter.value.copy(center(camera));
       else material.uniforms.uCenter.value.copy(camera.position);
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Meadows and crops: tens of thousands of single stalks and flower heads, each one a small strip
+// that turns to face you, drawn in one call and leaning together as gusts of wind cross the field.
+
+const WIND_GLSL = /* glsl */ `
+  uniform vec4 uGust; // direction xz, strength, speed
+  vec2 windLean(vec3 root, float seed) {
+    float g = dsNoise(root.xz * 0.045 - uGust.xy * uTime * uGust.w * 0.045 * 6.0);
+    float s = sin(uTime * (1.6 + seed * 1.4) + seed * 40.0 + dot(root.xz, vec2(0.7, 0.5)));
+    return (uGust.xy * (0.15 + 1.3 * g * g) + vec2(-uGust.y, uGust.x) * s * 0.16) * uGust.z;
+  }
+`;
+
+const STALKS = {
+  // a grass blade: widest near the foot, tapering to a point
+  grass: /* glsl */ `
+    float half_ = 1.0 - vT * vT * 0.96;
+    float shape = half_ - ax;
+    vec3 c = mix(uFoot, vTint, smoothstep(0.0, 0.75, vT));
+    c *= 1.0 + 0.18 * (1.0 - smoothstep(0.0, 0.35, ax));`,
+  // lavender: a thin green stem carrying whorls of tiny flowers over its upper half
+  lavender: /* glsl */ `
+    float f = clamp((vT - 0.5) / 0.5, 0.0, 1.0);
+    float whorl = abs(sin((f * 5.5 + vSeed) * 3.1416));
+    float head = step(0.001, f) * sqrt(max(f * (1.0 - f) * 4.0, 0.0)) * mix(1.0, 0.75, f) * (0.62 + 0.38 * whorl);
+    float shape = max(head, 0.14 * (1.0 - step(0.5, f))) - ax;
+    float fleck = dsNoise(vec2(vX * 4.0 + vSeed * 50.0, vT * 34.0));
+    vec3 bloom = vTint * (0.55 + 0.6 * whorl) * (0.7 + 0.6 * fleck);
+    vec3 c = mix(uFoot * mix(0.45, 1.0, vT * 2.0), bloom, step(0.02, f));`,
+};
+
+export function createStalks({ atmo, spots, kind = 'grass', foot, sun, sky, segments = 2, gust = [1, 0, 0.12, 1], glow = 1, facing = 1 }) {
+  const n = spots.length;
+  const strip = new THREE.PlaneGeometry(2, 1, 1, segments);
+  strip.translate(0, 0.5, 0);
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.index = strip.index;
+  geometry.setAttribute('position', strip.attributes.position);
+  const root = new Float32Array(n * 4);
+  const form = new Float32Array(n * 4);
+  const tint = new Float32Array(n * 3);
+  const box = new THREE.Box3();
+  const v = new THREE.Vector3();
+  spots.forEach((o, i) => {
+    root.set([o.x, o.y, o.z, o.seed], i * 4);
+    form.set([o.lx || 0, o.lz || 0, o.h, o.w], i * 4);
+    tint.set(o.c, i * 3);
+    box.expandByPoint(v.set(o.x, o.y, o.z));
+  });
+  geometry.setAttribute('aRoot', new THREE.InstancedBufferAttribute(root, 4));
+  geometry.setAttribute('aForm', new THREE.InstancedBufferAttribute(form, 4));
+  geometry.setAttribute('aTint', new THREE.InstancedBufferAttribute(tint, 3));
+  geometry.instanceCount = n;
+  geometry.boundingSphere = box.expandByScalar(2).getBoundingSphere(new THREE.Sphere());
+  const uniforms = {
+    ...atmo.uniforms,
+    uGust: { value: new THREE.Vector4(...gust) },
+    uFoot: { value: new THREE.Color(...foot) },
+    uSunLight: { value: new THREE.Color(...sun) },
+    uSkyLight: { value: new THREE.Color(...sky) },
+    uGlow: { value: glow },
+    uPx: { value: 800 },
+  };
+  const material = new THREE.ShaderMaterial({
+    name: `Stalks-${kind}`,
+    uniforms,
+    vertexShader:
+      NOISE_GLSL +
+      /* glsl */ `
+      attribute vec4 aRoot;
+      attribute vec4 aForm;
+      attribute vec3 aTint;
+      uniform float uTime;
+      uniform float uPx;
+      ${WIND_GLSL}
+      varying float vT;
+      varying float vX;
+      varying float vSeed;
+      varying float vThin;
+      varying vec3 vTint;
+      varying vec3 vView;
+      varying vec3 vRay;
+      void main() {
+        vT = position.y;
+        vX = position.x;
+        vSeed = aRoot.w;
+        vTint = aTint;
+        vec3 r = aRoot.xyz;
+        vec2 lean = aForm.xy + windLean(r, aRoot.w);
+        float h = aForm.z;
+        vec3 p = r + vec3(lean.x * vT * vT, vT * (1.0 - 0.35 * dot(lean, lean) * vT), lean.y * vT * vT) * h;
+        vec3 axis = vec3(lean.x * 2.0 * vT, 1.0, lean.y * 2.0 * vT);
+        vec3 toCam = cameraPosition - p;
+        vec3 side = cross(axis, toCam);
+        side /= max(length(side), 1e-4);
+        // blades keep some of their own heading, so a tuft isn't a stack of cut-outs
+        float own = aRoot.w * 6.283;
+        side = mix(vec3(cos(own), 0.0, sin(own)), side, ${facing.toFixed(2)});
+        side /= max(length(side), 1e-3);
+        float dist = max(length(toCam), 0.1);
+        // never thinner than about a pixel: widen and fade instead of shimmering
+        float px = aForm.w * uPx / dist;
+        float widen = max(1.0, 0.75 / max(px, 1e-3));
+        vThin = max(1.0 / widen, 0.35);
+        p += side * position.x * aForm.w * min(widen, 6.0);
+        vec4 mv = viewMatrix * vec4(p, 1.0);
+        vView = mv.xyz;
+        vRay = -toCam / dist;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader:
+      NOISE_GLSL +
+      ATMO_GLSL +
+      /* glsl */ `
+      uniform vec3 uFoot;
+      uniform vec3 uSunLight;
+      uniform vec3 uSkyLight;
+      uniform float uGlow;
+      varying float vT;
+      varying float vX;
+      varying float vSeed;
+      varying float vThin;
+      varying vec3 vTint;
+      varying vec3 vView;
+      varying vec3 vRay;
+      void main() {
+        float ax = abs(vX);
+        ${STALKS[kind]}
+        float cover = clamp(shape / max(fwidth(vX) * 1.2, 1e-4) + 0.5, 0.0, 1.0) * vThin;
+        if (cover < 0.08) discard;
+        float deep = 0.22 + 0.78 * smoothstep(0.0, 0.8, vT); // the foot of the stand is in shade
+        float along = max(dot(vRay, uSunDir), 0.0);
+        vec3 light = uSkyLight * deep + uSunLight * (0.3 + uGlow * along * along * along) * deep * smoothstep(0.1, 0.9, vT);
+        vec3 col = max(c, 0.0) * light;
+        gl_FragColor = vec4(atmoFog(col, vView), cover);
+      }`,
+    side: THREE.DoubleSide,
+    alphaToCoverage: true,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  return {
+    object: mesh,
+    update(t, camera, drawingHeight) {
+      uniforms.uPx.value = drawingHeight / (2 * Math.tan((camera.fov * Math.PI) / 360));
     },
   };
 }
