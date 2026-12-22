@@ -97,7 +97,7 @@ function roofY(x) {
 
 // ------------------------------------------------------------------------------------- geometry
 
-function makeGeo() {
+export function makeGeo() {
   const pos = [], nor = [], col = [], inf = [], uv = [];
   const st = { kind: IRON, color: [1, 1, 1], occ: 1, sway: 0, phase: 0 };
   const V = new THREE.Vector3();
@@ -198,7 +198,9 @@ function makeGeo() {
         }
       }
     },
-    geometry() {
+    // eye: draw the triangles nearest it first (default: the nearest +z first); back(kind): how far to
+    // push that kind of surface back in the order
+    geometry({ eye = null, back = (k) => (k === GLASS ? 1e4 : k === TILE || k === SOIL ? 5e3 : 0) } = {}) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
@@ -212,7 +214,8 @@ function makeGeo() {
       const key = new Float32Array(n);
       for (let i = 0; i < n; i++) {
         const k = inf[i * 12];
-        key[i] = (pos[i * 9 + 2] + pos[i * 9 + 5] + pos[i * 9 + 8]) / 3 - (k === GLASS ? 1e4 : k === TILE || k === SOIL ? 5e3 : 0);
+        const cx = (pos[i * 9] + pos[i * 9 + 3] + pos[i * 9 + 6]) / 3, cy = (pos[i * 9 + 1] + pos[i * 9 + 4] + pos[i * 9 + 7]) / 3, cz = (pos[i * 9 + 2] + pos[i * 9 + 5] + pos[i * 9 + 8]) / 3;
+        key[i] = (eye ? -Math.hypot(cx - eye[0], cy - eye[1], cz - eye[2]) : cz) - back(k);
       }
       const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => key[b] - key[a]);
       const idx = new Uint32Array(n * 3);
