@@ -24,9 +24,9 @@ const PALETTES = [
   },
   {
     // golden harvest: ripe rice in amber steps, the odd paddy already cut and flooded
-    zenith: '#3a5694', horizon: '#ffb86c', ground: '#2c2a2c', sun: '#ffbc74', fogTint: '#f0c898', fill: '#a8a0b4',
+    zenith: '#3a5694', horizon: '#ffb86c', ground: '#2c2a2c', sun: '#ffbc74', fogTint: '#ecc8a8', fill: '#aab0d0',
     cloudLit: ['#ffcc94', 1.35], cloudShade: '#76648a', water: 0.16,
-    riceA: '#e2b448', riceB: '#b07c26', bank: '#6a6a32', bund: '#8e8a44', mud: '#4a3826', forest: '#1e3020', forestB: '#3a4a26',
+    riceA: '#f0c04a', riceB: '#c48c2a', bank: '#62703a', bund: '#8e8a44', mud: '#4a3826', forest: '#1e3020', forestB: '#3a4a26',
     exposure: 0.86, grade: { contrast: 1.12, saturation: 1.1, lift: '#120a10', gain: '#fff2e2' },
   },
 ];
@@ -374,7 +374,7 @@ export default {
     const P = rng.pick(PALETTES);
     const look = rng.range(-8, 8);
     // The sun has just cleared the far ridges, a little to one side, so the mirrors catch its glow.
-    const sunDir = sunDirection(look + rng.sign() * rng.range(5, 11), rng.range(8, 10.5));
+    const sunDir = sunDirection(look + rng.sign() * rng.range(13, 19), rng.range(9.5, 12));
     const ox = rng.range(0, 1000);
     const step = rng.range(4.6, 5.6); // metres of hill height per terrace
     const fwd = heading(look);
@@ -392,7 +392,7 @@ export default {
       sunColor: [P.sun, 1],
       glow: [0.6, 10, 36, 0.8],
       horizonGlow: 0.7,
-      fog: { density: 0.00036, falloff: 0.0045, base: 0, tint: [P.fogTint, 0.3], noise: [0.3, 0.003, 2, 0.8] },
+      fog: { density: 0.00024, falloff: 0.0045, base: 0, tint: [P.fogTint, 0.3], noise: [0.3, 0.003, 2, 0.8] },
       clouds: { cover: rng.range(0.34, 0.48), scale: 1.0, lit: P.cloudLit, shade: P.cloudShade, opacity: 0.8, height: 0.25, wind: [0.003, 0.001] },
       stars: 0,
       milkyWay: 0,
@@ -410,7 +410,9 @@ export default {
       const spur = fbm2(noise, u / 240 + ox, w / 300 - ox, 3); // spurs and gullies bend the contours
       const camPeak = 150 * (0.85 + 0.15 * fbm2(noise, u / 500 + ox, 7.7, 2));
       const cam = camPeak * Math.exp(-Math.pow((w + 130 - (camCrest(u) - crest0) + spur * 30) / 250, 2));
-      const midWander = fbm2(noise, u / 800 + ox, 3.3, 2) * 90 + spur * 40;
+      // shoulders and gullies run down the far hill towards us, so its terraces sweep in and out
+      const fold = noise.noise(u / 210 + ox, 5.9 + w / 1400) + 0.35 * noise.noise(u / 95 - ox, 2.2 + w / 700);
+      const midWander = fbm2(noise, u / 800 + ox, 3.3, 2) * 90 + spur * 40 + fold * 92;
       const midPeak = midH * (0.75 + 0.25 * fbm2(noise, u / 380 + ox, 9.1, 3));
       const mid = midPeak * Math.exp(-Math.pow((w - midW - midWander) / 190, 2));
       const ridge = (w0, h, width, k) => {
@@ -429,9 +431,9 @@ export default {
     };
     // How terraced the ground is: the hillsides between the valley floor and just below the crests,
     // with patches of forest left standing, and never on cliffs or on the far ridges.
-    const terraced = (x, z, gradLen) => {
+    const terraced = (x, z, gradLen, known) => {
       const [u, w] = toLocal(x, z);
-      const p = parts(u, w);
+      const p = known ?? parts(u, w);
       const a = p.cam / (p.cam + p.mid + 1e-3);
       const top = a * p.camPeak + (1 - a) * p.midPeak;
       const local = p.cam + p.mid;
@@ -445,7 +447,7 @@ export default {
       return t;
     };
     const sunLight = lin(P.sun, 3.2);
-    const light = { sunDir, sun: sunLight, sky: lin(P.fill, 0.55), ground: lin(P.ground, 0.4) };
+    const light = { sunDir, sun: sunLight, sky: lin(P.fill, 1.0), ground: lin(P.ground, 0.6) };
     // Three nested meshes, finer towards the camera: the painted steps bend wherever the mesh's
     // triangles do, so the terraced slopes need small triangles. Each coarser mesh sinks out of
     // the way inside the next finer one.
@@ -463,7 +465,14 @@ export default {
       const x0 = center[0] - size / 2;
       const z0 = center[1] - size / 2;
       const Hs = new Float32Array(n * n);
-      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) Hs[j * n + i] = H(x0 + i * cell, z0 + j * cell);
+      const land = new Array(n * n); // kept, so the terrace mask needn't work it all out again
+      for (let j = 0; j < n; j++) {
+        for (let i = 0; i < n; i++) {
+          const p = parts(...toLocal(x0 + i * cell, z0 + j * cell));
+          land[j * n + i] = p;
+          Hs[j * n + i] = p.h;
+        }
+      }
       const G = new Float32Array(n * n);
       const terr = new Float32Array(n * n * 4);
       for (let j = 0; j < n; j++) {
@@ -474,7 +483,7 @@ export default {
           const gl = Math.hypot(gx, gz);
           const x = x0 + i * cell;
           const z = z0 + j * cell;
-          const t = terraced(x, z, gl);
+          const t = terraced(x, z, gl, land[idx]);
           terr.set([Hs[idx], t, gx, gz], idx * 4);
           G[idx] = shape(x, z, Hs[idx], t, gl);
         }
@@ -500,7 +509,7 @@ export default {
       return built;
     };
 
-    const far = layer(7400, 240, toWorld(0, 2500), (x, z, h) => h - smoothstep(0, 30, inside(MID, x, z)) * 16);
+    const far = layer(7400, 210, toWorld(0, 2500), (x, z, h) => h - smoothstep(0, 30, inside(MID, x, z)) * 16);
     const mid = layer(MID.size, 220, MID.center, (x, z, h) => h - smoothstep(0, 30, inside(NEAR, x, z)) * 12);
     // Around you the steps are real: the ground is cut into level paddies with steep banks between them,
     // exactly where the shader paints them.
@@ -514,7 +523,7 @@ export default {
       const m = smoothstep(0.3, 0.7, t) * smoothstep(0, 14, inside(NEAR, x, z));
       return h + (cut - h) * m;
     };
-    const near = layer(NEAR.size, 370, NEAR.center, stepped);
+    const near = layer(NEAR.size, 330, NEAR.center, stepped);
     const finest = (x, z) => (inside(NEAR, x, z) > 2 ? near : inside(MID, x, z) > 2 ? mid : far);
     const shadowAt = (x, z) => Math.min(finest(x, z).shadowAt(x, z), far.shadowAt(x, z));
     const groundAt = (x, z) => finest(x, z).heightAt(x, z);
@@ -564,7 +573,7 @@ export default {
       geometry: tree,
       material: leaves('terrace-tree'),
       spin: false,
-      count: 600,
+      count: 460,
       rng,
       area: [-1000, 1000, -1400, 150],
       heightAt: groundAt,
@@ -583,7 +592,7 @@ export default {
     const ridgeTrees = scatterInstances({
       geometry: clump,
       material: plain('terrace-clump'),
-      count: 1400,
+      count: 1100,
       rng,
       area: [-2800, 2800, -4300, -1100],
       heightAt: far.heightAt,
@@ -639,7 +648,7 @@ export default {
       const blades = [];
       const ga = lin(P.bund, 1.1);
       const gb = lin(P.riceA, 0.9);
-      for (let tries = 0; tries < 160000 && blades.length < 28000; tries++) {
+      for (let tries = 0; tries < 160000 && blades.length < 22000; tries++) {
         const w = 10 + 150 * dice.next() ** 1.5;
         const u = dice.range(-1, 1) * (w * 0.95 + 14);
         const [x, z] = toWorld(u, w);
@@ -669,7 +678,7 @@ export default {
         size: 3000,
         levels: [18, 30, 44],
         thickness: 16,
-        opacity: 0.72,
+        opacity: 0.55,
       }),
     );
 

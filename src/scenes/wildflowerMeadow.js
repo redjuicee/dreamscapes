@@ -26,7 +26,7 @@ const PALETTES = [
   },
   {
     // late golden light, a meadow full of poppies
-    zenith: '#3a66b4', horizon: '#ffdca6', ground: '#3a3826', sun: '#ffd08a', fogTint: '#eccfae', fill: '#a4acc8',
+    zenith: '#3a66b4', horizon: '#ffdca6', ground: '#3a3826', sun: '#ffd08a', fogTint: '#dcc8c4', fill: '#a4acc8',
     cloudLit: ['#ffe6c0', 1.45], cloudShade: '#8e8cae', sunEl: [15, 20], sunOff: [62, 84],
     grass: ['#7aa83a', '#bcc650'], foot: '#34421c', meadow: ['#6c943a', '#a0a84a'],
     flowers: [[DAISY, '#fff6e4', 0.2], [POPPY, '#ff4a1c', 0.5], [CORN, '#7a7cf0', 0.1], [BUTTER, '#ffc21a', 0.2]],
@@ -193,7 +193,20 @@ export default {
       withSurface(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, {
         key,
         uniforms: { uBlooms: { value: flowerCols }, uLit: { value: new THREE.Color(...light.sun.map((s, i) => s * Math.max(sunDir.y, 0.2) + light.sky[i])) } },
-        pars: 'uniform vec3 uBlooms[4];\nuniform vec3 uLit;',
+        pars: /* glsl */ `uniform vec3 uBlooms[4];
+        uniform vec3 uLit;
+        // sharp little crests and gullies, for relief finer than the terrain mesh
+        float crag(vec3 p) {
+          float v = 0.0;
+          float a = 0.5;
+          for (int i = 0; i < 4; i++) {
+            float n = 1.0 - abs(dsNoise3(p) * 2.0 - 1.0);
+            v += a * n * n;
+            p = vec3(p.z * 1.6 + p.x * 1.2, p.y * 2.1, p.z * 1.2 - p.x * 1.6) + 3.7;
+            a *= 0.52;
+          }
+          return v;
+        }`,
         code: /* glsl */ `
         {
           float d = length(vWPos - cameraPosition);
@@ -215,13 +228,22 @@ export default {
               diffuseColor.rgb = mix(diffuseColor.rgb, b * uLit * 0.8, on * keep * 0.85);
             }
           } else {
-            float g = dsFbm(vWPos.xz * 0.011 + vWPos.y * 0.006);
-            float g2 = dsFbm(vec2(vWPos.x + vWPos.z, vWPos.y * 2.2) * 0.022);
-            diffuseColor.rgb *= 0.72 + 0.56 * mix(g, g2, 0.5);
-            // ribs of bare rock break through the snow, and gullies hold it lower down
-            float rib = dsFbm(vec2(vWPos.x * 0.9 + vWPos.z * 0.7, vWPos.y * 0.55) * 0.02 + g * 1.5);
-            float white = smoothstep(0.75, 0.95, diffuseColor.r / max(diffuseColor.b, 1e-3)) * smoothstep(330.0, 480.0, vWPos.y);
-            diffuseColor.rgb *= mix(vec3(1.0), vec3(0.42, 0.42, 0.46), white * smoothstep(0.5, 0.62, rib));
+            float high = smoothstep(230.0, 400.0, vWPos.y);
+            if (high <= 0.0) {
+              diffuseColor.rgb *= 0.72 + 0.56 * dsFbm(vWPos.xz * 0.011 + vWPos.y * 0.006);
+            } else {
+              // relief too fine for the mesh: crests catch the sun, gullies fall into shade
+              vec3 q = vWPos * vec3(0.0062, 0.0085, 0.0062);
+              float c0 = crag(q);
+              float relief = clamp(1.0 + (c0 - crag(q + uSunDir * 0.11)) * 3.6, 0.35, 1.75);
+              // bare rock breaks through the snow in slanting beds, most of all in the gullies
+              float bed = dsNoise(vec2(dot(vWPos.xz, vec2(0.004, 0.003)), vWPos.y * 0.03 + dot(vWPos.xz, vec2(0.012, -0.009))));
+              float bare = smoothstep(0.62, 0.86, bed * 0.75 + (1.0 - c0) * 0.6);
+              float lum = dot(diffuseColor.rgb, vec3(0.3, 0.5, 0.2));
+              float white = smoothstep(0.35, 0.8, lum) * smoothstep(330.0, 460.0, vWPos.y);
+              vec3 peak = diffuseColor.rgb * relief * mix(vec3(1.0), vec3(0.34, 0.34, 0.4), white * bare) * (0.72 + 0.5 * c0);
+              diffuseColor.rgb = mix(diffuseColor.rgb, peak, high);
+            }
           }
         }`,
       });

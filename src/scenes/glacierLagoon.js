@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, ATMO_GLSL, withAtmosphere } from '../atmosphere.js';
+import { withSurface } from '../flora.js';
 import { buildTerrain } from '../terrain.js';
 import { createParticles } from '../particles.js';
 import { clamp, fbm2, heading, lin, mix3, ridged2, smoothstep, sunDirection } from '../util.js';
@@ -16,7 +17,7 @@ const PALETTES = [
     sun: ['#ffe2b4', 3.0], sky: ['#9fb8d8', 0.7], bounce: ['#28323e', 0.35],
     sunEl: [7, 12], sunAz: [40, 70], glow: [0.6, 10, 40, 0.7], horizonGlow: 0.35,
     clouds: { cover: [0.42, 0.56], lit: ['#ffeccc', 1.25], shade: '#93a2bf', opacity: 0.7 },
-    ice: '#cfe2ee', iceDeep: '#4a98c6', iceGlow: ['#38c8e6', 0.28], band: '#5fd6e4',
+    ice: '#cfe2ee', iceDeep: '#4a98c6', iceGlow: ['#38c8e6', 0.22], band: '#5fd6e4',
     snow: '#eef3f8', rock: '#16171a', water: '#03141a',
     exposure: 0.9,
     grade: { contrast: 1.14, saturation: 1.14, lift: '#050e20', gain: '#fffaf0' },
@@ -34,11 +35,11 @@ const PALETTES = [
   },
   {
     // midnight sun: golden-white and low, almost ahead, so the bergs glow from behind
-    zenith: '#2c5696', horizon: '#f2e6c4', ground: '#14161e', haze: '#d8d8d0',
+    zenith: '#2c5696', horizon: '#ffdca4', ground: '#14161e', haze: '#ecd8bc',
     sun: ['#ffe0a0', 3.4], sky: ['#8ea8d0', 0.6], bounce: ['#2a2c34', 0.3],
     sunEl: [3, 6], sunAz: [16, 34], glow: [0.7, 9, 60, 0.75], horizonGlow: 0.55,
     clouds: { cover: [0.1, 0.25], lit: ['#fff0cc', 1.25], shade: '#7c88a6', opacity: 0.8 },
-    ice: '#d6e4ee', iceDeep: '#5a96c4', iceGlow: ['#44c4ff', 0.22], band: '#62d0ea',
+    ice: '#d6e4ee', iceDeep: '#5a96c4', iceGlow: ['#44c4ff', 0.14], band: '#62d0ea',
     snow: '#f2f2f0', rock: '#141418', water: '#021018',
     exposure: 0.84,
     grade: { contrast: 1.1, saturation: 1.06, lift: '#081028', gain: '#fff8ea' },
@@ -160,7 +161,7 @@ function bergGeometry({ rng, noise, x, z, w, d, h, detail, kind, light, P }) {
       // lower down the ice is older and clearer, so bluer
       const low = clamp(1 - y / Math.max(top, 0.5), 0, 1);
       alb = mix3(alb, deep, low * low * 0.35 * (1 - topness));
-      let blue = (1 - topness) * (0.55 + 0.45 * low) * (blueBerg ? 1.15 : 0.6);
+      let blue = (1 - topness) * (0.4 + 0.6 * low) * (blueBerg ? 0.8 : 0.45);
       if (blueBerg) alb = mix3(alb, deep, 0.3 * (1 - topness * 0.7));
       if (fh < 0.1 && topness < 0.6) {
         alb = mix3(alb, deep, 0.55);
@@ -240,6 +241,9 @@ const BERG_SKIN = /* glsl */ `
     float ly = dot(vBergP, tilt) * 1.25 + (dsNoise3(vBergP * 0.3) - 0.5) * 1.2;
     float layer = dsNoise(vec2(ly * 1.7, vBerg.y)) * 0.65 + dsNoise(vec2(ly * 5.0, vBerg.y + 3.0)) * 0.35 * k1;
     col *= mix(vec3(1.0), mix(vec3(0.66, 0.86, 1.0), vec3(1.06), smoothstep(0.32, 0.62, layer)), steep * k0 * 0.6);
+    // bubbly white ice between the dense blue
+    float milky = steep * k0 * smoothstep(0.42, 0.72, layer * 0.5 + dsNoise3(vBergP * vec3(0.16, 0.3, 0.16) + vBerg.y * 3.0) * 0.55);
+    col = mix(col, vec3(0.84, 0.97, 1.08) * lum * 1.4, milky * 0.7);
     // fracture lines
     float cr = abs(dsNoise3(vBergP * vec3(0.42, 0.3, 0.42) + vBerg.y * 2.0) - 0.5);
     float crack = 1.0 - smoothstep(0.0, 0.012 + fw * 0.12, cr);
@@ -300,7 +304,7 @@ function terminusGeometry({ noise, ox, x0, x1, zFace, faceTop, taper, light, P }
       const f = rowsF[r];
       let y = f < 0 ? -4 : f === 0 ? 0.15 : f === 0.05 ? 2.2 : 2.2 + (top - 2.2) * f;
       if (r > 2 && r < rows - 1) y += noise.noise(x / 9 + ox, r * 3.1) * 2.5 * taper(x);
-      let z = zf + pillar * 5 * (0.4 + 0.6 * Math.max(f, 0)) - Math.max(f, 0) * 3;
+      let z = zf + pillar * 9 * (0.4 + 0.6 * Math.max(f, 0)) - Math.max(f, 0) * 3;
       if (r <= 1) z -= 3.2; // the notch the water has cut
       const xj = x + noise.noise(x / 7, r * 5.7 + ox) * 0.9;
       positions.set([xj, -4 + (y + 4) * taper(x), z], (i * rows + r) * 3);
@@ -350,6 +354,29 @@ function terminusGeometry({ noise, ox, x0, x1, zFace, faceTop, taper, light, P }
   return g;
 }
 
+// Per-pixel life for the calving front: pillars split by dark clefts, tilted layers, white scars
+// where a slab has just gone, and a ragged cap of snow along the top.
+const FRONT_SKIN = /* glsl */ `
+  {
+    vec3 p = vWPos;
+    float fw = length(fwidth(p));
+    float k0 = 1.0 - smoothstep(4.0, 16.0, fw);
+    float k1 = 1.0 - smoothstep(0.8, 4.0, fw);
+    float bend = dsNoise(vec2(p.x * 0.05, p.y * 0.02)) * 1.6;
+    float pillars = dsNoise(vec2(p.x * 0.11 + bend, p.y * 0.012));
+    float ribs = dsNoise(vec2(p.x * 0.42 + bend * 2.0, p.y * 0.05));
+    float cleft = 1.0 - smoothstep(0.0, 0.16, abs(pillars - 0.5)) ;
+    float layer = dsNoise(vec2(p.y * 0.34 + p.x * 0.03 + bend, 3.0)) * 0.6 + dsNoise(vec2(p.y * 1.1 + p.x * 0.05, 9.0)) * 0.4 * k1;
+    float lum = dot(diffuseColor.rgb, vec3(0.3, 0.55, 0.15));
+    vec3 white = vec3(0.8, 0.97, 1.14) * lum * 1.5;
+    vec3 ice = mix(diffuseColor.rgb, white, 0.25 + 0.55 * smoothstep(0.35, 0.75, pillars * 0.6 + ribs * 0.4));
+    ice *= 0.72 + 0.5 * mix(0.5, ribs, k1) + 0.22 * (layer - 0.5);
+    ice *= mix(vec3(1.0), vec3(0.34, 0.56, 0.82), cleft * (0.5 + 0.5 * ribs));
+    // broken edges catch the light
+    ice += white * 0.5 * smoothstep(0.66, 0.8, ribs) * k1;
+    diffuseColor.rgb = mix(diffuseColor.rgb, ice, k0 * smoothstep(1.5, 6.0, p.y));
+  }`;
+
 // Per-pixel life for the glacier surface: transverse crevasses in fields, shaded blue, which fade
 // out before they get small enough to shimmer. The baked colour holds the large-scale light.
 function addIceDetail(mesh, flow) {
@@ -376,6 +403,25 @@ function addIceDetail(mesh, flow) {
           float ledge = dsNoise(vec2(vIceWorld.y * 0.035 + dsNoise(wp * 0.006) * 4.0, dot(wp, vec2(0.006, 0.004)))) * 0.55 + dsNoise(vec2(vIceWorld.y * 0.1 + dsNoise(wp * 0.017) * 3.0, dot(wp, vec2(0.021, -0.017)))) * 0.45;
           float rough = dsNoise(wp * 0.03) * 0.5 * kA + dsNoise(wp * 0.09) * 0.32 * kB + dsNoise(wp * 0.25) * 0.18 * kB;
           float kM = (1.0 - vIce) * kA;
+          // folds in the snow and the rock, finer than the mesh, lit from the sun's side
+          if (kM > 0.0) {
+            vec3 q = vIceWorld * vec3(0.0052, 0.0068, 0.0052);
+            float f0 = 0.0;
+            float f1 = 0.0;
+            float amp = 0.5;
+            vec3 toS = uSunDir * 0.13;
+            for (int i = 0; i < 3; i++) {
+              float a = 1.0 - abs(dsNoise3(q) * 2.0 - 1.0);
+              float b = 1.0 - abs(dsNoise3(q + toS) * 2.0 - 1.0);
+              f0 += amp * a * a;
+              f1 += amp * b * b;
+              q = vec3(q.z * 1.6 + q.x * 1.2, q.y * 2.1, q.z * 1.2 - q.x * 1.6) + 3.7;
+              toS = vec3(toS.z * 1.6 + toS.x * 1.2, toS.y * 2.1, toS.z * 1.2 - toS.x * 1.6);
+              amp *= 0.52;
+            }
+            float relief = clamp(1.0 + (f0 - f1) * 2.6, 0.45, 1.6);
+            gl_FragColor.rgb *= mix(vec3(1.0), relief * mix(vec3(0.82, 0.9, 1.04), vec3(1.05, 1.03, 1.0), smoothstep(0.2, 0.6, f0)), kM * smoothstep(20.0, 160.0, vIceWorld.y));
+          }
           gl_FragColor.rgb *= mix(1.0, mix(0.92 + 0.18 * rough, 0.55 + 0.9 * ledge * (0.6 + 0.8 * rough), dark), kM);
           // snow caught on the ledges
           gl_FragColor.rgb += vec3(0.3, 0.33, 0.38) * dark * smoothstep(0.55, 0.75, ledge * 0.6 + rough * 0.7) * smoothstep(60.0, 260.0, vIceWorld.y) * kM * 0.35;
@@ -638,7 +684,7 @@ export default {
     // The calving front, reaching a little into the rock at both ends.
     const front = new THREE.Mesh(
       terminusGeometry({ noise, ox, x0: gx - halfW * 0.95, x1: gx + halfW * 0.95, zFace, faceTop, taper: (x) => smoothstep(0.93, 0.76, Math.abs(x - gx) / halfW), light, P }),
-      withAtmosphere(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo),
+      withSurface(new THREE.MeshBasicMaterial({ vertexColors: true }), atmo, { key: 'glacier-front', code: FRONT_SKIN }),
     );
     scene.add(front);
 
