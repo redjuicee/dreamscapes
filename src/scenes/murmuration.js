@@ -171,7 +171,7 @@ const FLOCK_GLSL = /* glsl */ `
     return p;
   }`;
 
-function createFlock(atmo, P, rng, camera, { count, span, near = false, folds = 1 }) {
+function createFlock(atmo, P, rng, camera, { count, span, near = false, folds = 1, roof }) {
   // nose along +z, wings along x; aWing = how far out along the wing (it flaps by that much)
   const verts = [
     [0, 0, 0.5], [-0.1, 0.02, 0.22], [0.1, 0.02, 0.22], [0, 0, -0.52], // bill, shoulders, tail
@@ -229,6 +229,7 @@ function createFlock(atmo, P, rng, camera, { count, span, near = false, folds = 
     uPinch: { value: new THREE.Vector4() },
     uTilt: { value: new THREE.Vector2(1, 0) },
     uFloor: { value: 9 },
+    uRoof: { value: roof },
     uInk: { value: new THREE.Color(P.ink) },
     uSize: { value: 0.48 },
     uPx: { value: 600 },
@@ -243,6 +244,7 @@ function createFlock(atmo, P, rng, camera, { count, span, near = false, folds = 
       uniform float uSize;
       uniform float uPx;
       uniform float uFloor;
+      uniform float uRoof;
       varying float vCover;
       varying vec3 vViewPos;
       void main() {
@@ -263,6 +265,10 @@ function createFlock(atmo, P, rng, camera, { count, span, near = false, folds = 
         // birds skimming the marsh level out above the reeds instead of diving through them
         float low = world.y - uFloor;
         world.y = uFloor + 0.5 * (low + sqrt(low * low + 60.0));
+        // and the top of the cloud flattens and spreads before it leaves the picture
+        float roof = 1.75 + uRoof * length(world.xz - vec2(0.0, 1.5));
+        float room = roof - world.y;
+        world.y = roof - 0.5 * (room + sqrt(room * room + 90.0));
         vec3 toCam = cameraPosition - world;
         float dist = max(length(toCam), 1.0);
         toCam /= dist;
@@ -909,21 +915,22 @@ export default {
     // ---- the flock
     const ph = [0, 1, 2, 3, 4, 5].map(() => rng.range(0, 6.28));
     const span = new THREE.Vector3(lerp(54, 31, narrow), lerp(19, 21, narrow), lerp(37, 40, narrow));
-    const flock = createFlock(atmo, P, rng, camera, { count: LITE ? 32000 : 58000, span });
+    const roof = lerp(0.545, 0.6, narrow); // how steeply you can look up before the frame ends
+    const flock = createFlock(atmo, P, rng, camera, { count: LITE ? 32000 : 58000, span, roof });
     scene.add(flock.mesh);
     // a late party, close enough to see each bird beat its wings, hurrying across to join the others
-    const party = createFlock(atmo, P, rng, camera, { count: 240, span: new THREE.Vector3(15, 2.6, 9), near: true, folds: 0.16 });
+    const party = createFlock(atmo, P, rng, camera, { count: 240, span: new THREE.Vector3(15, 2.6, 9), near: true, folds: 0.16, roof });
     party.uniforms.uFloor.value = 4;
     scene.add(party.mesh);
     const partyAt = (t, out) => {
       const u = ((((t + 14 + ph[1] * 3) % 96) + 96) % 96) / 34; // across in half a minute, then a long gap
       return out.set(flip * (78 - 150 * u) * lerp(1, 0.6, narrow), 15 + 20 * u + Math.sin(u * 5) * 2, -58 - 60 * u * u);
     };
-        const wide = lerp(1, 0.3, narrow);
+    const wide = lerp(1, 0.3, narrow);
     const centreAt = (t, out) =>
       out.set(
         (Math.sin(t * 0.043 + ph[0]) * 26 + Math.sin(t * 0.101 + ph[1]) * 9) * wide - flip * 10 * wide,
-        lerp(53, 66, narrow) + Math.sin(t * 0.057 + ph[2]) * 8 + Math.sin(t * 0.13 + ph[3]) * 3,
+        lerp(51, 66, narrow) + Math.sin(t * 0.057 + ph[2]) * 7 + Math.sin(t * 0.13 + ph[3]) * 3,
         -182 + Math.sin(t * 0.037 + ph[4]) * 24,
       );
     const c0 = new THREE.Vector3();
