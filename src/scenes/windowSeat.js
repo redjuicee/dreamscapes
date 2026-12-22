@@ -394,10 +394,12 @@ function createCountry({ atmo, rng, noise, P, uniforms }) {
     const parts = [
       groundGrid(steps(0, L, 40), steps(NEAR.from, NEAR.to, 18, 1.5), h, (x, z) => {
         const ballast = smoothstep(-4.6, -3.4, z);
-        const k = 0.5 + 0.5 * noise.noise(x * 0.07 + v * 9, z * 0.12);
+        // colours agree at the ends too, so that no seam shows between chunks
+        const e = smoothstep(0, 20, x) * smoothstep(0, 20, L - x);
+        const k = 0.5 + 0.5 * e * noise.noise(x * 0.07 + v * 9, z * 0.12);
         const g = mix3(C.verge, C.fields[0], clamp(k * 0.6 + smoothstep(-16, -30, z) * 0.4, 0, 1));
         // bracken and bramble darken the sides of a cutting
-        const rough = cut ? 0.55 * smoothstep(-5, -8, z) * smoothstep(-0.25, 0.35, noise.noise(x * 0.16, z * 0.3 + 50)) : 0;
+        const rough = cut ? 0.55 * e * smoothstep(-5, -8, z) * smoothstep(-0.25, 0.35, noise.noise(x * 0.16, z * 0.3 + 50)) : 0;
         return [...mix3(mix3(g, C.leafDark, rough), C.ballast, ballast), 0, 0];
       }),
     ];
@@ -411,7 +413,7 @@ function createCountry({ atmo, rng, noise, P, uniforms }) {
         const tall = 0.42 + 0.2 * Math.abs(noise.noise(x0 * 0.05, z));
         const zz = z + 0.6 * noise.noise(x0 * 0.1, z * 3);
         const at = (x, up) => [x, h(x, z) - 0.05 + up * tall, zz];
-        parts.push(strip([at(x0, 0), at(x1, 0), at(x1, 1), at(x0, 1)], mix3(C.verge, C.straw, 0.3 + 0.4 * hash(i + v * 50 + z))));
+        parts.push(strip([at(x0, 0), at(x1, 0), at(x1, 1), at(x0, 1)], mix3(C.verge, C.straw, (cut ? 0.05 : 0.2) + 0.3 * hash(i + v * 50 + z))));
       }
     }
     // the telegraph line keeps its step from chunk to chunk
@@ -449,9 +451,9 @@ function createCountry({ atmo, rng, noise, P, uniforms }) {
     if (kind === 'wood' || cut) {
       const n = cut ? 22 : 26;
       for (let i = 0; i < n; i++) put(lerp(8, L - 8, (i + rng.range(0, 0.8)) / n), cut ? rng.range(-26, -15) : rng.range(-34, -13), rng.range(8, 13));
-      for (let i = 0; i < (cut ? 190 : 70); i++) {
+      for (let i = 0; i < (cut ? 300 : 70); i++) {
         const x = rng.range(5, L - 5);
-        const z = cut ? rng.range(-19, -7.6) : rng.range(-24, -11);
+        const z = cut ? rng.range(-16, -7.6) : rng.range(-24, -11);
         const k = cut ? 0.72 : 1;
         bushes.push([x, h(x, z) - 0.2, z, k * rng.range(1.2, 2.8), rng.range(1.2, 2.4)]);
       }
@@ -504,7 +506,7 @@ function createCountry({ atmo, rng, noise, P, uniforms }) {
         const edge = Math.min(smoothstep(0, 24, x), smoothstep(0, 24, L - x), smoothstep(-44, -56, z));
         f = mix3(C.fields[0], f, edge);
         if (river) f = mix3(C.shore, f, smoothstep(15, 27, Math.abs(z - riverZ(x))));
-        return [...f, 0, q > 0.45 ? 1 : 0];
+        return [...f, 0, q > 0.45 ? edge : 0];
       }),
     ];
     const b = builder();
@@ -1341,7 +1343,7 @@ function createRoom(uniforms, P, narrow, W, bottom, top) {
           float fine = 1.0 - smoothstep(0.0006, 0.002, px);
           c *= 0.62 + 0.4 * ring * dsNoise(g * vec2(2.5, 16.0) + 4.0) + 0.36 * dsNoise(g * vec2(7.0, 150.0)) + 0.2 * (pores - 0.5) * fine;
           c = mix(c, c * vec3(0.6, 0.45, 0.35), 0.5 * smoothstep(0.45, 0.9, dsNoise(g * vec2(1.1, 5.0) + 20.0)));
-          N = unit(N + vec3(0.0, 0.0, 0.0) + (vInfo.y > 0.5 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)) * (dsNoise(g * vec2(3.0, 60.0)) - 0.5) * 0.05);
+          N = unit(N + (vInfo.y > 0.5 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)) * (dsNoise(g * vec2(3.0, 60.0)) - 0.5) * 0.05);
           gloss = 0.32;
         } else if (kind < 2.5) {
           vec3 R = reflect(-V, unit(N + (dsHash33(floor(vP * 900.0)) - 0.5) * 0.03));
