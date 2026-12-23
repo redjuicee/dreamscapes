@@ -85,6 +85,26 @@ Pick a scenery and watch it come alive. Every scene is drawn live in your browse
 | | **Star Dome** | A great brass telescope in an old observatory, its dome open to the Milky Way |
 | | **Kaleidoscope** | Coloured glass, beads and petals tumbling between mirrors, never the same twice |
 | | **Blue Sunset** | A small rover on red dunes, watching a far-off sun go down blue |
+| | **Honeycomb** | Deep inside a hive, between glowing walls of amber comb, with bees at work and honey running |
+| | **Dandelion** | A dandelion clock up close in low light, letting its silky seeds go on the wind |
+| | **Soap Bubbles** | Great trembling bubbles drifting over a garden table, with swirling colours and the whole garden mirrored in each |
+| | **Moss Garden** | After the rain at ground level, where moss is a forest and a snail glides past the mushrooms |
+| | **Geode** | Inside a hollow stone lined with amethyst, with daylight falling through a ring of agate |
+| | **Inside the Cello** | A cello as big as a concert hall, with sunlight pouring through its two f-holes |
+| | **Marble Run** | Glass marbles rolling through a wooden machine of wheels, spirals, bells and funnels |
+| | **Fireside** | A log cabin on a snowy night, with a crackling fire and a dog asleep on the rug |
+| | **Mosaic Sea** | An old mosaic of glass and gold that has come alive, with a ship, dolphins and rolling waves |
+| | **Sugar Valley** | Layer-cake cliffs, cream mountains and a biscuit bridge over a trembling jelly lake |
+| | **Tulip Mills** | Stripes of tulips running to the horizon beside a canal and a row of turning windmills |
+| | **Jacaranda Avenue** | A small yellow tram coming down a street roofed and carpeted with violet blossom |
+| | **Raked Garden** | A quiet garden of raked gravel, mossy rocks and maples, seen from a polished veranda |
+| | **Basalt Coast** | Atlantic swell breaking over steps of six-sided black stone, with puffins on the ledges |
+| | **Penguin Shore** | A crowd of penguins and their fluffy chicks on the ice, in low polar sun |
+| | **Turtle Isle** | An immense sea turtle swimming with a whole island on its back, forest, village and all |
+| | **Treehouse Village** | Lamplit houses and rope bridges high in giant trees, above a slow sea of mist |
+| | **Airship Harbour** | Striped airships mooring at a mountain-top pier above the clouds |
+| | **Star Animals** | A stag, a fox, a whale and a heron drawn in stars, wandering the sky above a small camp fire |
+| | **Moon Garden** | Gardens glowing under glass domes on the moon, with a blue planet hanging in the black sky |
 
 Each scene has endless variations. Press **R** (or *New variation*) to roll a new one; the address bar keeps the scene and its seed (`#aurora-lake/1234`), so you can share a favourite.
 
