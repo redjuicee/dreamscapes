@@ -48,6 +48,17 @@ export function sunShadow(renderer, { sunDir, center, half, depth = 400, size = 
       for (const [o, home, cull] of homes) { if (home) home.add(o); else stage.remove(o); o.frustumCulled = cull; }
       uniforms.uShadowMap.value = rt.depthTexture;
     },
+    // for things that move: meshes that live in the shadow's own stage, photographed anew each frame
+    stage,
+    again() {
+      uniforms.uShadowMap.value = blank;
+      const before = renderer.getRenderTarget();
+      renderer.setRenderTarget(rt);
+      renderer.clear();
+      renderer.render(stage, cam);
+      renderer.setRenderTarget(before);
+      uniforms.uShadowMap.value = rt.depthTexture;
+    },
     // hung on a mesh, so it goes when the scene goes
     keep(mesh) {
       const was = mesh.dispose?.bind(mesh);
