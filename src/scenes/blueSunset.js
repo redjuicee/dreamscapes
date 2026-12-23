@@ -241,7 +241,7 @@ const GROUND_FS = NOISE_GLSL + ATMO_GLSL + MARS + /* glsl */ `
     float lit = max(dot(N, uKey), 0.0);
     // ripples too fine to see still catch the low light
     lit = mix(lit, lit * 0.75 + 0.09, (1.0 - near) * (1.0 - rocky) * 0.8);
-    float sh = sun * keyShade(vP + n * 0.05, -0.35);
+    float sh = sun * lit > 0.002 ? sun * keyShade(vP + n * 0.05, -0.35) : 0.0;
     vec3 V = -normalize((vec4(vView, 0.0) * viewMatrix).xyz);
     vec3 H = uKey + V;
     H /= max(length(H), 1e-3);
