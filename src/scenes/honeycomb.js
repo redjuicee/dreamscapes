@@ -263,7 +263,7 @@ const AIR = /* glsl */ `
     float d = length(to);
     vec3 rd = to / max(d, 1e-3);
     float k = 1.0 - exp(-max(d - 30.0, 0.0) * 0.0052);
-    return mix(c, (hollow(rd) * 0.6 + uMid * 0.06), k);
+    return mix(max(c, 0.0), (hollow(rd) * 0.6 + uMid * 0.06), k);
   }`;
 
 const HEX = /* glsl */ `
