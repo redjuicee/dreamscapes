@@ -62,7 +62,7 @@ export function sunShadow(renderer, { sunDir, center, half, depth = 400, size = 
     // hung on a mesh, so it goes when the scene goes
     keep(mesh) {
       const was = mesh.dispose?.bind(mesh);
-      mesh.dispose = () => { was?.(); rt.depthTexture.dispose(); rt.dispose(); blank.dispose(); };
+      mesh.dispose = () => { was?.(); for (const o of stage.children) o.geometry?.dispose(); rt.depthTexture.dispose(); rt.dispose(); blank.dispose(); };
     },
   };
 }

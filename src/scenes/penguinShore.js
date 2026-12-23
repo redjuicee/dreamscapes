@@ -29,34 +29,34 @@ const MOODS = {
     clouds: { cover: 0.4, lit: ['#ffdcb0', 1.2], shade: '#8a96bc', opacity: 0.8 },
     fog: { density: 0.0011, falloff: 0.02, tint: ['#f0c8a8', 0.5] },
     sun: ['#ffbc78', 3.6], skyL: ['#82a4e8', 0.62], bounce: ['#c8b8c8', 0.4],
-    water: '#0c5a78', exposure: 0.82, post: [0.26, 0.55, 1.1], drift: 0.5,
+    water: '#0a5c86', exposure: 0.82, post: [0.26, 0.55, 1.1], drift: 0.5,
     grade: { contrast: 1.12, saturation: 1.12, lift: '#081028', gain: '#fffaf0' },
   },
   rose: {
     az: 30, el: 6,
-    sky: { zenith: '#5a7ac0', horizon: '#ffb4a8', ground: '#a8a0b8', skyCurve: 0.85, sunColor: ['#ff9080', 1.5], glow: [0.4, 6, 14, 1.0], horizonGlow: 0.6 },
+    sky: { zenith: '#5a7ac0', horizon: '#ffb4a8', ground: '#a8a0b8', skyCurve: 0.85, sunColor: ['#ff9080', 1.5], glow: [0.2, 9, 9, 0.9], horizonGlow: 0.35 },
     clouds: { cover: 0.34, lit: ['#ffb8b0', 1.15], shade: '#8a88c0', opacity: 0.8 },
     fog: { density: 0.0016, falloff: 0.02, tint: ['#f0b4b8', 0.5] },
     sun: ['#ff9c84', 3.2], skyL: ['#8a9ae4', 0.78], bounce: ['#c0a8c8', 0.42],
-    water: '#1c4a7a', exposure: 0.86, post: [0.3, 0.6, 1.05], drift: 0.3,
+    water: '#1c4a7a', exposure: 0.84, post: [0.2, 0.55, 1.15], drift: 0.3,
     grade: { contrast: 1.1, saturation: 1.14, lift: '#0c1030', gain: '#fff8f6' },
   },
   snowfall: {
     az: -50, el: 26,
     sky: { zenith: '#8a9cb4', horizon: '#d8dee4', ground: '#b0b8c4', skyCurve: 0.8, sunColor: ['#f0f0f4', 0.4], glow: [0.4, 5, 0, 1], horizonGlow: 0.2 },
     clouds: { cover: 0.7, lit: ['#e4e8ee', 1.0], shade: '#94a4b8', opacity: 0.8 },
-    fog: { density: 0.0088, falloff: 0.012, tint: ['#c4ced8', 0.8] },
+    fog: { density: 0.0058, falloff: 0.012, tint: ['#c4ced8', 0.8] },
     sun: ['#f0f0f4', 0.9], skyL: ['#b4c8e4', 0.82], bounce: ['#b8c4d4', 0.5],
     water: '#1a4c60', exposure: 0.92, post: [0.24, 0.6, 1.05], drift: 1.4, flakes: 1,
     grade: { contrast: 1.2, saturation: 1.1, lift: '#0a1424', gain: '#fafcff' },
   },
   aurora: {
     az: -34, el: 24,
-    sky: { zenith: '#081230', horizon: '#1c4a68', ground: '#1c2c44', skyCurve: 0.7, sunColor: ['#a0c0f0', 0.2], glow: [0, 9, 0, 1], horizonGlow: 0, stars: 1.0, milkyWay: 0.5, aurora: { strength: 1.15, low: ['#30ff9a', 1], high: ['#7a4cff', 1], distance: 1.7 } },
+    sky: { zenith: '#081230', horizon: '#1c4a68', ground: '#1c2c44', skyCurve: 0.7, sunColor: ['#a0c0f0', 0.2], glow: [0, 9, 0, 1], horizonGlow: 0, stars: 1.0, milkyWay: 0.5, aurora: { strength: 0.85, low: ['#30ff9a', 1], high: ['#7a4cff', 1], distance: 2.5 } },
     clouds: { cover: 0, lit: ['#30405c', 1], shade: '#182440', opacity: 0.5 },
     fog: { density: 0.0012, falloff: 0.02, tint: ['#1c4860', 0.6] },
-    sun: ['#a8ccff', 1.0], skyL: ['#4aa090', 0.5], bounce: ['#3a6a80', 0.24],
-    water: '#062a40', exposure: 1.15, post: [0.36, 0.6, 0.95], drift: 0.25, moon: 1,
+    sun: ['#b4d0ff', 0.85], skyL: ['#3e8a98', 0.26], bounce: ['#2c5878', 0.14],
+    water: '#06263c', exposure: 1.0, post: [0.36, 0.6, 0.95], drift: 0.25, moon: 1,
     grade: { contrast: 1.12, saturation: 1.12, lift: '#040a1c', gain: '#fafffd' },
   },
 };
@@ -106,11 +106,11 @@ function chick(low) {
   const b = builder();
   const R = [[0.03, 0, 0.1, 0.1], [0.08, 0, 0.165, 0.165], [0.19, 0.004, 0.188, 0.188], [0.31, 0.006, 0.168, 0.168], [0.41, 0.004, 0.118, 0.12], [0.47, 0.008, 0.088, 0.092], [0.53, 0.014, 0.09, 0.096], [0.59, 0.014, 0.08, 0.087], [0.635, 0.01, 0.045, 0.05], [0.65, 0.008, 0.003, 0.003]];
   b.home();
-  const seg = low ? 8 : 16, shells = low ? 1 : 7;
+  const seg = low ? 8 : 16, shells = low ? 1 : 5;
   for (let k = 0; k < shells; k++) {
-    const out = (k / 6) * 0.034;
+    const out = (k / 4) * 0.034;
     const P = (j, i) => { const [y, z, rx, rz] = R[j], a = (i / seg) * 6.28319, o = out * (j > 5 ? 0.45 : 1); return [Math.sin(a) * (rx + o), y + (j > 7 ? o * 0.7 : 0), z + Math.cos(a) * (rz + o)]; };
-    for (let j = 0; j < R.length - 1; j++) for (let i = 0; i < seg; i++) b.quad(P(j, i), P(j, i + 1), P(j + 1, i + 1), P(j + 1, i), [k / 6, 1, 1], 2);
+    for (let j = 0; j < R.length - 1; j++) for (let i = 0; i < seg; i++) b.quad(P(j, i), P(j, i + 1), P(j + 1, i + 1), P(j + 1, i), [k / 4, 1, 1], 2);
   }
   const beak = lin('#1c1c20');
   b.quad([-0.016, 0.535, 0.1], [0.016, 0.535, 0.1], [0, 0.522, 0.152], [0, 0.522, 0.152], beak, 0);
@@ -157,6 +157,7 @@ const LIVELY = /* glsl */ `
   #endif`;
 
 const PLUMAGE = /* glsl */ `
+  if (!gl_FrontFacing && (kind == 1.0 || kind == 2.0)) discard; // the far side of a closed body
   float own = vTint.b;
   c = vC;
   glow = vec3(0.0);
@@ -168,7 +169,7 @@ const PLUMAGE = /* glsl */ `
     vec3 back = mix(vec3(0.035, 0.042, 0.058), vec3(0.1, 0.115, 0.145), 0.5 * dsNoise(vec2(atan(q.x, abs(q.z) < 1e-4 ? 1e-4 : q.z) * 14.0, y * 30.0)));
     vec3 white = mix(vec3(0.82, 0.8, 0.77), vec3(0.7, 0.68, 0.64), dsNoise(vec2(q.x * 60.0, y * 24.0)) * 0.5);
     // cream and gold high on the breast
-    white = mix(white, vec3(0.92, 0.66, 0.22), smoothstep(0.66, 0.86, y) * 0.75);
+    white = mix(white, vec3(1.0, 0.62, 0.14), smoothstep(0.64, 0.86, y) * 0.95);
     float belly = smoothstep(0.02, 0.14, f - 0.22 * smoothstep(0.55, 0.8, y));
     float throat = 1.0 - smoothstep(0.868, 0.888, y + 0.03 * (1.0 - f));
     c = mix(back, white, belly * throat);
@@ -292,8 +293,8 @@ export default {
             N.xz += f * dent * 2.2 * trod * fine;
             c *= 1.0 - 0.2 * dent * trod * fine;
           }
-          N += vec3(dsNoise(p * 21.0) - 0.5, 0.0, dsNoise(p * 21.0 + 7.0) - 0.5) * 0.12 * fine;
-          c = vec3(0.86, 0.885, 0.92) * (0.93 + 0.1 * h);
+          N += vec3(dsNoise(p * 21.0) - 0.5, 0.0, dsNoise(p * 21.0 + 7.0) - 0.5) * 0.2 * fine + vec3(dsNoise(p * 70.0) - 0.5, 0.0, dsNoise(p * 70.0 + 7.0) - 0.5) * 0.3 * (1.0 - smoothstep(0.004, 0.016, px));
+          c = vec3(0.86, 0.885, 0.92) * (0.88 + 0.16 * h + 0.05 * dsNoise(p * 9.0));
           c = mix(c, c * vec3(0.86, 0.85, 0.84), trod * 0.7);
           c = mix(c, vec3(0.7, 0.68, 0.62), 0.35 * smoothstep(18.0, 40.0, edgeX(vP.z) - vP.x) * smoothstep(0.5, 0.7, dsNoise(p * 0.7)) * step(-90.0, vP.z)); // the colony's ground is not so clean
           thin = 0.22;
@@ -304,6 +305,7 @@ export default {
           glow = uSunC * step(0.9965, tw) * (1.0 - smoothstep(0.006, 0.02, px)) * 0.8 * max(dot(vec3(0.0, 1.0, 0.0), uSunDir) + 0.1, 0.0) * 4.0;`,
       }));
       m.frustumCulled = false;
+      m.renderOrder = -1;
       scene.add(m);
       shadow.keep(m);
     }
@@ -391,6 +393,7 @@ export default {
       const flock = (geo, low, mat, n, cast = true) => {
         const m = new THREE.InstancedMesh(geo, mat, n);
         m.frustumCulled = false;
+        m.renderOrder = -2; // birds first, then what they hide
         m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
         scene.add(m);
         hide.push(m);
@@ -438,7 +441,7 @@ export default {
       babes.forEach(([x, z, yaw], i) => { put(chicks, i, x, ground(x, z) - 0.015, z, yaw, small.range(0.85, 1.18)); mode(chicks, i, small.next(), 0, small.next()); });
 
       // the file, one behind the other; the tobogganers; the ones who come out of the sea
-      const PACE = 0.42, GAP = 1.22, walkers = Math.floor((LEN + 1.5) / GAP), slides = 6, leaps = 7;
+      const PACE = 0.42, GAP = 1.22, walkers = Math.ceil((LEN + 0.5) / GAP), slides = 6, leaps = 7;
       const LOOP = walkers * GAP, moving = flock(fine, rough, adultMat, walkers + slides + leaps);
       const odd = Array.from({ length: walkers + slides + leaps }, () => ({ p: small.next(), k: small.range(0.95, 1.06), side: small.range(-0.13, 0.13), j: small.range(-0.2, 0.2), own: small.next() }));
       const track = new THREE.CatmullRomCurve3([[-24, -42], [-15, -34.5], [-6, -25], [0, -19.5], [edgeX(-17.5), -17.5]].map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal'), TLEN = track.getLength(), tp = new THREE.Vector3(), tq = new THREE.Vector3();
@@ -523,6 +526,7 @@ export default {
       water.rotation.x = -Math.PI / 2;
       water.position.set(0, SEA, -2900);
       water.frustumCulled = false;
+      water.renderOrder = 1;
       const draw = water.onBeforeRender;
       water.onBeforeRender = (...a) => { for (const o of hide) o.visible = false; draw.apply(water, a); for (const o of hide) o.visible = true; };
       scene.add(water);
@@ -533,7 +537,7 @@ export default {
       scene.add(blow.object);
       addUpdater((t, cam, h) => { blow.update(t, { ...cam, position: new THREE.Vector3(cam.position.x, 0.5, cam.position.z - 9), fov: cam.fov }, h); });
       if (M.flakes) {
-        const fall = createParticles({ rng: small, count: COARSE ? 500 : 1300, box: [26, 13, 26], color: ['#ffffff', 0.85], size: 0.045, velocity: [1.3, -0.95, 0.7], sway: 0.5, additive: false, opacity: 0.85 });
+        const fall = createParticles({ rng: small, count: COARSE ? 500 : 1300, box: [26, 13, 26], color: ['#ffffff', 0.85], size: 0.085, velocity: [1.3, -0.95, 0.7], sway: 0.5, additive: false, opacity: 0.85 });
         scene.add(fall.object);
         addUpdater(fall.update);
       }
@@ -583,7 +587,7 @@ const ColdSea = {
       vec2 p = vP.xz;
       float dist = max(length(vView), 1e-3), e = 0.05 + dist * 0.004, h = chop(p);
       vec2 g = vec2(chop(p + vec2(e, 0.0)) - h, chop(p + vec2(0.0, e)) - h) / e;
-      g *= 0.075 / (1.0 + dist * 0.012);
+      g *= 0.1 / (1.0 + dist * 0.012);
       vec3 N = vec3(-g.x, 1.0, -g.y);
       N /= length(N);
       vec3 V = (cameraPosition - vP) / dist;
@@ -598,7 +602,7 @@ const ColdSea = {
       // the shelf goes on under water, and shines through it
       float shelf = (1.0 - smoothstep(0.0, 4.5, off + (h - 0.5) * 1.5)) * step(-120.0, p.y);
       vec3 body = uDeep * (uSkyC * 1.1 + uSunC * 0.16 * s) + vec3(0.03, 0.36, 0.42) * (uSkyC * 0.6 + uSunC * 0.12 * s) * shelf;
-      vec3 col = mix(body, refl, min(fres * 1.05, 0.95));
+      vec3 col = mix(body, refl * vec3(0.78, 0.9, 1.04), min(fres, 0.95) * 0.76); // cold water keeps its own blue
       vec3 R = reflect(-V, N);
       col += uSunC * s * pow(max(dot(R, uSunDir), 0.0), 420.0) * 2.5;
       // slush lying along the foot of the ice
