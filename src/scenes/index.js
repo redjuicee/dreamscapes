@@ -79,6 +79,26 @@ import gardenStation from './gardenStation.js';
 import starDome from './starDome.js';
 import kaleidoscope from './kaleidoscope.js';
 import blueSunset from './blueSunset.js';
+import honeycomb from './honeycomb.js';
+import dandelion from './dandelion.js';
+import soapBubbles from './soapBubbles.js';
+import mossGarden from './mossGarden.js';
+import geode from './geode.js';
+import insideCello from './insideCello.js';
+import marbleRun from './marbleRun.js';
+import fireside from './fireside.js';
+import mosaicSea from './mosaicSea.js';
+import sugarValley from './sugarValley.js';
+import tulipMills from './tulipMills.js';
+import jacarandaAvenue from './jacarandaAvenue.js';
+import rakedGarden from './rakedGarden.js';
+import basaltCoast from './basaltCoast.js';
+import penguinShore from './penguinShore.js';
+import turtleIsle from './turtleIsle.js';
+import treehouseVillage from './treehouseVillage.js';
+import airshipHarbour from './airshipHarbour.js';
+import starAnimals from './starAnimals.js';
+import moonGarden from './moonGarden.js';
 
 export const SCENES = [
   goldenSea,
@@ -162,4 +182,24 @@ export const SCENES = [
   starDome,
   kaleidoscope,
   blueSunset,
+  honeycomb,
+  dandelion,
+  soapBubbles,
+  mossGarden,
+  geode,
+  insideCello,
+  marbleRun,
+  fireside,
+  mosaicSea,
+  sugarValley,
+  tulipMills,
+  jacarandaAvenue,
+  rakedGarden,
+  basaltCoast,
+  penguinShore,
+  turtleIsle,
+  treehouseVillage,
+  airshipHarbour,
+  starAnimals,
+  moonGarden,
 ];
