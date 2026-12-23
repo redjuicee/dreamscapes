@@ -9,15 +9,15 @@ import { clamp, lerp, lin, mix3, smoothstep, sunDirection } from '../util.js';
 
 const MOODS = {
   spring: {
-    sun: [-52, 40], sunColor: ['#fff0d2', 2.35], hemi: [['#bcd8f4', 0.72], ['#c8b88a', 0.4]],
+    sun: [-92, 40], sunColor: ['#ffeec8', 2.8], hemi: [['#b4d4f6', 0.6], ['#c8b88a', 0.34]],
     hills: ['#6fae4a', '#8fc45a', '#4f9552', '#b8d46a', '#5aa67a', '#e2d67c'], accents: ['#fff4d8', '#3f7f4a', '#f4e08a', '#f7b8c4'],
-    far: ['#7fb0a0', '#a4c4c8'], snow: '#fbf7ee', sky: ['#fbe9cf', '#bfe0ee', '#6fb4dc'], disc: ['#ffc93c', 1.15], cloud: ['#ffffff', 1.0],
+    far: ['#7fb0a0', '#a4c4c8'], snow: '#fbf7ee', sky: ['#ffe6c0', '#a9dcf0', '#4fa6de'], disc: ['#ffc832', 1.6], cloud: ['#ffffff', 1.0],
     river: ['#2f7fc0', '#5aaee0', '#9fd8f0', '#f4fbff'], poms: ['#4f9a48', '#86bc4c', '#f29ab4', '#f4c84a', '#3f8a6a'], cones: ['#3f7f56', '#6faa5a'],
-    walls: ['#fff2dc', '#f7d8c0', '#e4ecf2'], roofs: ['#d2553f', '#c8783c', '#4f7fa8'], glow: 0.25, flowers: ['#ff7f9a', '#fff4e4', '#ffcb3c', '#b48ae0', '#ff8f5a'], air: '#dcecf0', haze: 0.55,
-    post: { exposure: 0.86, bloom: [0.12, 0.5, 1.1], vignette: 0.24, grade: { contrast: 1.05, saturation: 1.08, lift: '#080604', gain: '#fffdf8' } },
+    walls: ['#fff2dc', '#f7d8c0', '#e4ecf2'], roofs: ['#d2553f', '#c8783c', '#4f7fa8'], glow: 0.25, flowers: ['#ff7f9a', '#fff4e4', '#ffcb3c', '#b48ae0', '#ff8f5a'], air: '#cfe6f0', haze: 0.46,
+    post: { exposure: 0.86, bloom: [0.12, 0.5, 1.1], vignette: 0.24, grade: { contrast: 1.08, saturation: 1.14, lift: '#040302', gain: '#fffdf8' } },
   },
   sunset: {
-    sun: [-58, 17], sunColor: ['#ffa468', 2.9], hemi: [['#a890d0', 0.6], ['#c07a58', 0.38]],
+    sun: [-84, 21], sunColor: ['#ffa468', 2.9], hemi: [['#a890d0', 0.6], ['#c07a58', 0.38]],
     hills: ['#c86a4a', '#e0a048', '#a84a5a', '#d88a5a', '#8a4a72', '#e8c070'], accents: ['#ffe8c8', '#7a2f4a', '#f4b860', '#f0a0a0'],
     far: ['#8a5a8a', '#b07a9a'], snow: '#ffdcc8', sky: ['#ffd08a', '#f0908a', '#7a62a8'], disc: ['#ff7f3c', 1.7], cloud: ['#ffd8c8', 0.85],
     river: ['#4a4a9a', '#7a6ac0', '#e8a0a8', '#ffe0c0'], poms: ['#d8683a', '#e8a23a', '#a83a4a', '#f0c050', '#7a5a4a'], cones: ['#6a4a5a', '#a85a4a'],
@@ -25,15 +25,15 @@ const MOODS = {
     post: { exposure: 0.92, bloom: [0.2, 0.55, 1.0], vignette: 0.32, grade: { contrast: 1.05, saturation: 1.06, lift: '#0c0608', gain: '#fffaf4' } },
   },
   winter: {
-    sun: [-48, 30], sunColor: ['#ffeede', 2.0], hemi: [['#b8ccec', 0.8], ['#c0c4d8', 0.5]],
+    sun: [-90, 33], sunColor: ['#ffeede', 2.0], hemi: [['#b8ccec', 0.8], ['#c0c4d8', 0.5]],
     hills: ['#f0ece4', '#c8d4e2', '#b8383c', '#e4e4ea', '#5f7fa4', '#f4f0e8'], accents: ['#b8383c', '#f8f4ec', '#2f4a72', '#ffffff'],
-    far: ['#9fb4cc', '#c0cede'], snow: '#ffffff', sky: ['#f4e4e0', '#bccce4', '#7f9cc8'], disc: ['#ffd890', 1.15], cloud: ['#ffffff', 0.95],
+    far: ['#9fb4cc', '#c0cede'], snow: '#ffffff', sky: ['#f4e4e0', '#bccce4', '#7f9cc8'], disc: ['#ffd07a', 1.6], cloud: ['#ffffff', 0.95],
     river: ['#6fa0cc', '#a4cce4', '#d8eef8', '#ffffff'], poms: ['#ffffff', '#dfe8f2', '#b8383c', '#5f8a78', '#f4f0e8'], cones: ['#2f6a56', '#4a8a72'],
     walls: ['#f4e8d8', '#c04a44', '#e4ecf4'], roofs: ['#f8f8fa', '#eef2f8', '#f8f4f0'], glow: 0.8, flowers: ['#ffffff', '#d8485a', '#f0f4fa', '#e8c060', '#b8d0e8'], air: '#dde6f2', haze: 0.6, flakes: 1,
     post: { exposure: 0.84, bloom: [0.14, 0.55, 1.1], vignette: 0.24, grade: { contrast: 1.07, saturation: 1.08, lift: '#04060a', gain: '#ffffff' } },
   },
   night: {
-    sun: [-44, 40], sunColor: ['#a8c0ff', 1.25], hemi: [['#5a70c0', 0.5], ['#3a3a68', 0.42]],
+    sun: [-82, 40], sunColor: ['#a8c0ff', 1.25], hemi: [['#5a70c0', 0.5], ['#3a3a68', 0.42]],
     hills: ['#2f6a6a', '#3a5a8a', '#4a4a8a', '#2a7a72', '#5a5aa0', '#3f7f8a'], accents: ['#dfe8ff', '#1f3a5a', '#f0d080', '#8fa8e8'],
     far: ['#3a4a86', '#4a5a9a'], snow: '#c8d4f8', sky: ['#4a5aa8', '#26327a', '#141a4a'], disc: ['#f4f0dc', 1.9], cloud: ['#8fa0dc', 0.55],
     river: ['#24409a', '#3f70d0', '#7fb8f0', '#d8ecff'], poms: ['#2f7a6a', '#4a5a9a', '#6a4a8a', '#3f8a8a', '#4a6ab0'], cones: ['#2a5a5a', '#3a4a7a'],
@@ -407,7 +407,7 @@ export default {
         s = vec2(dot(p, dirX), dot(p, vec2(-dirX.y, dirX.x)) * 1.24) / ${STITCH.toFixed(3)};
         return vec3(0.0);
       }`;
-    const ground = blanket(coarse ? 130 : 210, coarse ? 110 : 180, -125, 125, 36, -124, 1.35);
+    const ground = blanket(coarse ? 130 : 190, coarse ? 110 : 166, -125, 125, 36, -124, 1.35);
     const hills = new THREE.Mesh(ground, shader('KnitGround', groundVs, PATCH + /* glsl */ `
       void main() {
         vec3 N = vNormal / max(length(vNormal), 1e-4);
@@ -463,7 +463,7 @@ export default {
     // loose fibres standing off the near hills: a few thin shells with most of each cut away
     if (!coarse) {
       const layers = 5;
-      const g = blanket(100, 60, -52, 52, 34, -34, 1.1);
+      const g = blanket(84, 52, -52, 52, 34, -34, 1.1);
       const fuzz = new THREE.InstancedMesh(g, shader('KnitFuzz', groundVs, PATCH + /* glsl */ `
         void main() {
           vec2 p = vAlong * 15.0 + 0.8 * vec2(dsNoise(vAlong * 2.0), dsNoise(vAlong * 2.0 + 30.0)) * vShell;
@@ -575,7 +575,7 @@ export default {
         } else if (kind == ${K.pom}.0) {
           N = normalize(vLocal + vec3(0.0, 1e-3, 0.0));
           N = vNormal / max(length(vNormal), 1e-4);
-          c *= vInfo.y;
+          c *= max(vInfo.y, 0.0);
           ao = 0.5 + 0.5 * vInfo.y;
           Nk = N;
         } else if (kind == ${K.wood}.0) {
@@ -682,7 +682,7 @@ export default {
     {
       const blues = P.river.map((h) => lin(h));
       const strands = coarse ? 9 : 13;
-      const from = 9.4;
+      const from = 4.6;
       const to = -84;
       for (let i = 0; i < strands; i++) {
         const t = (i / (strands - 1)) * 2 - 1;
@@ -858,8 +858,8 @@ export default {
       if (noise.noise(x * 0.07, z * 0.07 + 30) < 0.02) continue;
       tryTree(x, z, rng.range(1.25, 2.35));
     }
-    const treesA = instanced(pomGeometry(coarse ? 420 : 900, true), nearTrees);
-    const treesB = instanced(pomGeometry(coarse ? 160 : 260, true), farTrees);
+    const treesA = instanced(pomGeometry(coarse ? 420 : 640, true), nearTrees);
+    const treesB = instanced(pomGeometry(coarse ? 150 : 220, true), farTrees);
     // knitted cones, with a little pom-pom on top
     const coneGeo = (() => {
       const g = mesher();
@@ -882,12 +882,12 @@ export default {
         const a = (i / petals) * 6.2832;
         // each petal is a loop of thread
         const pts = [];
-        for (let k = 0; k <= 10; k++) { const t = (k / 10) * 6.2832; const l = 0.3 - 0.24 * Math.cos(t); const w = 0.12 * Math.sin(t) * (0.6 + 0.4 * (1 - Math.cos(t)) * 0.5); pts.push([Math.cos(a) * l - Math.sin(a) * w, 0.07, Math.sin(a) * l + Math.cos(a) * w]); }
-        for (let k = 0; k < 10; k++) g.rod(pts[k], pts[k + 1], 0.045, 0.045, [1, 1, 1], K.felt, 4);
+        for (let k = 0; k <= 8; k++) { const t = (k / 8) * 6.2832; const l = 0.3 - 0.24 * Math.cos(t); const w = 0.12 * Math.sin(t) * (0.6 + 0.4 * (1 - Math.cos(t)) * 0.5); pts.push([Math.cos(a) * l - Math.sin(a) * w, 0.07, Math.sin(a) * l + Math.cos(a) * w]); }
+        for (let k = 0; k < 8; k++) g.rod(pts[k], pts[k + 1], 0.05, 0.05, [1, 1, 1], K.felt, 3);
       }
-      g.add(new THREE.SphereGeometry(0.11, 8, 6).scale(1, 0.75, 1).translate(0, 0.09, 0), [1.25, 1.0, 0.45], K.felt);
+      g.add(new THREE.SphereGeometry(0.11, 6, 4).scale(1, 0.75, 1).translate(0, 0.09, 0), [1.25, 1.0, 0.45], K.felt);
       const spots = [];
-      for (let i = 0; i < 900 && spots.length < (coarse ? 110 : 230); i++) {
+      for (let i = 0; i < 900 && spots.length < (coarse ? 100 : 200); i++) {
         const z = 21 - 46 * Math.pow(rng.next(), 1.5);
         const x = rng.range(-1, 1) * (10 + (24 - z) * 0.75);
         if (!free(x, z, 0.1) || noise.noise(x * 0.16 + 4, z * 0.16) < -0.12) continue;
@@ -1027,10 +1027,16 @@ export default {
       disc.lookAt(0, 14, 40);
       disc.frustumCulled = false;
       scene.add(disc);
-      addUpdater((t) => { disc.rotation.z = 0.05 * Math.sin(t * 0.3); });
+      addUpdater((t, cam) => {
+        // a tall view is narrow, so the button hangs nearer the middle of it
+        const tall = clamp((1.5 - cam.aspect) / 0.95, 0, 1);
+        discAt.set(lerp(-47, -21, tall), lerp(50, 60, tall), -128);
+        disc.position.copy(discAt);
+        disc.rotation.z = 0.05 * Math.sin(t * 0.3);
+      });
     }
     {
-      const spots = [[-23, 27, -52, 9, 3.3], [15, 32, -66, 11, 3.8], [38, 25, -56, 8.5, 3.1], [-2, 24.5, -74, 7, 2.5], [-46, 24, -64, 9, 3.2], [62, 34, -78, 11, 3.8], [28, 39, -90, 8, 2.8]].slice(0, coarse ? 5 : 7);
+      const spots = [[-7, 31, -60, 8, 3.0], [15, 32, -66, 11, 3.8], [38, 25, -56, 8.5, 3.1], [2, 23, -80, 6, 2.2], [-58, 27, -72, 9, 3.2], [62, 34, -78, 11, 3.8], [28, 39, -90, 8, 2.8]].slice(0, coarse ? 5 : 7);
       const base = new THREE.PlaneGeometry(2, 2);
       const g = new THREE.InstancedBufferGeometry();
       g.index = base.index;
@@ -1156,7 +1162,7 @@ export default {
       const list = [];
       homes.slice(0, 3).forEach((q, i) => {
         const top = new THREE.Vector3(1.25, 5.3, -0.35).applyMatrix4(onGround(q.x, q.z, q.yaw, q.s, 0, 0.5));
-        for (let k = 0; k < 6; k++) { smoke.push({ top, k, i }); list.push([new THREE.Matrix4(), mix3(cream, lin(P.air), 0.4)]); }
+        for (let k = 0; k < 6; k++) { smoke.push({ top, k, i }); list.push([new THREE.Matrix4(), mix3(cream, lin(P.air), 0.4).map((v) => v * 1.5)]); }
       });
       smoke.mesh = instanced(geo, list);
     }
