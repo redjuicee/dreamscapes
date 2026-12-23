@@ -677,7 +677,7 @@ function createTrees(P, atmo, maps, rng, cam) {
   };
   // chosen trees that frame the view
   for (const [s, z, k] of [[-88, 10, 48], [-112, -44, 44], [-66, -62, 30], [98, -8, 42], [128, -60, 45], [86, -84, 29], [-140, -84, 36], [160, -100, 36], [-92, -120, 24], [-20, -190, 13], [30, -214, 14]]) put(s / R, z, k, true);
-  const want = COARSE ? 520 : 820;
+  const want = COARSE ? 520 : 780;
   let n = 0;
   for (let tries = 0; n < want && tries < 60000; tries++) {
     const z = 40 - 1750 * Math.pow(rng.next(), 0.8);

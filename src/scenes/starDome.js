@@ -204,8 +204,8 @@ const ROOM = /* glsl */ `
     float l = length(d);
     float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
     float acc = 0.0;
-    for (int i = 0; i < 12; i++) {
-      vec3 q = cameraPosition + d * ((float(i) + j) / 12.0);
+    for (int i = 0; i < AIRN; i++) {
+      vec3 q = cameraPosition + d * ((float(i) + j) / float(AIRN));
       if (length(q.xz) > R || q.y > BIGY) continue;
       float m = beamAt(q);
       if (m > 0.01) acc += m * shadeTap(q, vec2(0.0)) * (0.62 + 0.76 * dsNoise3(q * vec3(0.09, 0.05, 0.09) + vec3(uTime * 0.03, -uTime * 0.02, 0.0)));
@@ -217,7 +217,7 @@ const ROOM = /* glsl */ `
     float b = dot(s, rd);
     float h = sqrt(max(dot(s, s) - b * b, 0.4));
     warm = uWarm * uDesk * 0.0004 * (atan((l - b) / h) + atan(b / h)) / h;
-    return uAirC * acc * l / 12.0 * 0.2 + warm;
+    return uAirC * acc * l / float(AIRN) * 0.2 + warm;
   }
   vec3 roomLight(vec3 p, vec3 n) {
     vec3 sum = vec3(0.0);
@@ -261,7 +261,7 @@ const ROOM = /* glsl */ `
     col += uWarm * uDesk * 0.035 * pow(max(dot(r, d / max(length(d), 1e-2)), 1e-4), gloss * 0.6);
     return col;
   }
-`.replace('BIGY', (BASE + R).toFixed(1));
+`.replace('BIGY', (BASE + R).toFixed(1)).replace(/AIRN/g, COARSE ? '7' : '12'); // fewer steps through the haze on phones
 
 const ROOM_VS = /* glsl */ `
   attribute vec3 color; attribute vec2 aInfo;
