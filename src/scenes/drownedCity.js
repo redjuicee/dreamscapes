@@ -17,10 +17,10 @@ const TEMPLE = { z: -74, y: 4.2, r: 13 };
 
 const MOODS = {
   noon: {
-    sun: [-118, 56], sunCol: ['#fff2d2', 3.0], amb: ['#5cc4d4', 0.46], bounce: ['#4c9c98', 0.34],
+    sun: [-118, 56], sunCol: ['#fff0cc', 3.1], amb: ['#5cc4d4', 0.46], bounce: ['#4c9c98', 0.34],
     zenith: ['#84ecec', 1.0], horizon: ['#0c72a4', 0.85], ground: '#083e58', fog: ['#1286ac', 0.5], density: 0.0095,
     marble: '#f4ead8', sand: '#e6d3a4', caustic: 1, shaft: 1, weed: ['#3c8a34', '#cfe05a'],
-    post: { exposure: 1.0, bloom: [0.26, 0.6, 0.95], vignette: 0.34, grade: { contrast: 1.08, saturation: 1.1, lift: '#02090c' } },
+    post: { exposure: 1.14, bloom: [0.26, 0.6, 0.95], vignette: 0.34, grade: { contrast: 1.08, saturation: 1.1, lift: '#02090c' } },
   },
   gold: {
     sun: [-104, 33], sunCol: ['#ffc070', 4.0], amb: ['#6cb0b4', 0.42], bounce: ['#8a8a64', 0.36],
@@ -119,7 +119,7 @@ vec3 seaLight(vec3 w, vec3 n, float shade) {
     float q = max(dot(d, d), 0.1);
     L += vec3(0.25, 0.95, 0.85) * uLamp[i].w * (0.3 + 0.7 * max(dot(n, d) / sqrt(q), 0.0)) / (1.0 + q * 0.06);
   }
-  return L;
+  return L / (1.0 + 0.2 * max(L.r, max(L.g, L.b))); // white marble keeps its shape where the net is brightest
 }
 `;
 
@@ -462,7 +462,7 @@ export default {
   title: 'Drowned City',
   subtitle: 'Sunlight rippling over marble streets beneath the sea',
   swatch: ['#1a9ab0', '#f4ead8'],
-  seed: 2,
+  seed: 8,
 
   build({ scene, atmo, rng, noise, renderer, camera, addUpdater }) {
     const M = MOODS[rng.pick(['noon', 'gold', 'dusk', 'moon'])];
@@ -665,9 +665,9 @@ export default {
     }
 
     // the fallen colossus: head on its side in the gap of the arcade, and a hand across the way
-    const head = colossusHead(mix3(marble, warm, 0.3));
+    const head = colossusHead(mix3(marble, warm, 0.45).map((c) => c * 0.8));
     place(head, 6.5, 2.05, -7.0, { ry: -0.5, rx: -0.2, rz: -0.52, k: 2.55 });
-    place(colossusHand(mix3(marble, warm, 0.3)), -6.4, 0.75, -11.5, { ry: 0.75, rx: -0.2, rz: 0.22, k: 1.75 });
+    place(colossusHand(mix3(marble, warm, 0.45).map((c) => c * 0.8)), -6.4, 0.75, -11.5, { ry: 0.75, rx: -0.2, rz: 0.22, k: 1.75 });
 
     const cityGeo = mergeGeometries([B.geometry(), ...carved]);
     carved.forEach((g) => g.dispose());
