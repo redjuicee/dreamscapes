@@ -160,7 +160,7 @@ export function createPoolMirror({ scene, renderer, camera, level, scale = 0.5, 
   return {
     target,
     texture: target.texture,
-    // upside down is undone by turning the projection over, so front faces stay front faces
+    // drawn upside down, so that front faces stay front faces: look it up at 1 - y
     draw(size) {
       const [w, h] = [Math.max(2, Math.round(size.x * scale)), Math.max(2, Math.round(size.y * scale))];
       if (target.width !== w || target.height !== h) target.setSize(w, h);
@@ -731,7 +731,7 @@ export default {
         vec3 N = normalize(vec3(g.x, 1.0, g.y));
         vec2 uv = gl_FragCoord.xy / max(uRes, vec2(1.0));
         uv += vec2(N.x, N.z * 0.8) * 0.36 / (1.0 + dist * 0.012);
-        vec3 m = textureLod(uMirror, clamp(vec2(uv.x, uv.y), 0.002, 0.998), 0.0).rgb;
+        vec3 m = textureLod(uMirror, clamp(vec2(uv.x, 1.0 - uv.y), 0.002, 0.998), 0.0).rgb;
         float nv = max(dot(N, V), 0.0);
         float fr = 0.05 + 0.95 * pow(1.0 - nv, 2.6);
         // light sinks into honey and comes back as amber
