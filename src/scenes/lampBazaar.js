@@ -53,8 +53,8 @@ const MOODS = {
     grade: { contrast: 1.1, saturation: 1.12, lift: '#060e1e', gain: '#f6faff' },
   },
   sunset: {
-    lamps: ['amber', 'ruby', 'rose', 'amber', 'rainbow', 'violet', 'turquoise'],
-    plaster: '#c88a68', stripe: ['#d8a070', '#7a3038'], tile: ['#8a2a3a', '#f0d8b0', '#1a7a7a'], stone: '#8a6450',
+    lamps: ['amber', 'turquoise', 'rose', 'amber', 'sapphire', 'violet', 'turquoise', 'emerald'],
+    plaster: '#c4986e', stripe: ['#d8a878', '#7a3038'], tile: ['#8a2a3a', '#f0d8b0', '#1a7a7a'], stone: '#8a6450',
     day: ['#ff9a50', 2.5], end: ['#ff9a58', 1.8], sky: ['#d06a7a', '#ffc070'], ambient: ['#a8606a', 0.1],
     haze: ['#5a2a22', 0.014], lampK: 1.0, shaft: 0.24, exposure: 0.95,
     grade: { contrast: 1.1, saturation: 1.1, lift: '#180814', gain: '#fff0e2' },
@@ -1167,7 +1167,7 @@ export default {
       const fur = { pos: [], nor: [], col: [], inf: [] };
       const ginger = lin('#d8853a');
       const dark = lin('#8a4418');
-      const cream = lin('#f0d8b4');
+      const cream = lin('#d2b088');
       const tube = (pts, rad, colour, sq = 0.8, seg = 14) => {
         const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p)));
         const n = 34;
