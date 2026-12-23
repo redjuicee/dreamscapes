@@ -19,7 +19,7 @@ const MOODS = {
     post: { exposure: 1.0, bloom: [0.3, 0.6, 0.95], vignette: 0.32, grade: { contrast: 1.07, saturation: 1.12, lift: '#0c0812' } },
   },
   gold: {
-    sun: [9, 6.5], sunCol: ['#ffac54', 3.0], amb: ['#b48a88', 0.5], bounce: ['#f0905a', 0.4],
+    sun: [9, 6.5], sunCol: ['#ff9862', 2.8], amb: ['#b48a88', 0.5], bounce: ['#f0905a', 0.4],
     air: 1.0, zenith: ['#5c74b4', 0.6], horizon: ['#ff9f56', 0.72], glow: [0.75, 10, 26, 0.75], hglow: 0.35, curve: 0.8,
     clouds: { cover: 0.42, scale: 0.9, lit: ['#ffc98a', 1.1], shade: ['#a8707a', 0.7], opacity: 0.8, height: 0.14, wind: [0.0012, 0.0004] },
     fog: { density: 0.0016, falloff: 0.1, base: 0, tint: ['#f09a5c', 0.3] },
@@ -748,9 +748,9 @@ export default {
       post: M.post,
       cameraAt(t, pos, target) {
         const tall = smoothstep(1.3, 0.6, camera.aspect);
-        const x = Math.sin(t * 0.022) * 2.4 + lerp(0, -1.2, tall);
+        const x = Math.sin(t * 0.022) * 2.4 + lerp(0, -2.7, tall);
         pos.set(x, 2.5 + Math.sin(t * 0.031 + 1) * 0.35, -2.0 + Math.sin(t * 0.017) * 1.0);
-        target.set(x * 0.45 + lerp(0, -1.0, tall) + Math.sin(t * 0.013 + 0.5) * 1.6, 1.9, -20);
+        target.set(x * 0.45 + lerp(0, -1.9, tall) + Math.sin(t * 0.013 + 0.5) * 1.6, 1.9, -20);
       },
     };
   },
