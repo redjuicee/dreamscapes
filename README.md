@@ -65,6 +65,26 @@ Pick a scenery and watch it come alive. Every scene is drawn live in your browse
 | | **Washing Lines** | Sheets and shirts drying over the old rooftops of a hill town, high above the sea |
 | | **Desert Highway** | An empty road running dead straight into the heat, with power poles, mesas and a mirage |
 | | **Block Isle** | A toy island of cubes drifting through the sky, with a cottage, sheep and a waterfall falling off the edge |
+| | **Ship in a Bottle** | A three-masted ship under full sail on a tiny rolling sea, inside a glass bottle on a sunlit desk |
+| | **Pocket Planet** | A little round world with its own seas, villages, snow and moon, turning through day and night |
+| | **Music Box** | Up close with an open music box, as its brass pins pluck the steel comb in the lamplight |
+| | **Knitted Hills** | Woollen hills, pom-pom trees, felt cottages and a yarn river, with every stitch in place |
+| | **Koi Pond** | Koi gliding over dark pebbles between lily pads, under a branch of autumn maple |
+| | **Flamingo Lake** | Hundreds of flamingos wading across a rose-coloured salt lake below a hazy mountain |
+| | **Bubble Ice** | Stacks of white bubbles frozen deep in clear lake ice, below winter peaks |
+| | **Drowned City** | A marble city asleep in clear shallow water, with sunbeams, shoals and a fallen stone face |
+| | **Cypress Hills** | Rolling green hills and a farmhouse at the end of its long cypress road |
+| | **Monarch Grove** | Winter firs hung with clusters of orange butterflies, waking in the first warm sun |
+| | **Mist Castle** | A castle of many towers on its crag at dusk, with lit windows and the valley full of mist |
+| | **Glen Viaduct** | A steam train crossing a tall stone viaduct over a glen of purple heather |
+| | **Fireworks Bay** | Fireworks opening over a small harbour town, and again in the water |
+| | **Lamp Bazaar** | A vaulted market lane hung with hundreds of mosaic glass lamps, with spices, rugs and a sleeping cat |
+| | **Towers in the Fog** | The tops of a great city standing out of a slow sea of fog at sunrise |
+| | **Canal Morning** | A quiet canal between old painted houses, with covered boats, flower boxes and broken reflections |
+| | **Garden Station** | Inside a vast turning space station, where fields, lakes and villages curve right over your head |
+| | **Star Dome** | A great brass telescope in an old observatory, its dome open to the Milky Way |
+| | **Kaleidoscope** | Coloured glass, beads and petals tumbling between mirrors, never the same twice |
+| | **Blue Sunset** | A small rover on red dunes, watching a far-off sun go down blue |
 
 Each scene has endless variations. Press **R** (or *New variation*) to roll a new one; the address bar keeps the scene and its seed (`#aurora-lake/1234`), so you can share a favourite.
 
