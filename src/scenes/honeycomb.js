@@ -44,10 +44,11 @@ const MOODS = {
 
 // The picture is drawn into a texture and then put on screen through a lens with a shallow depth of field:
 // that is what makes a small thing look small. Put the scene's contents into the returned group.
-export function createLens({ scene, renderer, camera, focus, blur = 0.03, max = 0.016, dead = 0.04, taps = 34, before }) {
+export function createLens({ scene, renderer, camera, focus, blur = 0.03, max = 0.016, dead = 0.04, taps = 34, before, after }) {
   const coarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
   const works = new THREE.Group();
   scene.add(works);
+  let sky = null;
   const target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: coarse ? 2 : 4 });
   target.depthTexture = new THREE.DepthTexture(4, 4, THREE.UnsignedIntType);
   const n = coarse ? Math.round(taps * 0.55) : taps;
@@ -112,20 +113,36 @@ export function createLens({ scene, renderer, camera, focus, blur = 0.03, max = 
     renderer.getDrawingBufferSize(size);
     if (target.width !== size.x || target.height !== size.y) target.setSize(size.x, size.y);
     works.visible = true;
+    if (sky) sky.visible = true;
     lens.visible = false;
     before?.(size);
     renderer.setRenderTarget(target);
     renderer.render(scene, camera);
     renderer.setRenderTarget(back);
     works.visible = false;
+    if (sky) sky.visible = false;
     lens.visible = true;
+    after?.();
     at.copy(focus).applyMatrix4(camera.matrixWorldInverse);
     uniforms.uFocus.value = Math.max(-at.z, 1);
     uniforms.uAspect.value = size.x / Math.max(size.y, 1);
     uniforms.uNearFar.value.set(camera.near, camera.far);
     busy = false;
   };
-  return { works, uniforms, coarse, hide: () => (works.visible = false) };
+  return {
+    works, uniforms, coarse,
+    hide() {
+      works.visible = false;
+      if (sky) sky.visible = false;
+    },
+    // what lies behind everything: it takes the place of the usual sky, which main.js then leaves out
+    setSky(mesh) {
+      sky = mesh;
+      sky.frustumCulled = false;
+      sky.renderOrder = -999;
+      scene.add(sky);
+    },
+  };
 }
 
 // A mirror picture for a level pool: the scene seen from under it.
@@ -330,9 +347,7 @@ export default {
         }
         gl_FragColor = vec4(c, 1.0);
       }`, { side: THREE.BackSide, depthTest: false, depthWrite: false }));
-    back.frustumCulled = false;
-    back.renderOrder = -900;
-    works.add(back);
+    lens.setSky(back);
 
     // ---- the combs -----------------------------------------------------------------------------------------
     // x runs along a sheet and y up it, both in cells; each hangs like a tongue with a lobed lower edge
