@@ -131,7 +131,7 @@ export function leafClumps(atmo, lights, list, { sway = 0.25, glow = 0.35, ragge
         float z = sqrt(max(1.0 - dot(vQ, vQ), 0.0));
         vec3 N = safeN(vN.xyz * 1.1 + (vR * vQ.x + vU * vQ.y) * 0.75 + back * z * 0.35 + vec3(0.0, 0.12, 0.0));
         float sun = sunMap(vW, N * 1.5);
-        float tone = mix(0.55, 1.3, n) * (0.82 + 0.25 * vQ.y);
+        float tone = mix(0.45, 1.45, smoothstep(0.2, 0.8, n)) * (0.82 + 0.25 * vQ.y);
         float ao = vN.w * (0.7 + 0.3 * vQ.y);
         vec3 alb = vC * tone;
         vec3 col = litBy(alb, N, sun, max(ao, 0.05));
