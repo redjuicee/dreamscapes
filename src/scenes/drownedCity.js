@@ -66,7 +66,7 @@ float cityShadow(vec3 w, vec3 n) {
   float s = 0.0;
   for (int i = 0; i < 8; i++) {
     float a = turn + float(i) * 2.399963;
-    float r = sqrt((float(i) + 0.5) / 8.0) * 0.0021;
+    float r = sqrt((float(i) + 0.5) / 8.0) * 0.0016;
     s += step(c.z - 0.0012, texture2D(uShadow, c.xy + vec2(cos(a), sin(a)) * r).r);
   }
   return s / 8.0;
@@ -85,12 +85,14 @@ float seaCell(vec2 p, float t) {
 }
 // the net of light the waves throw, followed down the slant of the sun
 float seaCaustic(vec3 w) {
+  float far = smoothstep(48.0, 66.0, distance(w, cameraPosition));
+  if (far >= 1.0) return 0.5; // too small and hazy to see: use its average
   vec2 p = w.xz - uSunDir.xz / max(uSunDir.y, 0.2) * w.y;
   p += 0.8 * vec2(dsNoise(p * 0.3 + uTime * 0.1), dsNoise(p * 0.3 + 9.0 - uTime * 0.09));
   float c = min(seaCell(p * 0.34, uTime * 0.85), seaCell(p * 0.5 + 4.7, -uTime * 0.7)) * 1.3;
   c = c * c * c;
   c = c * c * 5.0 + c * 0.45;
-  return 2.1 * c / (1.6 + c); // bright, never blinding
+  return mix(2.1 * c / (1.6 + c), 0.5, far); // bright, never blinding
 }
 float mantaShade(vec3 w) {
   float s = 1.0;
@@ -150,10 +152,11 @@ void main() {
   float px = max(length(fwidth(w)), 1e-4);
   float near = 1.0 - smoothstep(0.05, 0.3, px);
   // veins: thin grey-gold threads through cloudy white
-  vec3 q = w * 0.55 + 1.6 * vec3(dsNoise3(w * 0.4), dsNoise3(w * 0.4 + 7.0), dsNoise3(w * 0.4 + 13.0));
+  float w1 = dsNoise3(w * 0.4), w2 = dsNoise3(w * 0.4 + 7.0);
+  vec3 q = w * 0.55 + 1.6 * vec3(w1, w2, 1.0 - w1);
   float v1 = abs(dsNoise3(q * 1.3) - 0.5);
-  float v2 = abs(dsNoise3(q * 3.1 + 5.0) - 0.5);
-  float cloud = dsNoise3(q * 0.8 + 20.0);
+  float v2 = near > 0.0 ? abs(dsNoise3(q * 3.1 + 5.0) - 0.5) : 1.0;
+  float cloud = 0.35 + 0.3 * w2 + 0.3 * v1;
   vec3 c = max(vC, 0.0) * (0.78 + 0.34 * cloud);
   c = mix(c, c * vec3(0.52, 0.55, 0.6), (1.0 - smoothstep(0.0, 0.035 + px * 0.2, v1)) * 0.65);
   c = mix(c, c * vec3(0.8, 0.66, 0.48), (1.0 - smoothstep(0.0, 0.03 + px * 0.2, v2)) * 0.45 * near);
@@ -169,16 +172,18 @@ void main() {
     c *= (0.86 + 0.24 * tone) * (1.0 - 0.55 * gap * step(abs(n.y), 0.6));
   }
   // chips and pits
-  float pit = dsNoise3(w * 5.0) * 0.6 + dsNoise3(w * 13.0) * 0.4;
-  c *= mix(1.0, 0.72 + 0.5 * pit, near);
-  n = normalize(n + (vec3(dsNoise3(w * 3.0), dsNoise3(w * 3.0 + 9.0), dsNoise3(w * 3.0 + 17.0)) - 0.5) * 0.34 + 1e-4);
+  if (near > 0.0) {
+    float pit = dsNoise3(w * 5.0) * 0.6 + dsNoise3(w * 13.0) * 0.4;
+    c *= mix(1.0, 0.72 + 0.5 * pit, near);
+    n = normalize(n + (vec3(dsNoise3(w * 3.0), dsNoise3(w * 3.0 + 9.0), pit) - 0.5) * 0.34 * near + 1e-4);
+  }
   // what the sea has added: green-gold weed film on ledges, rose crusts where it is shaded
-  float g = dsNoise3(w * 0.5 + 3.0) * 0.55 + dsNoise3(w * 1.9) * 0.3 + dsNoise3(w * 6.0) * 0.15;
+  float g = dsNoise3(w * 0.5 + 3.0) * 0.55 + dsNoise3(w * 1.9) * 0.3 + (near > 0.0 ? dsNoise3(w * 6.0) : 0.5) * 0.15;
   float ledge = smoothstep(0.25, 0.85, n.y);
   float grow = smoothstep(0.62 - 0.26 * ledge - 0.12 * (1.0 - smoothstep(0.0, 4.0, w.y)), 0.78 - 0.2 * ledge, g) * (k > 2.5 ? 0.55 : 0.9);
-  vec3 moss = mix(vec3(0.07, 0.15, 0.05), vec3(0.32, 0.36, 0.1), dsNoise3(w * 2.6 + 31.0));
+  vec3 moss = mix(vec3(0.07, 0.15, 0.05), vec3(0.32, 0.36, 0.1), clamp(v1 * 1.4 + 0.2 * w1, 0.0, 1.0));
   c = mix(c, moss, grow * 0.82);
-  float rose = smoothstep(0.62, 0.74, dsNoise3(w * 0.8 + 50.0) * 0.7 + dsNoise3(w * 4.0 + 5.0) * 0.3) * (1.0 - grow);
+  float rose = smoothstep(0.62, 0.74, dsNoise3(w * 0.8 + 50.0) * 0.75 + v1 * 0.5) * (1.0 - grow);
   c = mix(c, vec3(0.5, 0.17, 0.24), rose * 0.55);
   // dirt gathers low down and in under things
   c *= mix(0.62, 1.0, smoothstep(-0.3, 1.6, w.y)) * mix(0.8, 1.0, n.y * 0.5 + 0.5);
@@ -671,6 +676,15 @@ export default {
 
     const cityGeo = mergeGeometries([B.geometry(), ...carved]);
     carved.forEach((g) => g.dispose());
+    {
+      // You always look down the avenue, so draw the nearest stones first: what they hide costs nothing.
+      const p = cityGeo.attributes.position.array, n = p.length / 9;
+      const depth = new Float32Array(n), order = new Uint32Array(n), idx = new Uint32Array(n * 3);
+      for (let i = 0; i < n; i++) { depth[i] = -(p[i * 9 + 2] + p[i * 9 + 5] + p[i * 9 + 8]); order[i] = i; }
+      order.sort((a, b) => depth[a] - depth[b]);
+      for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) idx[i * 3 + k] = order[i] * 3 + k;
+      cityGeo.setIndex(new THREE.BufferAttribute(idx, 1));
+    }
 
     // ---- the sun's own view of it, taken once
     const half = 62;
@@ -787,7 +801,7 @@ export default {
     // soft corals: the only strong colour in the city
     const coralLight = { sunDir, sun: lin(M.sunCol[0], M.sunCol[1] * 0.5), sky: lin(M.amb[0], M.amb[1] * 1.2), ground: lin(M.bounce[0], M.bounce[1]) };
     [['#7a1c4e', '#ff6a8c', '#ffd0d8'], ['#8a3208', '#ff8a34', '#ffd8a0'], ['#3c2a86', '#9a7cff', '#e0d4ff']].forEach(([d, l, t], k) => {
-      const geo = leafyShrub({ rng, light: coralLight, dark: lin(d), leaf: lin(l, 0.85), tip: lin(t, 0.9), puffs: 7, spread: 0.27, size: [0.13, 0.22], cards: 110, cardSize: 0.19, tall: 0.4, density: 5 });
+      const geo = leafyShrub({ rng, light: coralLight, dark: lin(d), leaf: lin(l, 0.85), tip: lin(t, 0.9), puffs: 6, spread: 0.27, size: [0.14, 0.23], cards: 90, cardSize: 0.19, tall: 0.4, density: 5 });
       const base = withSway(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), atmo, { amount: 0.06, speed: 0.9, height: 1, axis: [1, 0.3], key: `drowned-soft${k}` });
       const at = [];
       for (let i = 0; i < 400 && at.length < (lite ? 22 : 40); i++) {
@@ -1061,9 +1075,9 @@ export default {
       cameraAt(t, pos, target) {
         const tall = smoothstep(1.3, 0.6, camera.aspect);
         const s = Math.sin(t * 0.03);
-        const x = lerp(-1.6, 0.6, tall) + Math.sin(t * 0.026) * 1.8;
+        const x = lerp(-1.6, 0.0, tall) + Math.sin(t * 0.026) * 1.8;
         pos.set(x, lerp(4.2, 4.8, tall) + Math.sin(t * 0.041 + 1) * 0.7, lerp(8.5, 12, tall) - 1.8 + s * 2.2);
-        target.set(lerp(0.6, 2.2, tall) + Math.sin(t * 0.019) * 1.4, lerp(6.4, 7.2, tall), -30);
+        target.set(lerp(0.6, 4.2, tall) + Math.sin(t * 0.019) * 1.4, lerp(6.4, 7.2, tall), -30);
       },
       update,
     };
