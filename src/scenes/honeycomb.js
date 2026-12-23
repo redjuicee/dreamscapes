@@ -44,7 +44,7 @@ const MOODS = {
 
 // The picture is drawn into a texture and then put on screen through a lens with a shallow depth of field:
 // that is what makes a small thing look small. Put the scene's contents into the returned group.
-export function createLens({ scene, renderer, camera, focus, blur = 0.03, max = 0.016, dead = 0.04, taps = 34, before, after }) {
+export function createLens({ scene, renderer, camera, focus, blur = 0.03, max = 0.016, dead = 0.04, taps = 34, peak = 14, calm = 0, before, after }) {
   const coarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
   const works = new THREE.Group();
   scene.add(works);
@@ -86,7 +86,7 @@ export function createLens({ scene, renderer, camera, focus, blur = 0.03, max = 
           float c = circle(z);
           if (z > z0) c = min(c, c0 * 1.6); // things behind do not spill over a sharp edge
           float w = smoothstep(r - 0.0022, r + 0.0008, c);
-          vec3 s = min(textureLod(uColor, uv, 0.0).rgb, vec3(14.0));
+          vec3 s = min(textureLod(uColor, uv, 0.0).rgb, vec3(${peak.toFixed(1)} / (1.0 + ${calm.toFixed(1)} * r / max(uBlur.y, 1e-4))));
           acc += s * w;
           sum += w;
         }
