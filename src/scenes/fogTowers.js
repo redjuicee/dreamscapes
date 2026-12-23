@@ -153,6 +153,11 @@ function fogSea(atmo, shared, light) {
         lit += edge * ahead * 0.55 * open;
         lit *= 0.12 + 0.88 * towerShade(p);
         float relief = (h - ${BASE}.0) / 46.0 + (N.y - 0.75) * 0.8;
+        // vapour is never smooth: soft mottling that drifts across the heads and thins with distance
+        float mot = dsFbm((p + vec2(uTime * 7.0, uTime * 3.0)) * 0.021 + 1.5 * vec2(dsNoise(p * 0.011), dsNoise(p * 0.011 + 9.0))) - 0.48;
+        mot *= 1.0 - smoothstep(500.0, 1800.0, dist);
+        lit *= 1.0 + 1.1 * mot;
+        relief += mot * 1.5;
         vec3 c = fogColour(p, lit, relief);
         gl_FragColor = vec4(atmoFog(max(c, 0.0), vView), 1.0);
       }`,
