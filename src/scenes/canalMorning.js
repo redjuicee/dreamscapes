@@ -26,7 +26,7 @@ const MOODS = {
   gold: {
     sky: { zenith: '#3f86d0', horizon: '#ffe4bc', ground: '#8a7a68', skyCurve: 0.7, sun: ['#ffdca0', 2.0], glow: [0.35, 8, 0, 1], horizonGlow: 0.3, stars: 0 },
     clouds: { cover: 0.3, lit: ['#fff4e2', 1.0], shade: '#a8b4cc', opacity: 0.8 },
-    sun: [0.44, 0.5, -0.5], sunC: ['#ffcc88', 3.7], sky2: ['#8cb4ee', 0.6], bounce: ['#d89a68', 0.32], fog: { density: 0.0032, tint: ['#f6d8b0', 0.75] },
+    sun: [0.44, 0.5, -0.5], sunC: ['#ffcc88', 3.7], sky2: ['#8cb4ee', 0.6], bounce: ['#e09a62', 0.4], fog: { density: 0.0032, tint: ['#f6d8b0', 0.75] },
     walls: ['#d8923a', '#c4604a', '#e8c890', '#d87a5c', '#e0a860', '#b85a48', '#ecd8b4', '#cc7c40'], shutter: ['#2a6a48', '#1e5a50', '#3a7a58', '#28566a'],
     water: '#0f5a4c', caustic: 1.0, exposure: 0.9, bloom: [0.3, 0.5, 1.05], rays: { strength: 0.2, threshold: 1.7, tint: '#ffe8c0' },
     grade: { contrast: 1.1, saturation: 1.12, lift: '#0a1420', gain: '#fff8ec' },
@@ -34,15 +34,15 @@ const MOODS = {
   mist: {
     sky: { zenith: '#a8bcd8', horizon: '#f6d8cc', ground: '#a8a0a4', skyCurve: 0.8, sun: ['#ffc8b0', 0.9], glow: [0.4, 5, 0, 1], horizonGlow: 0.4, stars: 0 },
     clouds: { cover: 0.2, lit: ['#ffeae0', 0.9], shade: '#c0c4d8', opacity: 0.5 },
-    sun: [0.44, 0.5, -0.6], sunC: ['#ffc0a0', 0.55], sky2: ['#ccd4e8', 0.86], bounce: ['#d8a898', 0.2], fog: { density: 0.024, tint: ['#efd6d2', 0.8] },
+    sun: [0.44, 0.5, -0.6], sunC: ['#ffb890', 1.1], sky2: ['#b4c4ea', 0.78], bounce: ['#e0a080', 0.24], fog: { density: 0.0165, tint: ['#f2d4c8', 0.75] },
     walls: ['#d8a868', '#c88078', '#e8d4b0', '#d89a88', '#dcb888', '#b8746c', '#ecdcc8', '#c89470'], shutter: ['#4a7a68', '#4a7078', '#5a8470', '#58707c'],
     water: '#2c4a50', caustic: 0.15, exposure: 0.92, bloom: [0.4, 0.6, 0.95],
-    grade: { contrast: 1.06, saturation: 1.06, lift: '#1c1c30', gain: '#fff6f2' }, wisp: 1,
+    grade: { contrast: 1.16, saturation: 1.14, lift: '#0c1020', gain: '#fff4ec' }, wisp: 1,
   },
   rain: {
     sky: { zenith: '#6a7c92', horizon: '#a8b4ba', ground: '#6a7072', skyCurve: 0.8, sun: ['#d8e0e8', 0.4], glow: [0.2, 4, 0, 1], horizonGlow: 0.1, stars: 0 },
     clouds: { cover: 0.75, lit: ['#c8d0d8', 0.85], shade: '#7a8694', opacity: 0.9 },
-    sun: [0.44, 0.7, -0.5], sunC: ['#d8e0e8', 0.12], sky2: ['#b4c4d4', 0.72], bounce: ['#a88a78', 0.18], fog: { density: 0.012, tint: ['#9caab4', 0.8] },
+    sun: [0.44, 0.7, -0.5], sunC: ['#d8e0e8', 0.12], sky2: ['#b8c8da', 1.2], bounce: ['#b08a70', 0.3], fog: { density: 0.0095, tint: ['#9caab4', 0.8] },
     walls: ['#c07a2c', '#a84a3c', '#d0b07c', '#b86048', '#c48c48', '#9a4438', '#d4bc98', '#b06634'], shutter: ['#1e5a3c', '#184a44', '#2a6448', '#1e4456'],
     water: '#143430', caustic: 0, exposure: 0.95, bloom: [0.4, 0.55, 0.85], windows: 0.42, wet: 1,
     grade: { contrast: 1.1, saturation: 1.12, lift: '#0c1622', gain: '#f8faff' },
