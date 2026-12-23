@@ -78,7 +78,8 @@ float sunShadow(vec3 p, vec3 n) {
 
 // The material for builder() meshes: each kind of surface is a snippet that edits c (colour), N, gloss,
 // thin (how much light comes through from behind) and glow; the light is the same for all of them.
-export function surfaces(atmo, { name, uniforms, pars = '', vert = '', code, light = 'float sunny = 1.0;', side = THREE.DoubleSide }) {
+// `env` is what a glossy surface mirrors in direction R.
+export function surfaces(atmo, { name, uniforms, pars = '', vert = '', code, light = 'float sunny = 1.0;', env = 'atmoBase(vec3(R.x, abs(R.y) + 0.03, R.z))', side = THREE.DoubleSide }) {
   return new THREE.ShaderMaterial({
     name,
     side,
@@ -151,7 +152,7 @@ export function surfaces(atmo, { name, uniforms, pars = '', vert = '', code, lig
         if (gloss > 0.0) {
           vec3 R = reflect(-V, N);
           float f = 0.04 + 0.96 * pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 5.0);
-          col += atmoBase(vec3(R.x, abs(R.y) + 0.03, R.z)) * f * gloss * ao;
+          col += ${env} * f * gloss * ao;
           col += uSunC * sunny * pow(max(dot(R, uSunDir), 0.0), tight) * gloss * (0.1 + 0.012 * tight) * step(0.0, nl);
         }
         col += glow;
