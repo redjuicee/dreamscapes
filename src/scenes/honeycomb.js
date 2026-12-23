@@ -110,6 +110,9 @@ export function createLens({ scene, renderer, camera, focus, blur = 0.03, max = 
     if (busy) return;
     busy = true;
     const back = renderer.getRenderTarget();
+    // the composer switches clearing off for its own pass; these pictures each need a clean sheet
+    const clears = renderer.autoClear;
+    renderer.autoClear = true;
     renderer.getDrawingBufferSize(size);
     if (target.width !== size.x || target.height !== size.y) target.setSize(size.x, size.y);
     works.visible = true;
@@ -119,6 +122,7 @@ export function createLens({ scene, renderer, camera, focus, blur = 0.03, max = 
     renderer.setRenderTarget(target);
     renderer.render(scene, camera);
     renderer.setRenderTarget(back);
+    renderer.autoClear = clears;
     works.visible = false;
     if (sky) sky.visible = false;
     lens.visible = true;
