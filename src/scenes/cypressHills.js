@@ -433,10 +433,10 @@ export default {
           turf = mix(turf, vec3(0.62, 0.035, 0.015), reds * smoothstep(0.5, 0.75, dsNoise(p * 2.1)) * 0.75 * (1.0 - smoothstep(-34.0, -20.0, p.y)));
           alb = mix(alb, turf, meadow);
 
-          vec4 m = vec4(0.0, 1.0, 0.0, 0.0);
           vec2 uv = (p - uArea.xy) / uArea.z;
           vec2 rim = abs(uv - 0.5);
-          if (max(rim.x, rim.y) < 0.498) m = texture2D(uNear, uv);
+          vec4 m = texture2D(uNear, uv);
+          if (max(rim.x, rim.y) > 0.498) m = vec4(0.0, 1.0, 0.0, 0.0);
           // the white road, its two worn tracks and grassy crown
           float rd = m.g * 255.0 / 12.0;
           float road = 1.0 - smoothstep(1.9, 2.5, rd + (dsNoise(p * 0.8) - 0.5) * 0.7);

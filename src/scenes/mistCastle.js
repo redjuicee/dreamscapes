@@ -53,7 +53,7 @@ const LIGHT_GLSL = /* glsl */ `
   float castleTop(vec2 q) {
     vec2 uv = q / ${HM.size.toFixed(1)} + 0.5;
     vec2 e = abs(uv - 0.5);
-    return max(e.x, e.y) > 0.495 ? -200.0 : texture2D(uCastle, uv).r;
+    return max(e.x, e.y) > 0.495 ? -200.0 : textureLod(uCastle, uv, 0.0).r;
   }
   float castleSun(vec3 w) {
     vec3 p = w - vec3(${TOP.map((v) => v.toFixed(1)).join(', ')});
