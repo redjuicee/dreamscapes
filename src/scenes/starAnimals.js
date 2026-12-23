@@ -195,7 +195,7 @@ const CAST = [
   { pose: whale, a0: 13, el: 28.6, k: 11.4, dir: -1, box: [-1.6, -0.95, 1.2, 0.95], lane: 0, melt: 0.05 },
   { pose: stag, a0: -20, el: 10.4, k: 10.8, dir: 1, box: [-0.95, -1.05, 1.15, 1.5], lane: 1, melt: 0.03 },
   { pose: fox, a0: 17.5, el: 9.4, k: 10.4, dir: 1, box: [-1.55, -0.85, 1.15, 0.75], lane: 1, melt: 0.035 },
-  { pose: heron, a0: -26, el: 27.2, k: 8.0, dir: -1, box: [-1.25, -1.05, 1.05, 1.25], lane: 0, melt: 0.022 },
+  { pose: heron, a0: -26, el: 26.4, k: 7.8, dir: -1, box: [-1.25, -1.05, 1.05, 1.25], lane: 0, melt: 0.022 },
 ];
 
 const FIRE = [1.7, 0.42, -4.2];
@@ -264,7 +264,7 @@ export default {
       cameraAt(t, pos, target) {
         const tall = clamp((1.3 - camera.aspect) / 0.75, 0, 1);
         pos.set(Math.sin(t * 0.023) * 0.9, 1.95 + 0.12 * Math.sin(t * 0.03), lerp(12.2, 14.5, tall) + Math.sin(t * 0.017) * 0.5);
-        const a = Math.sin(t * 0.019) * 0.045, e = lerp(15.4, 14.4, tall) * R + Math.sin(t * 0.013) * 0.012;
+        const a = Math.sin(t * 0.019) * 0.045, e = lerp(15.2, 14.4, tall) * R + Math.sin(t * 0.013) * 0.012;
         target.set(pos.x + Math.sin(a) * 100, pos.y + Math.tan(e) * 100, pos.z - Math.cos(a) * 100);
       },
     };

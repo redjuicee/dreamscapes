@@ -38,7 +38,7 @@ const DOMES = [
   { x: 62, z: -46, r: 17, theme: 'autumn' },
 ];
 const WALL = 1.7; // the ring each dome stands on
-const LOOP = { x: -2, z: 16.5, a: 27, b: 6.5 }; // the rover's round
+const LOOP = { x: -2, z: 18.2, a: 27, b: 5 }; // the rover's round
 const PAD = [-60, -44];
 
 export default {
@@ -207,7 +207,7 @@ export default {
     for (const [x, z, h] of [[-44, -14, 9], [46, -20, 11]]) { const y = ground(x, z); hard.rod([[x, y - 0.5, z], [x, y + h, z]], 0.14, steel, 4, 0, 5); for (let k = 0; k < 3; k++) { const a = k * 2.094; hard.rod([[x, y + h * 0.7, z], [x + Math.cos(a) * 2.6, y, z + Math.sin(a) * 2.6]], 0.03, steel, 4, 0, 3); } hard.at(x, y + h, z, 0.5, -0.9).lathe(0, 0, 0, [[0.1, 0], [0.9, 0.2], [1.6, 0.75]], 18, white, 1); hard.lathe(0, 0, 0, [[1.6, 0.75], [0.9, 0.24], [0.1, 0.05]], 18, grey, 1); hard.home(); hard.lathe(x, y + h + 1, z, [[0.03, 0], [0.13, 0.12], [0.03, 0.25]], 6, lin('#ff5c48'), 3, 1.8); halo.push(x, y + h + 1.1, z); }
     for (let i = 0; i < 5; i++) { const x = 47 + i * 5.4, z = -8 + i * 1.6, y = ground(x, z); hard.rod([[x, y - 0.3, z], [x, y + 1.6, z]], 0.1, steel, 4, 0, 5); hard.at(x, y + 1.9, z, 0.5, 0.75).box(0, 0, 0, 4.6, 0.12, 2.6, steel, 4); hard.box(0, 0.08, 0, 4.4, 0.06, 2.4, lin('#1c2c64'), 6); hard.home(); }
     // someone out in a suit, looking at the view
-    { const x = -3.6, z = 18.2, y = ground(x, z) - 0.02; hard.at(x, y, z, 0.5); for (const s of [-1, 1]) { hard.rod([[s * 0.16, 0.05, 0], [s * 0.17, 0.5, 0.03], [s * 0.14, 0.95, 0]], 0.13, white, 1, 0, 8); hard.rod([[s * 0.32, 1.45, 0], [s * 0.46, 1.15, 0.04], [s * 0.4, 0.88, 0.14]], 0.1, white, 1, 0, 8); hard.box(s * 0.16, 0.06, 0.06, 0.24, 0.14, 0.42, grey, 1); } hard.lathe(0, 0.85, 0, [[0.26, 0], [0.34, 0.25], [0.35, 0.6], [0.2, 0.78]], 12, white, 1); hard.box(0, 1.35, 0.33, 0.52, 0.72, 0.24, grey, 1); hard.box(0, 1.6, 0.46, 0.3, 0.08, 0.03, orange, 4); hard.lathe(0, 1.58, 0, [[0.1, 0], [0.26, 0.12], [0.28, 0.3], [0.17, 0.5], [0.02, 0.56]], 14, white, 1); hard.lathe(0, 1.7, -0.07, [[0.1, 0], [0.25, 0.1], [0.22, 0.24], [0.05, 0.34]], 14, gold, 5); hard.home(); }
+    { const x = -3.6, z = 18.6, y = ground(x, z) - 0.02; hard.at(x, y, z, 0.5); for (const s of [-1, 1]) { hard.rod([[s * 0.16, 0.05, 0], [s * 0.17, 0.5, 0.03], [s * 0.14, 0.95, 0]], 0.13, white, 1, 0, 8); hard.rod([[s * 0.32, 1.45, 0], [s * 0.46, 1.15, 0.04], [s * 0.4, 0.88, 0.14]], 0.1, white, 1, 0, 8); hard.box(s * 0.16, 0.06, 0.06, 0.24, 0.14, 0.42, grey, 1); } hard.lathe(0, 0.85, 0, [[0.26, 0], [0.34, 0.25], [0.35, 0.6], [0.2, 0.78]], 12, white, 1); hard.box(0, 1.35, 0.33, 0.52, 0.72, 0.24, grey, 1); hard.box(0, 1.6, 0.46, 0.3, 0.08, 0.03, orange, 4); hard.lathe(0, 1.58, 0, [[0.1, 0], [0.26, 0.12], [0.28, 0.3], [0.17, 0.5], [0.02, 0.56]], 14, white, 1); hard.lathe(0, 1.7, -0.07, [[0.1, 0], [0.25, 0.1], [0.22, 0.24], [0.05, 0.34]], 14, gold, 5); hard.home(); }
 
     const rocks = (() => {
       const raw = new THREE.IcosahedronGeometry(1, 3); raw.deleteAttribute('uv'); raw.deleteAttribute('normal');
