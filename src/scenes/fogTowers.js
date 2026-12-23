@@ -106,6 +106,35 @@ vec3 fogColour(vec2 p, float lit, float relief) {
 }
 `;
 
+// The colour of the fog's surface at p. The feet of the towers ask for it too, so they end in exactly
+// the fog that laps against them.
+const SEA_GLSL = /* glsl */ `
+vec3 seaColour(vec2 p, vec3 V, float dist, float h, int oct) {
+  float e = 5.0 + dist * 0.007;
+  vec3 N = vec3(h - fogH(p + vec2(e, 0.0), oct), e, h - fogH(p + vec2(0.0, e), oct));
+  N /= max(length(N), 1e-3);
+  vec2 sd = uSunDir.xz / max(length(uSunDir.xz), 1e-3);
+  float up = max(uSunDir.y, 0.05) / max(length(uSunDir.xz), 0.05);
+  // is something between here and the sun? two looks along the way
+  float block = max(fogH(p + sd * 34.0, 2) - h - 34.0 * up, fogH(p + sd * 105.0, 1) - h - 105.0 * up + 6.0);
+  float open = 1.0 - smoothstep(-8.0, 26.0, block);
+  // fog scatters: light wraps round the billows and soaks in at their edges
+  float nl = dot(N, uSunDir);
+  float lit = (0.25 * smoothstep(-0.3, 0.3, nl) + 1.15 * smoothstep(0.06, 0.62, nl)) * (0.25 + 0.75 * open);
+  float edge = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.5);
+  float ahead = pow(max(dot(-V, uSunDir), 0.0), 4.0);
+  lit += edge * ahead * 0.55 * open;
+  lit *= 0.12 + 0.88 * towerShade(p);
+  float relief = (h - ${BASE}.0) / 46.0 + (N.y - 0.75) * 0.8;
+  // vapour is never smooth: soft mottling that drifts across the heads and thins with distance
+  float mot = dsFbm((p + vec2(uTime * 7.0, uTime * 3.0)) * 0.021 + 1.5 * vec2(dsNoise(p * 0.011), dsNoise(p * 0.011 + 9.0))) - 0.48;
+  mot *= 1.0 - smoothstep(500.0, 1800.0, dist);
+  lit *= 1.0 + 1.1 * mot;
+  relief += mot * 1.5;
+  return fogColour(p, lit, relief);
+}
+`;
+
 function fogSea(atmo, shared, light) {
   const n = light ? 170 : 250;
   const g = new THREE.PlaneGeometry(2, 2, n, n);
@@ -128,37 +157,15 @@ function fogSea(atmo, shared, light) {
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader:
-      NOISE_GLSL + ATMO_GLSL + FOG_GLSL + /* glsl */ `
+      NOISE_GLSL + ATMO_GLSL + FOG_GLSL + SEA_GLSL + /* glsl */ `
       varying vec3 vP;
       varying vec3 vView;
       void main() {
         float dist = length(vView);
         vec2 p = vP.xz;
         int oct = dist < 380.0 ? 4 : (dist < 1000.0 ? 3 : (dist < 2200.0 ? 2 : 1));
-        float e = 5.0 + dist * 0.007;
-        float h = fogH(p, oct);
-        vec3 N = vec3(h - fogH(p + vec2(e, 0.0), oct), e, h - fogH(p + vec2(0.0, e), oct));
-        N /= max(length(N), 1e-3);
-        vec2 sd = uSunDir.xz / max(length(uSunDir.xz), 1e-3);
-        float up = max(uSunDir.y, 0.05) / max(length(uSunDir.xz), 0.05);
-        // is something between here and the sun? two looks along the way
-        float block = max(fogH(p + sd * 34.0, 2) - vP.y - 34.0 * up, fogH(p + sd * 105.0, 1) - vP.y - 105.0 * up + 6.0);
-        float open = 1.0 - smoothstep(-8.0, 26.0, block);
-        // fog scatters: light wraps round the billows and soaks in at their edges
-        float nl = dot(N, uSunDir);
-        float lit = (0.25 * smoothstep(-0.3, 0.3, nl) + 1.15 * smoothstep(0.06, 0.62, nl)) * (0.25 + 0.75 * open);
         vec3 V = -normalize((vec4(vView, 0.0) * viewMatrix).xyz);
-        float edge = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.5);
-        float ahead = pow(max(dot(-V, uSunDir), 0.0), 4.0);
-        lit += edge * ahead * 0.55 * open;
-        lit *= 0.12 + 0.88 * towerShade(p);
-        float relief = (h - ${BASE}.0) / 46.0 + (N.y - 0.75) * 0.8;
-        // vapour is never smooth: soft mottling that drifts across the heads and thins with distance
-        float mot = dsFbm((p + vec2(uTime * 7.0, uTime * 3.0)) * 0.021 + 1.5 * vec2(dsNoise(p * 0.011), dsNoise(p * 0.011 + 9.0))) - 0.48;
-        mot *= 1.0 - smoothstep(500.0, 1800.0, dist);
-        lit *= 1.0 + 1.1 * mot;
-        relief += mot * 1.5;
-        vec3 c = fogColour(p, lit, relief);
+        vec3 c = seaColour(p, V, dist, fogH(p, oct), oct);
         gl_FragColor = vec4(atmoFog(max(c, 0.0), vView), 1.0);
       }`,
   });
@@ -343,7 +350,7 @@ function towerMaterial(atmo, shared) {
         gl_Position = projectionMatrix * mv;
       }`,
     fragmentShader:
-      NOISE_GLSL + ATMO_GLSL + FOG_GLSL + /* glsl */ `
+      NOISE_GLSL + ATMO_GLSL + FOG_GLSL + SEA_GLSL + /* glsl */ `
       uniform vec3 uAmb;
       uniform float uSunK;
       uniform vec4 uWin;      // colour, share of windows lit
@@ -409,10 +416,10 @@ function towerMaterial(atmo, shared) {
           col *= 0.86 + 0.2 * smoothstep(0.1, 0.25, abs(fract(vF.y / 4.0) - 0.5));
         }
         // the foot of it goes down into the fog
-        float puff = (dsNoise(vec2(vF.x * 0.045 + uTime * 0.05, vP.y * 0.05 + seed * 9.0)) - 0.5) * 40.0;
-        float sink = 1.0 - smoothstep(-10.0, 58.0, over + puff);
+        float puff = (dsNoise(vec2(vF.x * 0.045 + uTime * 0.05, vP.y * 0.05 + seed * 9.0)) - 0.5) * 34.0;
+        float sink = 1.0 - smoothstep(0.0, 64.0, over + puff * smoothstep(0.0, 30.0, over));
         if (sink > 0.0) {
-          vec3 f = fogColour(vP.xz, 0.42 * (0.4 + 0.6 * smoothstep(-0.4, 0.8, dot(N, uSunDir))), (h - ${BASE}.0) / 46.0 + 0.1);
+          vec3 f = seaColour(vP.xz, V, dist, h, 2);
           col = mix(col, f, sink);
         }
         gl_FragColor = vec4(atmoFog(max(col, 0.0), vView), 1.0);
