@@ -135,6 +135,8 @@ export function createLens({ scene, renderer, camera, focus, blur = 0.03, max = 
       works.visible = false;
       if (sky) sky.visible = false;
     },
+    // draw the usual sky inside the lens only, not again behind it
+    useSky: () => (sky = scene.children.find((o) => o.material?.name === 'Sky') ?? null),
     // what lies behind everything: it takes the place of the usual sky, which main.js then leaves out
     setSky(mesh) {
       sky = mesh;
