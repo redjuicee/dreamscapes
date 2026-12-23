@@ -284,6 +284,33 @@ export default {
     room.renderOrder = -999;
     scene.add(room);
 
+    // the room as the metal will see it, worked out once
+    const seen = new THREE.WebGLRenderTarget(1024, 256, { type: THREE.HalfFloatType });
+    u.uEnvMap = { value: seen.texture };
+    {
+      const sheet = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), shader('MusicEnv', /* glsl */ `
+        varying vec2 vUv;
+        void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`, /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          float tile = min(floor(vUv.x * 4.0), 3.0);
+          vec2 o = vec2(vUv.x * 4.0 - tile, vUv.y) * 2.0 - 1.0;
+          vec3 d = vec3(o.x, 1.0 - abs(o.x) - abs(o.y), o.y);
+          if (d.y < 0.0) d.xz = (1.0 - abs(d.zx)) * vec2(d.x < 0.0 ? -1.0 : 1.0, d.z < 0.0 ? -1.0 : 1.0);
+          float blur = tile < 0.5 ? 0.03 : (tile < 1.5 ? 0.09 : (tile < 2.5 ? 0.18 : 0.45));
+          gl_FragColor = vec4(envAt(normalize(d), blur), 1.0);
+        }`, { depthTest: false, depthWrite: false }));
+      sheet.frustumCulled = false;
+      const once = new THREE.Scene();
+      once.add(sheet);
+      const before = renderer.getRenderTarget();
+      renderer.setRenderTarget(seen);
+      renderer.render(once, camera);
+      renderer.setRenderTarget(before);
+      sheet.geometry.dispose();
+      sheet.material.dispose();
+    }
+
     // --- one material for everything, by kind ---------------------------------------------------------------
     const stuff = shader('MusicStuff', /* glsl */ `
       attribute vec3 color;
@@ -335,17 +362,30 @@ export default {
       varying vec3 vAlong;
       varying vec3 vColor;
       varying vec4 vInfo;
+      uniform sampler2D uEnvMap;
+      vec3 envTile(vec2 o, float tile) { return texture2D(uEnvMap, vec2((tile + clamp(o.x, 0.003, 0.997)) * 0.25, clamp(o.y, 0.003, 0.997))).rgb; }
+      // the same room, worked out once at four sharpnesses and folded onto squares
+      vec3 envTex(vec3 rd, float blur) {
+        vec3 a = abs(rd);
+        vec2 o = rd.xz / max(a.x + a.y + a.z, 1e-4);
+        if (rd.y < 0.0) o = (1.0 - abs(o.yx)) * vec2(o.x < 0.0 ? -1.0 : 1.0, o.y < 0.0 ? -1.0 : 1.0);
+        o = o * 0.5 + 0.5;
+        float l = blur < 0.09 ? (blur - 0.03) / 0.06 : (blur < 0.18 ? 1.0 + (blur - 0.09) / 0.09 : 2.0 + (blur - 0.18) / 0.27);
+        l = clamp(l, 0.0, 2.999);
+        float i = floor(l);
+        return mix(envTile(o, i), envTile(o, i + 1.0), l - i);
+      }
       float shadowAt(vec3 P, vec3 N) {
         vec4 s = uShadowMatrix * vec4(P + N * 0.08, 1.0);
         vec3 q = s.xyz / max(s.w, 0.1) * 0.5 + 0.5;
         if (q.x < 0.01 || q.x > 0.99 || q.y < 0.01 || q.y > 0.99 || q.z > 0.9999) return 1.0;
         float turn = dsHash12(gl_FragCoord.xy) * 6.283;
         float lit = 0.0;
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < 6; i++) {
           float a = turn + float(i) * 2.4;
-          lit += step(q.z - 0.0004, texture2D(uShadowMap, q.xy + vec2(cos(a), sin(a)) * sqrt((float(i) + 0.5) / 8.0) * 0.0022).r);
+          lit += step(q.z - 0.0004, texture2D(uShadowMap, q.xy + vec2(cos(a), sin(a)) * sqrt((float(i) + 0.5) / 6.0) * 0.0022).r);
         }
-        return lit / 8.0;
+        return lit / 6.0;
       }
       // carved leaves running along a strip: height of the relief
       float leafAt(vec2 p, float turn, float len, float wide) {
@@ -451,7 +491,7 @@ export default {
           for (int i = 0; i < 3; i++) {
             float o = (float(i) - 1.0) * 1.3 * spread + (grit - 0.5) * spread * 0.9;
             vec3 R = reflect(-V, normalize(N + T * o));
-            vec3 e = envAt(R, blur);
+            vec3 e = envTex(R, blur);
             // looking down into the box it finds velvet and brass, not the room
             float down = smoothstep(0.05, -0.35, R.y) * inBox;
             acc += mix(e, uVelvet * 0.12 + vec3(0.1, 0.055, 0.02) * (uHemiUp + lamp * 0.12), down);
@@ -472,11 +512,11 @@ export default {
         } else if (kind == ${K.pearl}.0) {
           vec3 R = reflect(-V, N);
           vec3 lustre = mix(vec3(1.0, 0.82, 0.8), vec3(0.8, 0.95, 1.0), smoothstep(-0.5, 0.7, R.y + 0.4 * R.x));
-          col = vec3(0.86, 0.8, 0.74) * lustre * (lamp * sh * (nl * 0.6 + 0.12) + amb * 1.2) + envAt(R, 0.1) * (0.1 + 0.5 * pow(1.0 - nv, 3.0)) * ao;
+          col = vec3(0.86, 0.8, 0.74) * lustre * (lamp * sh * (nl * 0.6 + 0.12) + amb * 1.2) + envTex(R, 0.1) * (0.1 + 0.5 * pow(1.0 - nv, 3.0)) * ao;
         } else if (kind == ${K.gem}.0) {
           vec3 in1 = refract(-V, N, 0.42);
           vec3 back = reflect(in1, normalize(vec3(sin(vWorld.x * 9.0), 1.6, cos(vWorld.z * 9.0))));
-          col = uGem * (envAt(-back, 0.1) * 2.4 + 0.1 * lamp * sh) + envAt(reflect(-V, N), 0.02) * (0.1 + 0.8 * pow(1.0 - nv, 4.0));
+          col = uGem * (envTex(-back, 0.1) * 2.4 + 0.1 * lamp * sh) + envTex(reflect(-V, N), 0.02) * (0.1 + 0.8 * pow(1.0 - nv, 4.0));
         } else {
           // wood, plain or carved, under old varnish
           float lie = vInfo.y;
@@ -509,7 +549,7 @@ export default {
           float nlw = max(dot(Nw, L), 0.0);
           col = c * (lamp * nlw * sh + amb * 1.1) * cut;
           vec3 R = reflect(-V, Nw);
-          col += envAt(R, 0.14) * (0.035 + 0.5 * pow(1.0 - max(dot(Nw, V), 0.0), 5.0)) * ao * cut;
+          col += envTex(R, 0.14) * (0.035 + 0.5 * pow(1.0 - max(dot(Nw, V), 0.0), 5.0)) * ao * cut;
           col += lamp * pow(max(dot(R, L), 0.0), 50.0) * 0.16 * sh;
         }
         gl_FragColor = vec4(col, 1.0);
@@ -943,7 +983,7 @@ export default {
     const flat = new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide });
     const keeper = new THREE.Object3D();
     keeper.dispose = () => {
-      for (const q of [target.depthTexture, target, behind, map, depth, flat]) q.dispose();
+      for (const q of [target.depthTexture, target, behind, seen, map, depth, flat]) q.dispose();
     };
     scene.add(keeper);
 
@@ -963,6 +1003,7 @@ export default {
     ghost.matrixWorldAutoUpdate = false;
     const size = new THREE.Vector2();
     const focusAt = new THREE.Vector3();
+    let frames = 0;
 
     function update(t) {
       const turned = t * TURN;
@@ -990,20 +1031,24 @@ export default {
       room.visible = true;
       lens.visible = false;
 
+      renderer.getDrawingBufferSize(size);
+      const fresh = target.width !== size.x || target.height !== size.y;
+      // the works turn slowly: shadows and mirror take turns, a frame each
+      const turnOf = frames++ % 2;
+
       // shadows
       room.visible = false;
       mirror.visible = false;
       dust.visible = false;
       scene.overrideMaterial = flat;
       renderer.setRenderTarget(map);
-      renderer.clear();
-      renderer.render(scene, lampCam);
+      if (fresh || turnOf === 0) renderer.clear();
+      if (fresh || turnOf === 0) renderer.render(scene, lampCam);
       scene.overrideMaterial = null;
       dust.visible = true;
       room.visible = true;
 
-      renderer.getDrawingBufferSize(size);
-      if (target.width !== size.x || target.height !== size.y) {
+      if (fresh) {
         target.setSize(size.x, size.y);
         behind.setSize(Math.max(2, Math.round(size.x * 0.5)), Math.max(2, Math.round(size.y * 0.5)));
       }
@@ -1016,9 +1061,11 @@ export default {
       ghost.matrixWorld.multiplyMatrices(flip, camera.matrixWorld);
       ghost.matrixWorldInverse.multiplyMatrices(camera.matrixWorldInverse, flip);
       lid.visible = false;
-      renderer.setRenderTarget(behind);
-      renderer.clear();
-      renderer.render(scene, ghost);
+      if (fresh || turnOf === 1) {
+        renderer.setRenderTarget(behind);
+        renderer.clear();
+        renderer.render(scene, ghost);
+      }
       lid.visible = true;
       mirror.visible = true;
       // the picture
