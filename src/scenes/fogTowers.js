@@ -134,7 +134,7 @@ function fogSea(atmo, shared, light) {
       void main() {
         float dist = length(vView);
         vec2 p = vP.xz;
-        int oct = dist < 600.0 ? 4 : (dist < 1500.0 ? 3 : (dist < 3000.0 ? 2 : 1));
+        int oct = dist < 380.0 ? 4 : (dist < 1000.0 ? 3 : (dist < 2200.0 ? 2 : 1));
         float e = 5.0 + dist * 0.007;
         float h = fogH(p, oct);
         vec3 N = vec3(h - fogH(p + vec2(e, 0.0), oct), e, h - fogH(p + vec2(0.0, e), oct));
@@ -368,7 +368,7 @@ function towerMaterial(atmo, shared) {
         float dist = max(length(V), 1e-3);
         V /= dist;
         float style = floor(vF.z + 0.5), seed = vF.w;
-        float h = fogH(vP.xz, 2);
+        float h = vP.y > 335.0 ? 230.0 : fogH(vP.xz, 2); // high up the fog can't reach: spare the work
         float over = vP.y - h;
         float sun = max(dot(N, uSunDir), 0.0) * uSunK * (0.3 + 0.7 * smoothstep(0.0, 90.0, over)) * step(0.0, uSunDir.y + 0.06);
         vec3 fill = uAmb * (0.6 + 0.4 * N.y) + (uFogLit * 0.16 + uFogShade * 0.1) * (0.6 - 0.4 * N.y) + uCityGlow * 0.12 * exp(-max(over, 0.0) / 70.0);
