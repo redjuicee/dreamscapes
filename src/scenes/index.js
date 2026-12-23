@@ -59,6 +59,26 @@ import rainyWindow from './rainyWindow.js';
 import washingLines from './washingLines.js';
 import desertHighway from './desertHighway.js';
 import blockIsle from './blockIsle.js';
+import shipInABottle from './shipInABottle.js';
+import pocketPlanet from './pocketPlanet.js';
+import musicBox from './musicBox.js';
+import knittedHills from './knittedHills.js';
+import koiPond from './koiPond.js';
+import flamingoLake from './flamingoLake.js';
+import bubbleIce from './bubbleIce.js';
+import drownedCity from './drownedCity.js';
+import cypressHills from './cypressHills.js';
+import monarchGrove from './monarchGrove.js';
+import mistCastle from './mistCastle.js';
+import glenViaduct from './glenViaduct.js';
+import fireworksBay from './fireworksBay.js';
+import lampBazaar from './lampBazaar.js';
+import fogTowers from './fogTowers.js';
+import canalMorning from './canalMorning.js';
+import gardenStation from './gardenStation.js';
+import starDome from './starDome.js';
+import kaleidoscope from './kaleidoscope.js';
+import blueSunset from './blueSunset.js';
 
 export const SCENES = [
   goldenSea,
@@ -122,4 +142,24 @@ export const SCENES = [
   washingLines,
   desertHighway,
   blockIsle,
+  shipInABottle,
+  pocketPlanet,
+  musicBox,
+  knittedHills,
+  koiPond,
+  flamingoLake,
+  bubbleIce,
+  drownedCity,
+  cypressHills,
+  monarchGrove,
+  mistCastle,
+  glenViaduct,
+  fireworksBay,
+  lampBazaar,
+  fogTowers,
+  canalMorning,
+  gardenStation,
+  starDome,
+  kaleidoscope,
+  blueSunset,
 ];
