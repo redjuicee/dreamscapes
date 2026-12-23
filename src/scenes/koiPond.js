@@ -593,7 +593,7 @@ export default {
   title: 'Koi Pond',
   subtitle: 'Koi gliding under lily pads, seen from just above the water',
   swatch: ['#14504c', '#f0683a'],
-  seed: 7,
+  seed: 2,
 
   build({ scene, atmo, rng, camera, addUpdater }) {
     const moodName = rng.pick(['autumn', 'blossom', 'rain', 'moon']);
