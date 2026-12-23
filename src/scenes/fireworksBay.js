@@ -60,7 +60,7 @@ const MOODS = {
     clouds: { cover: 0.34, lit: ['#ff9a9a', 0.75], shade: '#4a3a80', opacity: 0.75 },
     fog: { density: 0.0007, falloff: 0.008, tint: ['#7a5a9a', 0.35] },
     ambient: ['#9a88d8', 0.6], snow: 0,
-    land: ['#3c4a3a', '#6a6a48'], tree: '#2e4238', roof: ['#a84a34', '#84402e', '#b8663e'], wall: ['#f0dcc0', '#e8c8a8', '#d8d0c4'],
+    land: ['#3c4a3a', '#6a6a48'], tree: '#2e4238', roof: ['#a84a34', '#84402e', '#b8663e'], wall: ['#b88a68', '#a87258', '#9a8c82'],
     window: ['#ffc878', 3.0], lamp: '#ffc070', smoke: '#a08ab8',
     show: { peony: 5, mum: 3, willow: 3, ring: 3, palm: 2, crackle: 2, fan: 1.6 },
     cols: [['#ffd070', '#ff4a2a'], ['#ff2a80', '#ff9ac0'], ['#d8f0ff', '#4aa0ff'], ['#ff6ae0', '#8a4aff'], ['#ffcc20', '#ff7a30'], ['#ff2a3a', '#ffc040'], ['#30f0c0', '#e0ff80']],
