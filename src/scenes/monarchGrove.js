@@ -481,7 +481,7 @@ function wingPair() {
 
 const WING_FRAGMENT = NOISE_GLSL + ATMO_GLSL + LIGHT_GLSL + WING_GLSL + /* glsl */ `
   uniform float uWing;
-  varying vec2 vQ; varying vec3 vW; varying vec3 vN; varying vec3 vView; varying float vSeed; varying float vOut;
+  varying vec2 vQ; varying vec3 vW; varying vec3 vN; varying vec3 vView; varying float vSeed; varying float vOut; varying float vSun;
   void main() {
     // the upper side is the one that faces away from the folded pair
     bool top = gl_FrontFacing == (vOut > 0.0);
@@ -489,7 +489,7 @@ const WING_FRAGMENT = NOISE_GLSL + ATMO_GLSL + LIGHT_GLSL + WING_GLSL + /* glsl 
     float cover = clamp(c.a + 0.5, 0.0, 1.0);
     if (cover < 0.1) discard;
     vec3 N = normalize(vN + vec3(0.0, 1e-5, 0.0));
-    float sun = sunThrough(vW);
+    float sun = vSun;
     vec3 ray = (vW - cameraPosition) / max(length(vW - cameraPosition), 1e-3);
     float along = max(dot(ray, uSunDir), 0.0);
     float d = abs(dot(N, uSunDir));
@@ -503,6 +503,9 @@ function restingWings(atmo, shared, M, rest, rng) {
   const g = wingPair();
   const n = rest.length;
   const A = new Float32Array(n * 4), B = new Float32Array(n * 4), C = new Float32Array(n * 4);
+  // nearest first, so the wings hidden behind others are never shaded; a wing is small enough to take one
+  // reading of the sun, in its vertex shader
+  rest.sort((a, b) => Math.hypot(...a.p) - Math.hypot(...b.p));
   rest.forEach((o, i) => {
     A.set([...o.p, o.size], i * 4);
     B.set([o.n.x, o.n.y, o.n.z, o.fold], i * 4);
@@ -517,7 +520,7 @@ function restingWings(atmo, shared, M, rest, rng) {
     uniforms: { ...atmo.uniforms, ...shared, uWing: { value: M.wing } },
     vertexShader: NOISE_GLSL + `uniform float uTime;\n${LIGHT_GLSL}` + /* glsl */ `
       attribute vec4 aA; attribute vec4 aB; attribute vec4 aC;
-      varying vec2 vQ; varying vec3 vW; varying vec3 vN; varying vec3 vView; varying float vSeed; varying float vOut;
+      varying vec2 vQ; varying vec3 vW; varying vec3 vN; varying vec3 vView; varying float vSeed; varying float vOut; varying float vSun;
       void main() {
         float seed = fract(aC.w);
         float wake = step(1.0, aC.w);
@@ -526,7 +529,8 @@ function restingWings(atmo, shared, M, rest, rng) {
         u /= max(length(u), 1e-3);
         vec3 r = cross(u, n);
         // in the sun they fan their wings, slowly, each in its own time
-        float warm = wake * sunThrough(aA.xyz);
+        vSun = sunThrough(aA.xyz);
+        float warm = wake * vSun;
         float beat = smoothstep(0.35, 1.0, sin(uTime * (0.7 + seed) + seed * 60.0));
         float fold = mix(aB.w, 0.15 + 0.5 * seed, warm * (0.35 + 0.65 * beat));
         vec3 d = r * sign(position.x + (gl_VertexID < 4 ? 1e-3 : -1e-3)) * cos(fold) + n * sin(fold);
@@ -565,10 +569,9 @@ function flyingWings(atmo, shared, M, rng, n, height) {
   const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
     name: 'FlyingWings',
     uniforms: { ...atmo.uniforms, ...shared, uWing: { value: M.wing * 1.12 } },
-    vertexShader: /* glsl */ `
-      uniform float uTime;
+    vertexShader: NOISE_GLSL + `uniform float uTime;\n${LIGHT_GLSL}` + /* glsl */ `
       attribute vec4 aA; attribute vec4 aB;
-      varying vec2 vQ; varying vec3 vW; varying vec3 vN; varying vec3 vView; varying float vSeed; varying float vOut;
+      varying vec2 vQ; varying vec3 vW; varying vec3 vN; varying vec3 vView; varying float vSeed; varying float vOut; varying float vSun;
       void main() {
         // each wanders its own endless loop: three slow waves, with the heading taken from their slope
         float t = uTime * (0.75 + 0.5 * aB.x);
@@ -594,7 +597,7 @@ function flyingWings(atmo, shared, M, rng, n, height) {
         vec3 d = r * (gl_VertexID < 4 ? 1.0 : -1.0) * cos(fold) + n * sin(fold);
         float size = aA.w * smoothstep(0.7, 1.5, length(p - cameraPosition));
         p += (d * abs(position.x) * 1.15 + f * (position.y - 0.1)) * size;
-        vQ = position.xy; vW = p; vSeed = aB.x;
+        vQ = position.xy; vW = p; vSeed = aB.x; vSun = sunThrough(p);
         vOut = gl_VertexID < 4 ? 1.0 : -1.0;
         vN = cross(d, f);
         vec4 mv = viewMatrix * vec4(p, 1.0);
