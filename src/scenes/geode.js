@@ -64,10 +64,10 @@ export default {
     const colour = ([hex, k]) => new THREE.Color(...lin(hex, k));
     const sunDir = new THREE.Vector3(...P.from).normalize();
     atmo.set({ sunDir, sunColor: P.sun, fog: { density: 0 } });
-    const focus = new THREE.Vector3(-4, 2, 0);
+    const focus = new THREE.Vector3(-2, 2, -5);
     const lampAt = new THREE.Vector3(3.2, POOL + 2.4, 4.6);
     let mirror;
-    const lens = createLens({ scene, renderer, camera, focus, blur: 0.02, max: 0.0095, dead: 0.42, taps: 20, peak: 8, calm: 1, before: (size) => {
+    const lens = createLens({ scene, renderer, camera, focus, blur: 0.02, max: 0.0075, dead: 0.5, taps: 20, peak: 8, calm: 1, before: (size) => {
       u.uClip.value = 1;
       mirror.draw(size);
       u.uClip.value = 0;
@@ -465,13 +465,18 @@ export default {
           // a second, straight way out for clear stone
           vec3 thru = cave(vWorld, normalize(mix(rd, r1, 0.6)));
           vec3 c = pass * (back * 0.95 + thru * 0.35 * vTipC.w);
-          if (vRootC.w > 0.5) c = mix(vTipC.rgb, vRootC.rgb, 0.35) * (dot(back + thru * 0.5, vec3(0.4)) * 0.9 + 0.1);
+          if (vRootC.w > 0.5) {
+            // calcite: honey-clear, so each face shows a different depth of the same gold
+            float seen = dot(back, vec3(0.36, 0.4, 0.24)) + 0.4 * dot(thru, vec3(0.33));
+            vec3 gold = pow(max(vTipC.rgb, vec3(0.01)), vec3(mix(1.9, 0.8, clamp(seen * 0.9 + 0.35 * up, 0.0, 1.0))));
+            c = gold * (0.12 + 0.35 * up + seen * 0.75);
+          }
           float veil = smoothstep(0.42, 0.8, dsNoise3(vec3(vIn.x * 1.6, vIn.y * 1.1, vIn.z * 1.6) + r1 * 0.8 + vSeed * 40.0)) * (1.0 - 0.75 * zone);
           vec3 light = soft(vWorld, N);
           float lit = beam(vWorld);
           vec3 sun = uSun * lit;
           vec3 body = mix(vRootC.rgb, tint, 0.6);
-          c += body * light * (0.16 + 0.62 * veil + (vRootC.w > 0.5 ? 0.7 : 0.0));
+          c += body * light * (0.16 + 0.62 * veil + (vRootC.w > 0.5 ? 0.08 : 0.0));
           // sunlight goes in and fills the crystal
           c += pass * sun * (0.1 + 0.4 * veil + 0.24 * max(dot(N, uSunDir), 0.0));
           c += body * sun * 0.16 * max(dot(N, uSunDir), 0.0);
