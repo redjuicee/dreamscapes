@@ -17,27 +17,27 @@ const TEMPLE = { z: -74, y: 4.2, r: 13 };
 
 const MOODS = {
   noon: {
-    sun: [-118, 56], sunCol: ['#fff6dc', 2.7], amb: ['#7fdcdc', 0.62], bounce: ['#5aa9a0', 0.42],
-    zenith: ['#8ff0e6', 1.05], horizon: ['#1583a4', 0.95], ground: '#0a4a5c', fog: ['#1a9ab0', 0.45], density: 0.0105,
-    marble: '#f4ead8', sand: '#e6d3a4', caustic: 1, shaft: 1, weed: ['#1d5a2c', '#8ab83c'],
+    sun: [-118, 56], sunCol: ['#fff2d2', 3.0], amb: ['#5cc4d4', 0.46], bounce: ['#4c9c98', 0.34],
+    zenith: ['#84ecec', 1.0], horizon: ['#0c72a4', 0.85], ground: '#083e58', fog: ['#1286ac', 0.5], density: 0.0095,
+    marble: '#f4ead8', sand: '#e6d3a4', caustic: 1, shaft: 1, weed: ['#3c8a34', '#cfe05a'],
     post: { exposure: 1.0, bloom: [0.26, 0.6, 0.95], vignette: 0.34, grade: { contrast: 1.08, saturation: 1.1, lift: '#02090c' } },
   },
   gold: {
-    sun: [-104, 33], sunCol: ['#ffd48a', 3.0], amb: ['#7cc0a4', 0.52], bounce: ['#6a9a74', 0.42],
-    zenith: ['#f2dc9a', 0.95], horizon: ['#2f8a80', 0.85], ground: '#123c3c', fog: ['#5aa88a', 0.45], density: 0.0115,
-    marble: '#f6e6c8', sand: '#e8c88c', caustic: 1, shaft: 1.25, weed: ['#3c5a1c', '#c8b83c'],
+    sun: [-104, 33], sunCol: ['#ffc070', 4.0], amb: ['#6cb0b4', 0.42], bounce: ['#8a8a64', 0.36],
+    zenith: ['#ffdc98', 0.95], horizon: ['#1f7488', 0.8], ground: '#10343c', fog: ['#6c9c8c', 0.4], density: 0.0105,
+    marble: '#f6e6c8', sand: '#e8c88c', caustic: 1, shaft: 1.25, weed: ['#6c8a2c', '#f0d850'],
     post: { exposure: 0.98, bloom: [0.32, 0.6, 0.92], vignette: 0.36, grade: { contrast: 1.08, saturation: 1.1, lift: '#060806' } },
   },
   dusk: {
-    sun: [-112, 38], sunCol: ['#ffb0a8', 2.3], amb: ['#8c8cd4', 0.62], bounce: ['#5a5a9c', 0.45],
-    zenith: ['#f4b4c4', 0.95], horizon: ['#4c4c9c', 0.85], ground: '#1c1c4c', fog: ['#7c6cb4', 0.45], density: 0.0115,
-    marble: '#f4e4e0', sand: '#d8bcb0', caustic: 0.85, shaft: 1.1, weed: ['#3a3a5c', '#c47c9c'],
+    sun: [-112, 38], sunCol: ['#ffb49c', 3.2], amb: ['#8c8cd4', 0.62], bounce: ['#5a5a9c', 0.45],
+    zenith: ['#f4b4c4', 0.95], horizon: ['#3c4c9c', 0.8], ground: '#1a1c4c', fog: ['#7468b4', 0.42], density: 0.0105,
+    marble: '#f4e4e0', sand: '#d8bcb0', caustic: 0.85, shaft: 1.1, weed: ['#6c4c84', '#f09cb4'],
     post: { exposure: 1.02, bloom: [0.32, 0.65, 0.9], vignette: 0.38, grade: { contrast: 1.08, saturation: 1.12, lift: '#06050e' } },
   },
   moon: {
-    sun: [-116, 52], sunCol: ['#a8ccff', 1.25], amb: ['#3c6cb4', 0.42], bounce: ['#1c3c74', 0.4],
+    sun: [-116, 52], sunCol: ['#a8ccff', 1.6], amb: ['#3c6cb4', 0.42], bounce: ['#1c3c74', 0.4],
     zenith: ['#6c9ce4', 0.6], horizon: ['#0c2a64', 0.75], ground: '#040c24', fog: ['#123c7c', 0.45], density: 0.0125,
-    marble: '#dfe6f4', sand: '#a8b4c8', caustic: 0.8, shaft: 0.9, weed: ['#0c2c44', '#2c9c9c'], night: 1,
+    marble: '#dfe6f4', sand: '#a8b4c8', caustic: 0.8, shaft: 0.9, weed: ['#1c5c74', '#4ce0cc'], night: 1,
     post: { exposure: 1.25, bloom: [0.55, 0.7, 0.8], vignette: 0.4, grade: { contrast: 1.06, saturation: 1.12, lift: '#02040c' } },
   },
 };
@@ -89,7 +89,8 @@ float seaCaustic(vec3 w) {
   p += 0.8 * vec2(dsNoise(p * 0.3 + uTime * 0.1), dsNoise(p * 0.3 + 9.0 - uTime * 0.09));
   float c = min(seaCell(p * 0.34, uTime * 0.85), seaCell(p * 0.5 + 4.7, -uTime * 0.7)) * 1.3;
   c = c * c * c;
-  return c * c * 5.0 + c * 0.45;
+  c = c * c * 5.0 + c * 0.45;
+  return 2.1 * c / (1.6 + c); // bright, never blinding
 }
 float mantaShade(vec3 w) {
   float s = 1.0;
@@ -108,7 +109,7 @@ vec3 seaLight(vec3 w, vec3 n, float shade) {
   float nl = max(dot(n, uSunDir), 0.0);
   vec3 L = vec3(0.0);
   float s = shade * mantaShade(w);
-  if (nl * s > 0.001) L += uSunCol * nl * s * (0.42 + uLook.x * 0.95 * seaCaustic(w));
+  if (nl * s > 0.001) L += uSunCol * nl * s * (0.45 + uLook.x * 0.95 * seaCaustic(w));
   L += mix(uBounce, uAmb, n.y * 0.5 + 0.5);
   // the net shivers faintly on shaded faces too, thrown up from the bright floor
   L += uBounce * uLook.x * 0.35 * dsNoise(w.xz * 0.9 + vec2(w.y * 0.8 + uTime * 0.5, -uTime * 0.4)) * (1.0 - shade * 0.6);
@@ -220,7 +221,7 @@ void main() {
     float s12 = abs(fract(a / 6.28318 * 12.0) - 0.5) * 2.0;
     t = mix(t, ochre, 1.0 - smoothstep(-w, w, r - (0.7 + 1.75 * s12)));
     t = mix(t, blue, 1.0 - smoothstep(-w, w, r - (0.45 + 0.85 * (1.0 - s12))));
-    float wave = sin(a * 24.0 + 2.4 * sin(r * 3.0)) * 0.24;
+    float wave = sin(a * 24.0 + 1.6 * (r - 3.35)) * 0.24;
     t = mix(t, blue, (1.0 - smoothstep(-w, w, abs(r - 3.35 - wave) - 0.2)));
     float tri = abs(fract(a / 6.28318 * 40.0) - 0.5) * 2.0;
     t = mix(t, rust, step(4.2, r) * (1.0 - smoothstep(-w, w, r - 4.25 - 0.75 * tri)));
@@ -439,7 +440,7 @@ function mantaGeometry() {
   main.computeVertexNormals();
   const extra = [...lobes, tail].map((g) => {
     g.deleteAttribute('uv');
-    g.setAttribute('aUp', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2).map((_, i) => (i % 2 ? 0 : 1)), 2));
+    g.setAttribute('aUp', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2).fill(0), 2));
     return g;
   });
   return mergeGeometries([main, ...extra]);
@@ -665,7 +666,7 @@ export default {
 
     // the fallen colossus: head on its side in the gap of the arcade, and a hand across the way
     const head = colossusHead(mix3(marble, warm, 0.3));
-    place(head, 6.3, 1.75, -7.2, { ry: -0.62, rx: -0.34, rz: -0.95, k: 2.75 });
+    place(head, 6.5, 2.05, -7.0, { ry: -0.5, rx: -0.2, rz: -0.52, k: 2.55 });
     place(colossusHand(mix3(marble, warm, 0.3)), -6.4, 0.75, -11.5, { ry: 0.75, rx: -0.2, rz: 0.22, k: 1.75 });
 
     const cityGeo = mergeGeometries([B.geometry(), ...carved]);
@@ -766,11 +767,11 @@ export default {
     const tufts = lite ? 0.55 : 1;
     for (const [x0, x1, y, z0, z1] of ledges) {
       const area = Math.max((x1 - x0) * (z1 - z0), 1);
-      const n = Math.floor(clamp(area * 2.4, 8, 80) * tufts * (z1 < -90 ? 0.35 : 1));
+      const n = Math.floor(clamp(area * 3.4, 12, 110) * tufts * (z1 < -90 ? 0.35 : 1));
       for (let i = 0; i < n; i++) {
         const x = rng.range(x0, x1), z = rng.range(z0, z1);
         if (noise.noise(x / 2.3 + ox, z / 2.3) < -0.1) continue;
-        for (let k = 0; k < 3; k++) blade(x + rng.range(-0.15, 0.15), y - 0.05, z + rng.range(-0.15, 0.15), rng.range(0.7, 2.3), rng.range(0.045, 0.1));
+        for (let k = 0; k < 3; k++) blade(x + rng.range(-0.15, 0.15), y - 0.05, z + rng.range(-0.15, 0.15), rng.range(0.8, 2.9), rng.range(0.05, 0.12));
       }
     }
     for (let i = 0; i < 5200 * tufts; i++) {
@@ -779,7 +780,7 @@ export default {
       if (noise.noise(x / 3.5 + ox, z / 4.5) < 0.12 || (s > 0 && x < 9.5 && Math.abs(z + 7) < 3.6)) continue;
       blade(x, floorY(x, z) - 0.05, z, rng.range(0.6, 1.9), rng.range(0.04, 0.085));
     }
-    const weed = createStalks({ atmo, spots, kind: 'grass', foot: wd.map((c) => c * 0.5), sun: lin(M.sunCol[0], M.sunCol[1] * 0.55), sky: lin(M.amb[0], M.amb[1] * 1.1), segments: 5, gust: [0.85, 0.35, 0.42, 0.16], glow: 0.6, facing: 0.55 });
+    const weed = createStalks({ atmo, spots, kind: 'grass', foot: wd.map((c) => c * 0.75), sun: lin(M.sunCol[0], M.sunCol[1] * 0.75), sky: lin(M.amb[0], M.amb[1] * 1.7), segments: 5, gust: [0.85, 0.35, 0.75, 0.13], glow: 0.7, facing: 0.7 });
     scene.add(weed.object);
     addUpdater(weed.update);
 
@@ -789,16 +790,16 @@ export default {
       const geo = leafyShrub({ rng, light: coralLight, dark: lin(d), leaf: lin(l, 0.85), tip: lin(t, 0.9), puffs: 7, spread: 0.27, size: [0.13, 0.22], cards: 110, cardSize: 0.19, tall: 0.4, density: 5 });
       const base = withSway(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }), atmo, { amount: 0.06, speed: 0.9, height: 1, axis: [1, 0.3], key: `drowned-soft${k}` });
       const at = [];
-      for (let i = 0; i < 400 && at.length < (lite ? 16 : 26); i++) {
+      for (let i = 0; i < 400 && at.length < (lite ? 22 : 40); i++) {
         if (rng.next() < 0.3 && ledges.length) {
           const [x0, x1, y, z0, z1] = rng.pick(ledges);
           if (z0 < -90) continue;
-          at.push({ x: rng.range(x0, x1), y: y - 0.1, z: rng.range(z0, z1), k: rng.range(0.7, 1.3), yaw: rng.range(-0.5, 0.5) });
+          at.push({ x: rng.range(x0, x1), y: y - 0.1, z: rng.range(z0, z1), k: rng.range(1.0, 1.9), yaw: rng.range(-0.5, 0.5) });
         } else {
           const s = rng.sign(), z = rng.range(-56, 4), x = s * rng.range(6.6, 8.9);
           if (s > 0 && Math.abs(z + 7) < 4.4 && x < 8.4) continue;
           if (noise.noise(x / 4 + k * 9, z / 6 + ox) < 0.05) continue;
-          at.push({ x, y: floorY(x, z) - 0.08, z, k: rng.range(0.7, 1.7), yaw: rng.range(-0.5, 0.5) });
+          at.push({ x, y: floorY(x, z) - 0.08, z, k: rng.range(1.0, 2.5), yaw: rng.range(-0.5, 0.5) });
         }
       }
       scene.add(plant(geo, foliageMaterial(atmo, { shape: 'blossom', cells: 4, base }), at, floorY, { rng }));
@@ -940,9 +941,11 @@ export default {
           float h = dsHash12(floor(g));
           c = mix(c, vec3(0.5, 0.58, 0.62), step(0.86, h) * (1.0 - smoothstep(0.15, 0.3, length(fract(g) - 0.5))) * step(0.0, vTop) * 0.5 * (1.0 - smoothstep(0.02, 0.05, fwidth(p.x))));
           if (vTop < 0.0) c = mix(vec3(0.78, 0.8, 0.8), c, smoothstep(0.55, 0.9, ax + 0.25 * max(-p.z, 0.0)));
+          if (abs(vTop) < 0.5) c = vec3(0.26, 0.31, 0.35);
           vec3 L = uSunCol * max(dot(n, uSunDir), 0.0) * (0.4 + uLook.x * 0.8 * seaCaustic(vW)) + mix(uBounce, uAmb, n.y * 0.5 + 0.5);
           vec3 V = normalize(cameraPosition - vW);
           vec3 H = normalize(uSunDir + V + vec3(0.0, 1e-3, 0.0));
+          L += (uBounce * 1.3 + uAmb * 0.35) * max(-n.y, 0.0);
           vec3 col = c * L * 1.15 + uSunCol * pow(max(dot(n, H), 0.0), 24.0) * 0.05;
           gl_FragColor = vec4(atmoFog(max(col, 0.0), vView), 1.0);
         }`,
@@ -957,7 +960,7 @@ export default {
     const mantas = new THREE.Mesh(mantaGeo, mantaMat);
     mantas.frustumCulled = false;
     scene.add(mantas);
-    const mantaPath = (u, out) => out.set(Math.sin(u) * 15 + Math.sin(u * 2 + 0.7) * 3.5, 10.2 + Math.sin(u * 1.7 + 0.5) * 1.8, -30 + Math.cos(u) * 15);
+    const mantaPath = (u, out) => out.set(Math.sin(u) * 12 + Math.sin(u * 2 + 0.7) * 2, 11.2 + Math.sin(u * 2) * 1.3, -27 + Math.cos(u) * 12);
 
     // ---- shoals wheeling through the arches
     {
@@ -1035,7 +1038,7 @@ export default {
     const P0 = new THREE.Vector3(), P1 = new THREE.Vector3(), P2 = new THREE.Vector3();
     const update = (t) => {
       for (let i = 0; i < 2; i++) {
-        const u = t * 0.105 + 3.9 - i * 0.42;
+        const u = t * 0.105 - 1.15 - i * 0.42;
         mantaPath(u, P0);
         mantaPath(u + 0.05, P1);
         mantaPath(u + 0.1, P2);
@@ -1044,7 +1047,7 @@ export default {
         const size = i ? 2.0 : 3.5;
         const y = P0.y - i * 1.5;
         mAt.setXYZW(i, P0.x + i * 2.2, y, P0.z, size);
-        mHead.setXYZW(i, h, clamp(-turn * 5, -0.55, 0.55), t * (i ? 1.75 : 1.35) + i * 2, clamp((P1.y - P0.y) / 1.0, -0.4, 0.4));
+        mHead.setXYZW(i, h, clamp(-turn * 3, -0.3, 0.3), t * (i ? 1.75 : 1.35) + i * 2, clamp((P1.y - P0.y) / 1.0, -0.4, 0.4));
         manta[i].set(P0.x + i * 2.2, P0.z, Math.PI / 2 - h, size);
         if (i) mantaY.y = y;
         else mantaY.x = y;
