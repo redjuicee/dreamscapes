@@ -420,7 +420,7 @@ const WOOD = /* glsl */ `
     // the far end of the hall lies in a little more haze
     float haze = 1.0 - exp(-dist * dist * 0.000008);
     col = mix(col, (uBounce * 0.09 + uGlow * 0.2 + uAmbUp * 0.35), haze * (open ? 0.1 : 0.35));
-    gl_FragColor = vec4(col + air, 1.0);
+    gl_FragColor = vec4(max(col + air, 0.0), 1.0);
   }`;
 
 export default {
